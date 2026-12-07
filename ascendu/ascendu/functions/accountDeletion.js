@@ -178,4 +178,3 @@ function createAccountDeletion(db, auth, storage) {
 }
 
 module.exports = { createAccountDeletion, deletionLock, assertAccountActive, authenticatedRecently, receiptKey };
-

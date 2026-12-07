@@ -257,4 +257,3 @@ test("launch age, private groups, moderation and idempotent sessions", { timeout
 });
 
 test.after(() => deleteApp(app));
-

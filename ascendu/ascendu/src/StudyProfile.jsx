@@ -68,7 +68,7 @@ function useDialogKeyboard(dialogRef,onClose,enabled=true){
   },[enabled,dialogRef]);
 }
 
-export default function StudyProfile({username,currentUser,badges=[],badgeCatalog=[],history=[],openAchievementGallery=false,onClose}){
+export default function StudyProfile({username,currentUser,skinId=null,avatar=null,badges=[],badgeCatalog=[],history=[],openAchievementGallery=false,onClose}){
   const owner=safeUser(username)===safeUser(currentUser);
   const dialogRef=useRef(null);
   const [profile,setProfile]=useState(DEFAULT_PROFILE);
@@ -159,7 +159,7 @@ export default function StudyProfile({username,currentUser,badges=[],badgeCatalo
       </div>
       <div style={{padding:"0 22px 28px"}}>
         <div style={{marginTop:-42,position:"relative",width:82,height:82,border:"5px solid "+profile.background,borderRadius:"50%",overflow:"hidden",background:profile.accent,color:"#fff",display:"grid",placeItems:"center",fontSize:30,fontWeight:800,boxShadow:"0 5px 16px rgba(40,22,50,.18)"}}>
-          <ProfileAvatar username={username} allow size="100%"/>
+          <ProfileAvatar username={username} allow size={82} skinId={skinId} avatar={avatar}/>
         </div>
         <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:14,marginTop:13}}>
           <div style={{minWidth:0}}>

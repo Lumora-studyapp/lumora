@@ -183,4 +183,3 @@ export function clearDeletionReceipt() {
   storePendingDeletion(null);
   window.history.replaceState(null, "", deletionPath());
 }
-

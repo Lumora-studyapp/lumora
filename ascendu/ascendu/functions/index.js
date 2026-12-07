@@ -17,7 +17,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getStorage } = require("firebase-admin/storage");
 const { createAccountDeletion, assertAccountActive } = require("./accountDeletion");
-const { createLaunchAccess } = require("./launchAccess");
+const { createLaunchAccess, launchIdentity } = require("./launchAccess");
 const { createLaunchSessions } = require("./launchSessions");
 const { createLaunchEconomy } = require("./launchEconomy");
 const crypto = require("node:crypto");
@@ -211,3 +211,5 @@ exports.purchaseWardrobe = onCall(async request => {
     return {wardrobe:updated,coinBalance};
   });
 });
+
+exports.submitFeedback = onCall(require("./feedback.cjs").createSubmitFeedback({db, ErrorType: HttpsError, authorize: (request, tx) => launchIdentity(db, request, false, tx)}));

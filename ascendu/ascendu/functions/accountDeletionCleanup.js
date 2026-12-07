@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { FieldPath, FieldValue } = require("firebase-admin/firestore");
 
 const personal = ["prefs", "history", "tasks", "study_profiles", "presence", "accountRecovery",
@@ -12,7 +13,7 @@ const scans = [
   ["reactions", "reaction", true], ["replies", "reply", true],
   ["announcements", "announcement"], ["announcementSystem", "announcement"],
   ["adminLog", "adminLog"], ["classes", "legacy"], ["rooms", "legacy"],
-  ["blocked", "launchBlock", true], ["launch_reports", "launchReport"],
+  ["blocked", "launchBlock", true], ["launch_reports", "launchReport"], ["private_feedback", "feedback"],
 ];
 
 const normalize = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
@@ -133,6 +134,9 @@ async function processDocument(db, ref, kind, account) {
         break;
       case "launchBlock":
         if (account.isName(ref.id) || account.isName(ref.parent.parent?.id)) tx.delete(ref);
+        break;
+      case "feedback":
+        if (account.matches(data.uid)) tx.delete(ref);
         break;
       case "launchReport":
         if (account.matches(data.reporterUid) || account.matches(data.targetUid)) tx.delete(ref);
@@ -265,6 +269,7 @@ async function cleanupPage({ db, bucket, uid, state, pageSize }) {
     const friendCode = (await launchAccount.get()).data()?.friendCode;
     if (validKey(friendCode)) await db.collection("launch_friend_codes").doc(friendCode).delete();
     await launchAccount.delete();
+    await db.collection("feedback_limits").doc(createHash("sha256").update(uid).digest("hex")).delete();
     await db.collection("roles").doc(uid).delete();
     return { phase: phase + 1, cursor: null };
   }
@@ -272,4 +277,3 @@ async function cleanupPage({ db, bucket, uid, state, pageSize }) {
 }
 
 module.exports = { cleanupPage, counterAfterRemoval, identity, fieldDeletes, updateLegacy, processDocument };
-

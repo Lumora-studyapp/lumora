@@ -228,4 +228,3 @@ function BrowserVerification() {
   return url ? <p>To verify a Google or Apple sign-in, <a href={url}>continue account deletion in your browser</a>.</p>
     : <p>The public verification address is unavailable in this build. You can <a href={supportLink}>contact Lumora for help</a>.</p>;
 }
-

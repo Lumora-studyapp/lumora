@@ -60,4 +60,3 @@ Auth, Firestore, Storage, and Functions emulators with project
 `LUMORA_TEST_FUNCTIONS_HOST` at their local endpoints and run
 `node --test functions/test/accountDeletion.emulator.cjs`. The test refuses
 non-loopback hosts.
-

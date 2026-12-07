@@ -7,9 +7,21 @@ import ImageAsset from "./ImageAsset.jsx";
 import AvatarArt from "./AvatarArt";
 import {STUDIO,snapshotOf,stages as avatarStages} from "./avatarModel";
 import ProfileAvatar from "./ProfileAvatar.jsx";
+import SoundSettings from "./SoundSettings.jsx";
+import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
+import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
+import {TREE_SKINS,getCharacterProgressionImage} from "./characterCatalog.js";
+import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
+import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
+import {resolveSignedInAccount} from "./authFlows.js";
+import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
 import {attachClassroomGestures} from "./classroomGestures.js";
+import {sessionPresenceSnapshot} from "./presenceSession.js";
+import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
+import StatsPage from "./StatsDashboard.jsx";
+import {canSaveSession} from "./sessionDuration.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { deletionPath } from "./accountDeletion.js";
 import { auth, db, functions } from "./firebase.js";
@@ -52,7 +64,7 @@ import {
   createUserWithEmailAndPassword, EmailAuthProvider,
   getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, linkWithCredential, linkWithPopup,
+  signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
@@ -80,6 +92,7 @@ const capitalizeSubjectLabel=value=>{
   const label=String(value||"").trim();
   return label?label.charAt(0).toLocaleUpperCase()+label.slice(1):label;
 };
+const FEEDBACK_ENABLED = import.meta.env.VITE_FEEDBACK_ENABLED === "true";
 const AUTH_FUNCTIONS_ENABLED = import.meta.env.VITE_LUMORA_AUTH_FUNCTIONS === "true";
 const PREFS_READ_FAILED=Symbol("prefs-read-failed");
 const ANNOUNCEMENT_ADMIN = ADMIN_USERS[0] || "";
@@ -99,13 +112,13 @@ const LS_ONBOARDING_COMPLETE = "lumora_onboarding_complete";
 const LS_ONBOARDING_ANSWERS = "lumora_onboarding_answers";
   // last week-key the recap auto-showed
 
-const ONBOARDING_WELCOME_IMAGE = "/mascot/lumora-gorilla-3d-waving-no-background.png";
+const ONBOARDING_WELCOME_IMAGE = "/mascot/lumora-gorilla-3d-waving-transparent.png";
 const ONBOARDING_EDUCATION_IMAGE = "/mascot/lumora-gorilla-3d-uni-no-background.png";
 const ONBOARDING_REFERRAL_IMAGE = "/mascot/lumora-gorilla-3d-point-no-background.png";
 const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-background.png";
 const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.png";
 const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png";
-const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-gorilla-3d-purple-atom-superhero-exertion-no-background.png";
+const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.png";
 const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo";
 const EDUCATION_OPTIONS = [
   "High school student",
@@ -137,18 +150,26 @@ const REFERRAL_OPTIONS = [
 ];
 
 export const APP_CSS = `
-@keyframes lumoraOnboardingForward {
-  from { opacity: 0; transform: translate3d(22px, 0, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+.sg-classroom-profile-link {
+  display:inline-flex; align-items:center; gap:5px; min-height:36px;
+  padding:4px 0; margin-top:2px; border:0; border-radius:4px;
+  background:transparent; box-shadow:none; cursor:pointer;
+  color:var(--sg-theme-accent-strong,#63317D);
+  font-family:inherit; font-size:12.5px; font-weight:650; line-height:1.4;
+  text-align:left;
 }
-@keyframes lumoraOnboardingBack {
-  from { opacity: 0; transform: translate3d(-22px, 0, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+.sg-classroom-profile-link:hover { text-decoration:underline; text-underline-offset:3px; }
+.sg-classroom-profile-link:focus-visible { outline:2px solid var(--sg-theme-accent,#63317D); outline-offset:3px; }
+.sg-classroom-profile-link:active { opacity:.75; }
+.lumora-onboarding-stage { overflow-x:clip; background:#fff; }
+.lumora-onboarding-slide { min-height:100dvh; }
+.lumora-onboarding-slide[data-motion="on"] button {
+  transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease,transform 100ms ease;
 }
-.lumora-onboarding-slide { min-height: 100dvh; animation: lumoraOnboardingForward 300ms cubic-bezier(.2,.75,.25,1) both; will-change: opacity, transform; }
-.lumora-onboarding-slide.is-back { animation-name: lumoraOnboardingBack; }
+.lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.985); }
+.lumora-onboarding-slide :is(h1,h2,h3)[tabindex="-1"]:focus { outline:none; }
 @media (prefers-reduced-motion: reduce) {
-  .lumora-onboarding-slide { animation-duration: 1ms; }
+  .lumora-onboarding-slide button { transition:none!important; transform:none!important; }
 }
 .lumora-auth-stage {
   position:relative;
@@ -161,7 +182,7 @@ export const APP_CSS = `
   box-sizing:border-box;
   overflow:hidden;
   padding:max(17px,env(safe-area-inset-top)) 13px max(12px,env(safe-area-inset-bottom));
-  background:radial-gradient(ellipse at 50% 48%,#f6e8ff 0%,#fbf6ff 45%,#fff 78%);
+  background:radial-gradient(ellipse at 58% 62%,#e8ddf0 0%,#f3edf7 44%,#faf7fc 100%);
   color:#342038;
 }
 .lumora-auth-stage::before {
@@ -174,23 +195,8 @@ export const APP_CSS = `
   top:4%;
   transform:translateX(-50%);
   border-radius:50%;
-  background:radial-gradient(circle,rgba(192,98,251,.27) 0%,rgba(198,113,249,.12) 38%,transparent 69%);
+  background:radial-gradient(circle,rgba(119,78,147,.12) 0%,rgba(159,128,179,.06) 38%,transparent 69%);
   pointer-events:none;
-}
-.lumora-auth-stage::after {
-  content:"";
-  position:absolute;
-  z-index:1;
-  inset:-12%;
-  background:
-    linear-gradient(108deg,transparent 42%,rgba(190,105,255,.30) 42.25%,rgba(234,196,255,.66) 42.5%,transparent 42.9%),
-    linear-gradient(72deg,transparent 53%,rgba(168,71,255,.34) 53.2%,rgba(230,191,255,.72) 53.45%,transparent 53.8%),
-    repeating-conic-gradient(from 2deg at 50% 40%,transparent 0deg 14deg,rgba(183,86,255,.32) 14.2deg 14.7deg,transparent 15deg 26deg);
-  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,transparent 0 20%,#000 34% 67%,transparent 89%);
-  mask-image:radial-gradient(ellipse at 50% 40%,transparent 0 20%,#000 34% 67%,transparent 89%);
-  opacity:.74;
-  pointer-events:none;
-  animation:lumora-auth-zap 5s ease-in-out infinite alternate;
 }
 .lumora-auth-art {
   position:absolute;
@@ -204,10 +210,8 @@ export const APP_CSS = `
   transform:translateX(-50%);
   pointer-events:none;
   user-select:none;
-  filter:drop-shadow(0 12px 20px rgba(82,25,135,.2));
+  filter:drop-shadow(0 12px 18px rgba(64,38,77,.12));
 }
-@keyframes lumora-auth-zap { from { opacity:.48; } to { opacity:.9; } }
-@media (prefers-reduced-motion:reduce) { .lumora-auth-stage::after { animation:none; } }
 .lumora-auth-back {
   position:absolute;
   z-index:3;
@@ -227,17 +231,25 @@ export const APP_CSS = `
   position:relative;
   z-index:2;
   width:min(100%,380px);
+  flex-shrink:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
   max-height:calc(100dvh - max(29px,env(safe-area-inset-top) + env(safe-area-inset-bottom)));
   box-sizing:border-box;
   margin-top:clamp(5px,2.2dvh,25px);
   padding:clamp(15px,2.3dvh,23px) clamp(16px,3.5vw,25px);
-  border:1.5px solid rgba(181,113,218,.66);
+  border:1px solid rgba(105,73,123,.15);
   border-radius:27px;
-  background:linear-gradient(160deg,rgba(255,255,255,.985),rgba(251,245,255,.96));
-  box-shadow:0 0 0 6px rgba(204,116,250,.13),0 0 37px 12px rgba(185,66,255,.18),0 14px 38px rgba(57,13,84,.14);
+  background:rgba(255,253,255,.96);
+  box-shadow:0 20px 60px rgba(65,36,82,.10),0 3px 12px rgba(65,36,82,.04);
   text-align:center;
   backdrop-filter:blur(12px);
   -webkit-backdrop-filter:blur(12px);
+}
+@media (min-width:900px) and (min-height:560px) {
+  .lumora-auth-stage { align-items:center; }
+  .lumora-auth-panel { margin-top:0; }
+  .lumora-auth-art { left:50%; bottom:0; width:min(100%,51dvh,680px); }
 }
 .lumora-auth-brand {
   display:flex;
@@ -604,6 +616,17 @@ export const APP_CSS = `
   white-space:nowrap;
 }
 .sg-main-menu-button .sg-notification-count{position:absolute;top:-3px;right:-5px}
+.sg-notification-count.sg-friend-tab-count{
+  box-sizing:border-box;
+  flex:0 0 auto;
+  min-width:16px;
+  height:16px;
+  padding:0 4px;
+  font-size:9px;
+  line-height:1;
+  letter-spacing:0;
+  box-shadow:none;
+}
 .sg-shell .sg-pop-anim.sg-add-subject-modal{
   background:color-mix(in srgb,#fff 80%,var(--sg-theme-accent,#56B68B) 20%)!important;
 }
@@ -1418,23 +1441,9 @@ const TAB_STALE_MS     = 12000; // beyond this with no heartbeat, treat the owne
 const canonUsername = (raw) => (raw||"").trim().normalize("NFC").toLowerCase();
 
 async function usernameForUid(uid){
-  const readMapping=async collectionName=>{
-    const result=await getDocs(query(collection(db,collectionName),where("uid","==",uid),limit(1)));
-    const match=result.docs[0];
-    return match?(match.data().displayName||match.id):null;
-  };
-  return lookupAccountMapping(()=>readMapping("username_directory"),()=>readMapping("usernames"));
-}
-
-async function fbEnsureUsernameDirectory(usernameRaw){
-  const username=canonUsername(usernameRaw),uid=auth.currentUser?.uid;
-  if(!username||!uid)return false;
-  try{
-    const ref=doc(db,"username_directory",username),existing=await getDoc(ref);
-    if(existing.exists()&&existing.data()?.uid===uid&&existing.data()?.username===username)return true;
-    await setDoc(ref,{uid,username,displayName:username},{merge:true});
-    return true;
-  }catch(error){console.error("Username directory sync failed:",error);return false;}
+  const snap=await withTimeout(getDocs(query(collection(db,"usernames"),where("uid","==",uid),limit(1))),12000,"Signed in, but your Lumora profile could not be loaded. Check your connection and try again.");
+  const match=snap.docs[0];
+  return match?(match.data().displayName||match.id):null;
 }
 
 function withTimeout(promise,ms,message="The request took too long."){
@@ -1529,31 +1538,9 @@ const SKIN_COLLECTIONS = [
 
 // Every character skin supplies five source stages for its preview and for
 // minute-by-minute progression on the Focus screen.
-const CHARACTER_PROGRESSION_STAGES = {
-  "lumora-scholar-man":["First Day","Finding Focus","Researcher","Thesis Complete","Lumora Graduate"],
-  "lumora-scholar-woman":["First Day","Finding Focus","Researcher","Thesis Complete","Lumora Graduate"],
-  "cristiano-ronaldo":["Madeira Football Child","Madeira Broom Teen","Real Madrid Champion","Ballon d'Or Winner","Portugal Euros Champion"],
-  "einstein":["Compass-Curious Child","Aarau Light-Beam Student","Bern Patent Clerk","Relativity Physicist","Scientific Genius"],
-  "davinci":["Vinci Nature Sketcher","Florentine Workshop Apprentice","Anatomy Notebook Scholar","Flying Machine Visionary","Renaissance Master"],
-  "edison":["Basement Laboratory Boy","Railway Newsboy Inventor","Telegraph Operator","Menlo Park Inventor","Electric Light Pioneer"],
-  "gallileo":["Pisa Sky-Watcher","Mathematics Student","Motion Experimenter","Starry Messenger Astronomer","Heliocentric Visionary"],
-  "lebron-james":["Akron Kid","High School Player","Cleveland Champion","Scoring King","Legacy"],
-  "lionel-messi":["Grandoli Child","Academy Teen","Barcelona Peak","Club Champion","World Cup Champion"],
-  "michael-jackson":["Child Singer","Disco Performer","Red Jacket Era","Moonwalk Peak","King of Pop Legacy"],
-  "tiger-woods":["Child Golfer","Junior Champion","Red Shirt Breakthrough","Masters Champion","Comeback Legend"],
-  "william-shakespeare":["Stratford Child","Quill Poet","Globe Playwright","The Bard","First Folio Legacy"],
-  "marie-curie":["Polish Schoolgirl","Paris Science Student","Laboratory Researcher","Radium Pioneer","Two Nobel Icon"],
-  "pythagoras":["Counting Stones","Number Patterns","Triangle Solver","Theorem Demonstration","Greek Sage Legacy"],
-  "jk-rowling":["Young Story Creator","Student Writer","Cafe Manuscript Writer","Published Fantasy Author","Seven Book Legacy"],
-  "ludwig-van-beethoven":["Child Pianist","Vienna Student","Concert Pianist","Symphony Composer","Deaf Maestro Legacy"],
-  "neil-armstrong":["Model Plane Dreamer","X-15 Test Pilot","Gemini Astronaut","Apollo 11 Commander","Moonwalk Legacy"],
-  "henry-ford":["Watch Tinkerer","Engine Builder","Quadricycle Engineer","Model T Innovator","Automobile Mastermind"],
-  "michelangelo":["Marble Apprentice","Medici Sculptor","Sculpture Master","Sistine Visionary","Dome Architect Legacy"],
-  "christopher-columbus":["Mediterranean Sailor","Chart Navigator","Captain with Instruments","1492 Expedition","Four Voyage Navigator"],
-  "elon-musk":["Computer Dreamer","Zip2 Startup Worker","Online Payments Founder","Electric Car and Rocket CEO","Mars Technology Figure"],
-  "bill-gates":["Lakeside Computer Student","Programming Hustler","PC Software Cofounder","Graphical Computing CEO","Computing and Philanthropy Legacy"],
-};
-const FOCUS_STAGE_RANGES = ["0–1 min","1–2 min","2–3 min","3–4 min","4–5 min"];
+
+const FOCUS_STAGE_RANGES = CHARACTER_STAGE_RANGES;
+const FOCUS_STAGE_ENDS = CHARACTER_STAGE_ENDS;
 const STARTER_SKIN_IDS = ["lumora-scholar-man","lumora-scholar-woman"];
 const DEFAULT_STARTER_SKIN = STARTER_SKIN_IDS[0];
 const SKIN_TAGS = Object.freeze({
@@ -1586,35 +1573,7 @@ const SKIN_TAG_EMOJIS = Object.freeze({
   Science:"🔬", Space:"🚀", Sport:"⚽", Technology:"💻",
 });
 
-const TREE_SKINS = [
-  // Internal fallback for legacy sessions. It is intentionally not displayed
-  // or purchasable in the Skins page.
-  { id:"default", name:"Oak", cost:0, shape:"round", trunk:"#8B6340", canopy:null, desc:"", collection:"legacy", hidden:true },
-  { id:"lumora-scholar-man", name:"Lumora Scholar Man", cost:0, shape:"round", trunk:"#63317D", canopy:"#8E4CB0", desc:"Free Lumora student · grow into a graduate", collection:"characters", characterImage:"/Images/Lumora Scholar Man (5) - Lumora Graduate.png", progressionStages:CHARACTER_PROGRESSION_STAGES["lumora-scholar-man"], finalEvolution:true, alwaysShowCharacter:true },
-  { id:"lumora-scholar-woman", name:"Lumora Scholar Woman", cost:0, shape:"round", trunk:"#63317D", canopy:"#8E4CB0", desc:"Free Lumora student · grow into a graduate", collection:"characters", characterImage:"/Images/Lumora Scholar Woman (5) - Lumora Graduate.png", progressionStages:CHARACTER_PROGRESSION_STAGES["lumora-scholar-woman"], finalEvolution:true, alwaysShowCharacter:true },
-  { id:"einstein", name:"Albert Einstein", cost:1600, shape:"round", trunk:"#6B4A36", canopy:"#B98253", desc:"The Genius · relativity icon", collection:"characters", characterImage:"/Images/Albert Einstein (5) - Scientific Genius.png", progressionStages:CHARACTER_PROGRESSION_STAGES.einstein, finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"gallileo", name:"Galileo Galilei", cost:1700, shape:"round", trunk:"#5F402A", canopy:"#A97A40", desc:"The Visionary · observational astronomy", collection:"characters", characterImage:"/Images/Galileo Galilei (5) - Heliocentric Visionary.png", characterImageScale:1.1, progressionStages:CHARACTER_PROGRESSION_STAGES.gallileo, finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"davinci", name:"Leonardo da Vinci", cost:1800, shape:"round", trunk:"#6C5137", canopy:"#9A6A32", desc:"The Renaissance Master · art and invention", collection:"characters", characterImage:"/Images/Leonardo da Vinci (5) - Renaissance Master.png", progressionStages:CHARACTER_PROGRESSION_STAGES.davinci, finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"edison", name:"Thomas Alva Edison", cost:1900, shape:"round", trunk:"#454545", canopy:"#D6A83C", desc:"The Bright Spark · electric light pioneer", collection:"characters", characterImage:"/Images/Thomas Alva Edison (5) - Electric Light Pioneer.png", progressionStages:CHARACTER_PROGRESSION_STAGES.edison, finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  // Life-stage character collection. Cards showcase the fifth-stage artwork;
-  // Focus sessions move through stages one to five minute by minute.
-  { id:"lebron-james", name:"LeBron James", cost:2500, shape:"round", trunk:"#5A3624", canopy:"#7E2D2D", desc:"Final evolution · basketball legacy", collection:"characters", characterImage:"/Images/LeBron James (5) - Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["lebron-james"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"lionel-messi", name:"Lionel Messi", cost:2500, shape:"round", trunk:"#35567F", canopy:"#71BCEB", desc:"Final evolution · World Cup champion", collection:"characters", characterImage:"/Images/Lionel Messi (5) - World Cup Champion.png", progressionStages:CHARACTER_PROGRESSION_STAGES["lionel-messi"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"michael-jackson", name:"Michael Jackson", cost:2500, shape:"round", trunk:"#36263C", canopy:"#D74A50", desc:"Final evolution · King of Pop legacy", collection:"characters", characterImage:"/Images/Michael Jackson (5) - King of Pop Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["michael-jackson"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"tiger-woods", name:"Tiger Woods", cost:2400, shape:"round", trunk:"#315235", canopy:"#84B45E", desc:"Final evolution · comeback legend", collection:"characters", characterImage:"/Images/Tiger Woods (5) - Comeback Legend.png", progressionStages:CHARACTER_PROGRESSION_STAGES["tiger-woods"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"william-shakespeare", name:"William Shakespeare", cost:2200, shape:"round", trunk:"#523C2C", canopy:"#A07B54", desc:"Final evolution · First Folio legacy", collection:"characters", characterImage:"/Images/William Shakespeare (5) - First Folio Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["william-shakespeare"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"marie-curie", name:"Marie Curie", cost:2300, shape:"round", trunk:"#3D5360", canopy:"#85B9A8", desc:"Final evolution · two Nobel icon", collection:"characters", characterImage:"/Images/Marie Curie (5) - Two Nobel Icon.png", progressionStages:CHARACTER_PROGRESSION_STAGES["marie-curie"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"pythagoras", name:"Pythagoras", cost:2100, shape:"round", trunk:"#6A4C32", canopy:"#C7A15C", desc:"Final evolution · Greek sage", collection:"characters", characterImage:"/Images/Pythagoras (5) - Greek Sage Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["pythagoras"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"jk-rowling", name:"J. K. Rowling", cost:2200, shape:"round", trunk:"#4A355F", canopy:"#9F83C7", desc:"Final evolution · seven-book legacy", collection:"characters", characterImage:"/Images/J. K. Rowling (5) - Seven Book Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["jk-rowling"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"ludwig-van-beethoven", name:"Ludwig van Beethoven", cost:2300, shape:"round", trunk:"#473C34", canopy:"#A8927C", desc:"Final evolution · deaf maestro legacy", collection:"characters", characterImage:"/Images/Ludwig van Beethoven (5) - Deaf Maestro Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["ludwig-van-beethoven"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"neil-armstrong", name:"Neil Armstrong", cost:2400, shape:"round", trunk:"#31445D", canopy:"#91B7D9", desc:"Final evolution · moonwalk legacy", collection:"characters", characterImage:"/Images/Neil Armstrong (5) - Moonwalk Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["neil-armstrong"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"henry-ford", name:"Henry Ford", cost:2200, shape:"round", trunk:"#4D4239", canopy:"#8F8A76", desc:"Final evolution · automobile mastermind", collection:"characters", characterImage:"/Images/Henry Ford (5) - Automobile Mastermind.png", progressionStages:CHARACTER_PROGRESSION_STAGES["henry-ford"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"michelangelo", name:"Michelangelo", cost:2300, shape:"round", trunk:"#6D5642", canopy:"#B99B7B", desc:"Final evolution · dome architect legacy", collection:"characters", characterImage:"/Images/Michelangelo (5) - Dome Architect Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["michelangelo"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"christopher-columbus", name:"Christopher Columbus", cost:2200, shape:"round", trunk:"#3D5263", canopy:"#7FA9B7", desc:"Final evolution · four-voyage navigator", collection:"characters", characterImage:"/Images/Christopher Columbus (5) - Four Voyage Navigator.png", progressionStages:CHARACTER_PROGRESSION_STAGES["christopher-columbus"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"elon-musk", name:"Elon Musk", cost:2600, shape:"round", trunk:"#343B4A", canopy:"#8F9FB7", desc:"Final evolution · Mars technology figure", collection:"characters", characterImage:"/Images/Elon Musk (5) - Mars Technology Figure.png", progressionStages:CHARACTER_PROGRESSION_STAGES["elon-musk"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"bill-gates", name:"Bill Gates", cost:2500, shape:"round", trunk:"#3F5A45", canopy:"#87AF7A", desc:"Final evolution · computing and philanthropy", collection:"characters", characterImage:"/Images/Bill Gates (5) - Computing and Philanthropy Legacy.png", progressionStages:CHARACTER_PROGRESSION_STAGES["bill-gates"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-  { id:"cristiano-ronaldo", name:"Cristiano Ronaldo", cost:2600, shape:"round", trunk:"#5C292D", canopy:"#B62E36", desc:"The Goalscorer · Portugal football legend", collection:"characters", characterImage:"/Images/Cristiano Ronaldo (5) - Portugal Euros Champion.png", progressionStages:CHARACTER_PROGRESSION_STAGES["cristiano-ronaldo"], finalEvolution:true, alwaysShowCharacter:true, isNew:true },
-];
+
 
 const TREE_SHOP_RARITY_ORDER = Object.freeze({
   characters:0,
@@ -1626,17 +1585,12 @@ const TREE_SHOP_CATALOGUE = Object.freeze(TREE_SKINS.filter(skin=>!skin.hidden).
   || left.name.localeCompare(right.name)
 ));
 
-const getCharacterProgressionImage = (skin, stageIndex=0) => {
-  const stageName=skin?.progressionStages?.[stageIndex];
-  if(!stageName||skin?.blankProgressions)return null;
-  return `/Images/${skin.name} (${stageIndex+1}) - ${stageName}.png`;
-};
 
-// Focus stages advance once per completed minute, then remain on the final
-// evolution. Keeping this calculation in one place makes the Focus screen,
+
+// Focus stages advance at the shared character milestones. Keeping this
+// calculation in one place makes the Focus screen,
 // saved session and classroom snapshot agree exactly.
-const getCharacterStageIndexForSeconds = (seconds, stageCount=FOCUS_STAGE_RANGES.length) =>
-  Math.min(Math.max(0,stageCount-1),Math.max(0,Math.floor((Number(seconds)||0)/60)));
+const getCharacterStageIndexForSeconds = characterStageIndex;
 
 const getCompletedCharacterStageMeta = (skinId, focusSeconds) => {
   const skin=TREE_SKINS.find(entry=>entry.id===skinId);
@@ -2256,130 +2210,7 @@ function buildBadgeCtx({ history, streak, decorCount, subjects }) {
   return { totalSessions, maxDaySecs, streak, allSubjectsThisWeek, decorCount, hasNightOwl, hasEarlyBird };
 }
 
-// ── Smart insights engine ─────────────────────────────────────────────────────
-// Pure analysis over the full session history. Returns an ordered list of
-// insight cards. Each insight is ONLY produced when it has real supporting data
-// — so old sessions that predate the richer logging simply yield fewer cards,
-// never fabricated ones. Tone is warm + encouraging (Duolingo-style).
-function buildInsights({ history, subjects, targets, streak, coins }) {
-  const hist = Array.isArray(history) ? history : [];
-  const out = [];
-  if(hist.length === 0) return out;
 
-  const now = new Date();
-  const subjName = id => (subjects.find(s=>s.id===id)||{label:"a subject",emoji:"📘"});
-  const H = 3600;
-
-  // Bucket helpers
-  const ws = startOfWeek(now);
-  const lastWs = getPreviousStudyWeekStart(now);
-  const thisWeek = hist.filter(s=>new Date(s.ts)>=ws);
-  const lastWeek = hist.filter(s=>{ const t=new Date(s.ts); return t>=lastWs && t<ws; });
-  const sum = arr => arr.reduce((a,s)=>a+s.secs,0);
-
-  // 1) Week-over-week focus change
-  if(lastWeek.length>=2 && thisWeek.length>=2){
-    const tw=sum(thisWeek), lw=sum(lastWeek);
-    if(lw>0){
-      const pct=Math.round(((tw-lw)/lw)*100);
-      if(Math.abs(pct)>=8){
-        out.push(pct>0
-          ? { icon:"📈", tone:"good", title:`You focused ${pct}% longer than last week`, body:`That's ${fmtHrs(tw)} so far this week. Keep the momentum going!` }
-          : { icon:"🌧️", tone:"soft", title:`A lighter week — down ${Math.abs(pct)}%`, body:`No worries, every week is different. A short session today gets you back on track.` });
-      }
-    }
-  }
-
-  // 2) Most productive day of week (needs spread across days)
-  const dowTotals=[0,0,0,0,0,0,0], dowCount=[0,0,0,0,0,0,0];
-  hist.forEach(s=>{ const d=getStudyDayOfWeek(s.ts); dowTotals[d]+=s.secs; dowCount[d]++; });
-  const activeDows=dowTotals.filter(v=>v>0).length;
-  if(activeDows>=3){
-    const bestDow=dowTotals.indexOf(Math.max(...dowTotals));
-    const FULL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-    out.push({ icon:"🗓️", tone:"good", title:`${FULL[bestDow]} is your power day`, body:`You consistently get the most focus done on ${FULL[bestDow]}s — ${fmtHrs(dowTotals[bestDow])} all-time.` });
-  }
-
-  // 3) Best time-of-day window (needs startTs logging on ≥5 sessions)
-  const withStart=hist.filter(s=>s.startTs);
-  if(withStart.length>=5){
-    const blocks={}; // 0:morning 1:midday 2:afternoon 3:evening 4:night
-    const label=["the early morning","the late morning","the afternoon","the evening","late at night"];
-    const range=["5–9am","9am–12pm","12–5pm","5–9pm","9pm–5am"];
-    withStart.forEach(s=>{
-      const h=new Date(s.startTs).getHours();
-      const b = h>=5&&h<9?0 : h>=9&&h<12?1 : h>=12&&h<17?2 : h>=17&&h<21?3 : 4;
-      blocks[b]=(blocks[b]||0)+s.secs;
-    });
-    const bestB=Object.entries(blocks).sort((a,b)=>b[1]-a[1])[0];
-    if(bestB){
-      const bi=Number(bestB[0]);
-      out.push({ icon:"🌙", tone:"good", title:`You focus best in ${label[bi]}`, body:`Your deepest sessions happen around ${range[bi]}. Try protecting that window for your hardest subjects.` });
-    }
-  }
-
-  // 4) Fastest/most-focused subject by avg session length (needs ≥2 subjects w/ ≥3 sessions)
-  const subjStats={};
-  hist.forEach(s=>getSessionSubjectSegments(s).forEach(segment=>{
-    (subjStats[segment.subject]=subjStats[segment.subject]||{secs:0,n:0}).secs+=segment.secs;
-    subjStats[segment.subject].n++;
-  }));
-  const eligible=Object.entries(subjStats).filter(([,v])=>v.n>=3);
-  if(eligible.length>=2){
-    const byAvg=eligible.map(([id,v])=>({id,avg:v.secs/v.n})).sort((a,b)=>b.avg-a.avg);
-    const top=byAvg[0]; const sn=subjName(top.id);
-    out.push({ icon:sn.emoji||"⚡", tone:"good", title:`You go deepest on ${sn.label}`, body:`Your ${sn.label} sessions average ${fmtMins(Math.round(top.avg))} — your longest focus stretches.` });
-  }
-
-  // 5) Focus drop-off / break suggestion (needs pause logging on ≥5 sessions)
-  const withPauses=hist.filter(s=>typeof s.pauses==="number" && s.secs>=300);
-  if(withPauses.length>=5){
-    // Average session length where the FIRST pause tends to happen ≈ secs/(pauses+1)
-    const spans=withPauses.filter(s=>s.pauses>0).map(s=>s.secs/(s.pauses+1));
-    if(spans.length>=3){
-      const avgSpan=spans.reduce((a,b)=>a+b,0)/spans.length;
-      const mins=Math.round(avgSpan/60);
-      if(mins>=15 && mins<=90){
-        out.push({ icon:"⏳", tone:"soft", title:`You tend to lose focus after ~${mins} min`, body:`That's totally normal. A 5-minute break around the ${mins}-minute mark could keep you sharper for longer.` });
-      }
-    }
-  }
-
-  // 6) Goal completion (needs weekly targets set)
-  const hasTargets = targets && Object.values(targets).some(v=>v>0);
-  if(hasTargets){
-    let goalSecs=0, doneSecs=0;
-    subjects.forEach(s=>{ if(targets[s.id]>0){
-      goalSecs+=targets[s.id]*H;
-      doneSecs+=thisWeek.reduce((total,session)=>total+getSessionSubjectSegments(session)
-        .filter(segment=>segment.subject===s.id).reduce((sum,segment)=>sum+segment.secs,0),0);
-    } });
-    if(goalSecs>0){
-      const pct=Math.min(999,Math.round((doneSecs/goalSecs)*100));
-      out.push(pct>=100
-        ? { icon:"🏆", tone:"good", title:`You smashed your weekly goal — ${pct}%!`, body:`Incredible. You've hit ${fmtHrs(doneSecs)} against your ${fmtHrs(goalSecs)} target.` }
-        : { icon:"🎯", tone:"good", title:`You're ${pct}% to your weekly goal`, body:`${fmtHrs(doneSecs)} of ${fmtHrs(goalSecs)} done. ${pct>=70?"So close — you've got this!":"Every session counts."}` });
-    }
-  }
-
-  // 7) Streak encouragement
-  if(streak>=3){
-    out.push({ icon:"🔥", tone:"good", title:`${streak}-day streak — you're on fire`, body:`Showing up daily is the whole game. Don't break the chain!` });
-  }
-
-  // 8) Improving-every-week trend (needs ≥3 weeks of data)
-  const weekBuckets={};
-  hist.forEach(s=>{ const d=new Date(s.ts); const k=startOfWeek(d).getTime(); weekBuckets[k]=(weekBuckets[k]||0)+s.secs; });
-  const weekVals=Object.entries(weekBuckets).sort((a,b)=>a[0]-b[0]).map(e=>e[1]);
-  if(weekVals.length>=3){
-    const last3=weekVals.slice(-3);
-    if(last3[0]<last3[1] && last3[1]<last3[2]){
-      out.push({ icon:"🚀", tone:"good", title:`You're improving every week`, body:`Three weeks of growth in a row. This is exactly how lasting study habits are built.` });
-    }
-  }
-
-  return out;
-}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // Keep the long-standing helper names inside App.jsx, but route all of them to
@@ -2719,9 +2550,10 @@ async function fbSignInWithSocialProvider(kind) {
     provider.addScope("name");
   }
   try{
-    localStorage.setItem("lumora_social_redirect_pending",kind);
-    await signInWithRedirect(auth,provider);
-    return {ok:true,redirecting:true};
+    // Popups keep the app on its own origin and avoid losing the credential
+    // when browsers partition the Firebase redirect helper's storage.
+    const credential=await signInWithPopup(auth,provider);
+    return resolveSignedInAccount(credential.user,usernameForUid);
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
     return {ok:false,error:socialAuthError(error)};
@@ -2920,6 +2752,7 @@ async function fbSavePrefs(usernameRaw, patch) {
     // do not reappear when the account reopens the editor.
     const mergeOptions=Object.hasOwn(patch,"avatarStudio")?{mergeFields:Object.keys(ownedPatch)}:{merge:true};
     await setDoc(ref, ownedPatch,mergeOptions);
+    if(patch.activeSkin||patch.characterAvatar)window.dispatchEvent(new CustomEvent("lumora-character-updated",{detail:username}));
     return true;
   } catch(e) {
     console.error("Firebase prefs save error:", e);
@@ -5406,9 +5239,9 @@ function SubjectSessionAmbience({ subject, paused=false }) {
   </div>;
 }
 
-export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mode, elapsed, duration, paused, onPause, onEnd, coins, skin, enhance=0,
+export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elapsed, duration, paused, onPause, onEnd, coins, skin, enhance=0,
   presence, currentUser, timerStyle="standard", pomodoro=null, task=null, onSkipBreak, onStartNext,
-  sessionId, animationMode="device", animationsDisabled=false }) {
+  sessionId, animationMode="device", animationsDisabled=false, avatar=DEFAULT_CHARACTER }) {
   const isPomodoro=timerStyle==="pomodoro"&&pomodoro;
   const isBreak=!!isPomodoro&&pomodoro.phase==="break";
   const phaseDuration=isPomodoro?pomodoroPhaseSeconds(pomodoro):duration;
@@ -5425,15 +5258,12 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
   const focusSeconds=isPomodoro
     ? (pomodoro.completedFocusSeconds+(isBreak?0:elapsed))
     : elapsed;
-  // Short development milestones make it quick to verify every growth stage.
-  const focusStages=[
-    {label:"0–1 min",end:1*60},{label:"1–2 min",end:2*60},
-    {label:"2–3 min",end:3*60},{label:"3–4 min",end:4*60},{label:"4–5 min",end:5*60},
-  ];
+  const focusStages=FOCUS_STAGE_RANGES.map((label,index)=>({label,end:FOCUS_STAGE_ENDS[index]}));
   const foundStageIndex=focusStages.findIndex(stage=>focusSeconds<stage.end);
   const stageIndex=foundStageIndex===-1?focusStages.length-1:foundStageIndex;
   const activeFocusStage=focusStages[stageIndex];
   const equippedSkin=TREE_SKINS.find(entry=>entry.id===skin)||TREE_SKINS[0];
+  const customScholar=STARTER_SKIN_IDS.includes(equippedSkin.id);
   const progressionImage=getCharacterProgressionImage(equippedSkin,stageIndex);
   const nextProgressionImage=getCharacterProgressionImage(equippedSkin,Math.min(stageIndex+1,focusStages.length-1));
   const progressionName=equippedSkin.progressionStages?.[stageIndex];
@@ -5442,7 +5272,7 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
   const showProgression=!isBreak&&!!progressionImage;
   const showFinalEvolution=!showProgression&&!isBreak&&!!equippedSkin.finalEvolution
     && stageIndex===focusStages.length-1;
-  const stagePercent=Math.min(100,Math.floor((focusSeconds/activeFocusStage.end)*100));
+  const stagePercent=Number.isFinite(activeFocusStage.end)?Math.min(100,Math.floor((focusSeconds/activeFocusStage.end)*100)):100;
   const lowPower=animationMode==="device"&&((Number(navigator.hardwareConcurrency)||8)<=4||(Number(navigator.deviceMemory)||8)<=4);
   const stageMotionDisabled=animationsDisabled||lowPower;
   const stageEvent=useFocusStageAdvancement({sessionId,stage:stageIndex,active:!paused&&!isBreak,enabled:!stageMotionDisabled});
@@ -5474,7 +5304,7 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
     setSubjectPickerOpen(false);
   };
   return (
-    <div className={`sg-session-screen sg-focus-anim${isBreak?" sg-break-screen":""}`} style={{...fs.wrap,"--sg-focus-accent":`${subject.color}18`}}>
+    <div className={`sg-session-screen sg-focus-anim${isBreak?" sg-break-screen":""}`} style={{...fs.wrap,"--sg-focus-accent":`${subject.color}18`,"--sg-character-scale":equippedSkin.characterImageScale||1}}>
       <div className="sg-session-top" style={fs.topBar}>
         <div style={fs.subjectControl}>
           <div style={fs.subjectChip}><span>{isBreak?"☕":subject.emoji}</span><span style={{marginLeft:6,fontWeight:600}}>{isBreak?"Break":subject.label}</span></div>
@@ -5502,15 +5332,17 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
       {!isBreak&&presence&&<StudyingNow presence={presence} currentUser={currentUser} compact/>}
       {isPomodoro&&<div style={fs.roundLabel} aria-live="polite">Round {pomodoro.round} of {pomodoro.plannedRounds} · {isBreak?"Rest":"Focus"}</div>}
       <div className="sg-session-tree" style={fs.treeArea}>
-        {!isBreak&&<FocusStageBadge stage={stageIndex} event={stageEvent} disabled={stageMotionDisabled} color={subject.color}
+        {!isBreak&&!customScholar&&<FocusStageBadge stage={stageIndex} event={stageEvent} disabled={stageMotionDisabled} color={subject.color}
           outgoingImage={outgoingProgressionImage} incomingImage={progressionImage}
           imageScale={equippedSkin.characterImageScale||1} onPlaybackChange={onStagePlaybackChange}/>}
-        {skin===STUDIO&&!isBreak?<div style={fs.finalEvolutionWrap}><AvatarArt appearance={avatar} stage={stageIndex} style={{height:"100%",maxWidth:"100%"}}/><span>{avatarStages[stageIndex]}</span></div>:showProgression
-          ? <div style={fs.finalEvolutionWrap}>
-              <ImageAsset src={progressionImage} alt={`${equippedSkin.name} stage ${stageIndex+1}: ${progressionName}`} fetchPriority="high" style={{...fs.progressionImage,opacity:stageTransitionPlaying?0:paused?.5:1,transform:`scale(${equippedSkin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>
+        {skin===STUDIO&&!isBreak?<div style={fs.finalEvolutionWrap}><AvatarArt appearance={avatar} stage={stageIndex} style={{height:"100%",maxWidth:"100%"}}/></div>:showProgression
+          ? <div className="sg-focus-character-frame" style={fs.finalEvolutionWrap}>
+              {customScholar
+                ? <CharacterFullBody value={{...avatar,model:equippedSkin.id.endsWith("woman")?"woman":"man"}} stage={stageIndex} style={{width:280,height:420,opacity:paused?.5:1,filter:fs.progressionImage.filter}}/>
+                : <ImageAsset src={progressionImage} alt={`${equippedSkin.name} stage ${stageIndex+1}: ${progressionName}`} fetchPriority="high" style={{...fs.progressionImage,opacity:stageTransitionPlaying?0:paused?.5:1,transform:`scale(${equippedSkin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>}
             </div>
           : showFinalEvolution
-          ? <div style={fs.finalEvolutionWrap}>
+          ? <div className="sg-focus-character-frame" style={fs.finalEvolutionWrap}>
               <ImageAsset src={equippedSkin.characterImage} alt={`${equippedSkin.name} final evolution`} fetchPriority="high" style={{...fs.finalEvolutionImage,opacity:paused ? .5 : 1,transform:`scale(${equippedSkin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>
               <div style={fs.finalEvolutionLabel}>✨ Final evolution · {equippedSkin.name}</div>
             </div>
@@ -5532,10 +5364,10 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
         <div style={fs.progressTrack}><div style={{...fs.progressFill,width:`${(isBreak?Math.min(progress,1)*100:stagePercent)}%`,background:overtime?"#E0A04B":subject.color}}/></div>
         {!isBreak&&focusStages.slice(0,stageIndex+1).map((stage,index)=>{
           const atEnd=index===stageIndex;
-          const position=`${(stage.end/activeFocusStage.end)*100}%`;
+          const position=`${Number.isFinite(stage.end)?Math.min(100,(stage.end/(Number.isFinite(activeFocusStage.end)?activeFocusStage.end:180*60))*100):100}%`;
           return <span key={stage.label} style={{...fs.timelinePoint,left:position,transform:"translateX(-50%)"}}>
             <i style={{...fs.timelineTick,background:subject.color,opacity:atEnd?1:.58}}/>
-            <small style={{...fs.timelineLabel,color:subject.color,opacity:atEnd?1:.72}}>Stage {index+1} · {stage.end/60}m</small>
+            <small style={{...fs.timelineLabel,color:subject.color,opacity:atEnd?1:.72}}>Stage {index+1} · {Number.isFinite(stage.end)?`${stage.end/60}m`:'180m+'}</small>
           </span>;
         })}
       </div>
@@ -5563,7 +5395,7 @@ export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mod
 }
 
 const fs = {
-  wrap:{position:"fixed",inset:0,zIndex:100,display:"flex",flexDirection:"column",alignItems:"center",padding:"0 max(24px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",overflow:"hidden",isolation:"isolate"},
+  wrap:{position:"fixed",inset:0,zIndex:100,display:"flex",flexDirection:"column",alignItems:"center",padding:"0 max(24px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",overflowY:"auto",overflowX:"hidden",isolation:"isolate"},
   topBar:{position:"relative",zIndex:3,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",maxWidth:400,paddingTop:"max(52px,calc(env(safe-area-inset-top) + 18px))"},
   subjectControl:{display:"flex",alignItems:"center",gap:7},
   subjectChip:{display:"flex",alignItems:"center",background:"rgba(255,255,255,0.85)",borderRadius:20,padding:"6px 14px",fontSize:14,fontWeight:500},
@@ -5862,7 +5694,7 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
-function AddSubjectModal({ onAdd, onClose, existing }) {
+function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave }) {
   useEffect(()=>{
     const elements=[document.documentElement,document.body];
     const previous=elements.map(el=>({overflow:el.style.overflow,overscrollBehavior:el.style.overscrollBehavior}));
@@ -5870,19 +5702,20 @@ function AddSubjectModal({ onAdd, onClose, existing }) {
     return()=>elements.forEach((el,index)=>Object.assign(el.style,previous[index]));
   },[]);
   const [customColourOpen,setCustomColourOpen]=useState(false);
-  const [label,setLabel]=useState(""); const [emoji,setEmoji]=useState("📝");
-  const [color,setColor]=useState("#00FF8E"); const [err,setErr]=useState("");
+  const [label,setLabel]=useState(subject?.label||""); const [emoji,setEmoji]=useState(subject?.emoji||"📝");
+  const [color,setColor]=useState(subject?.color||"#00FF8E"); const [err,setErr]=useState("");
   const handle=()=>{
     const t=capitalizeSubjectLabel(label);
     if(!t){setErr("Enter a name");return;}
     if(t.length>18){setErr("Max 18 chars");return;}
-    if(existing.some(s=>s.label.toLowerCase()===t.toLowerCase())){setErr("Already exists");return;}
-    onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
+    if(existing.some(s=>s.id!==subject?.id&&s.label.toLowerCase()===t.toLowerCase())){setErr("Already exists");return;}
+    if(subject)onSave({...subject,label:t,emoji,color});
+    else onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
   };
   return (
     <div style={am.overlay} className="sg-overlay-anim" onClick={onClose}>
       <div style={am.modal} className="sg-pop-anim sg-add-subject-modal" onClick={e=>e.stopPropagation()}>
-        <h3 style={am.title}>Add Subject</h3>
+        <h3 style={am.title}>{subject?"Edit subject":"Add subject"}</h3>
         <input style={{...am.input,...(err?am.inputErr:{})}} placeholder="e.g. Chemistry"
           value={label} onChange={e=>{setLabel(e.target.value);setErr("");}}
           onKeyDown={e=>e.key==="Enter"&&handle()} autoFocus maxLength={19}/>
@@ -5898,7 +5731,7 @@ function AddSubjectModal({ onAdd, onClose, existing }) {
         {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
         <div style={{display:"flex",gap:8,marginTop:20}}>
           <button style={am.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={{...am.addBtn,background:color}} onClick={handle}>Add</button>
+          <button style={{...am.addBtn,background:color}} onClick={handle}>{subject?"Save changes":"Add"}</button>
         </div>
       </div>
     </div>
@@ -5914,7 +5747,7 @@ const am = {
   inputErr:{borderColor:"#E07B54"},
   err:{color:"#E07B54",fontSize:12,margin:"4px 0 0"},
   emojiGrid:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(32px,1fr))",gap:4},
-  emojiBtn:{minWidth:0,minHeight:32,display:"grid",placeItems:"center",background:"#f5f5f5",border:"1.5px solid transparent",borderRadius:8,padding:"4px 2px",fontSize:16,cursor:"pointer"},
+  emojiBtn:{minWidth:0,minHeight:34,display:"grid",placeItems:"center",background:"#f5f5f5",border:"1.5px solid transparent",borderRadius:8,padding:"4px 2px",fontSize:18,lineHeight:1,fontFamily:'"Segoe UI Emoji","Apple Color Emoji",sans-serif',cursor:"pointer"},
   emojiOn:{border:"1.5px solid var(--sg-theme-accent,#2D6A4F)",background:"var(--sg-theme-accent-wash,#E8F5EE)"},
   colorRow:{display:"flex",flexWrap:"wrap",gap:8},
   swatch:{width:28,height:28,borderRadius:"50%",border:"2px solid transparent",cursor:"pointer"},
@@ -6430,7 +6263,7 @@ const gs = {
 };
 
 // ── Badges / Achievements Modal ───────────────────────────────────────────────
-function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, onAddToProfile, onClose, onBack }) {
+export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, onAddToProfile, onClose, onBack }) {
   const earned = BADGES.filter(b=>unlocked.includes(b.id)).length;
   return (
     <div style={bg.overlay} className="sg-overlay-anim" onClick={onClose}>
@@ -6587,6 +6420,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
           <span>Firebase admin role verified. Cross-user actions are logged; test grants below only change your account.</span>
         </div>
 
+        <AdminFeedbackSection enabled={FEEDBACK_ENABLED}/>
         <div style={{...ap.section,border:"1.5px solid #D9C2F0"}}>
           <div style={{...ap.secTitle,color:"#7A5AA0"}}>Background testing kit</div>
           <div style={{fontSize:12,color:"#849087",lineHeight:1.45,marginBottom:10}}>
@@ -6696,6 +6530,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
         </div>
 
         {/* Merge duplicate identity */}
+
         <div style={{...ap.section,border:"1.5px solid #D9C2F0"}}>
           <div style={{...ap.secTitle,color:"#8B5CB8"}}>Merge duplicate identity</div>
           <div style={{fontSize:11.5,color:"#999",marginBottom:9,lineHeight:1.4}}>
@@ -6836,7 +6671,7 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
                       <div style={ms.editorPreview}>
                         {draftMin*60 < s.secs
                           ? <span>🪙 {draftMin-Math.floor(s.secs/60)} coins on save</span>
-                          : <span style={{color:"#bbb"}}>Drag left to reduce</span>}
+                          : <span style={{color:"var(--sg-theme-muted,#59675e)"}}>Drag left to reduce</span>}
                       </div>
                       <button style={{...ms.saveBtn,...(draftMin*60>=s.secs?ms.saveBtnDisabled:{})}}
                         disabled={busy || draftMin*60>=s.secs} onClick={()=>save(s)}>
@@ -6863,31 +6698,31 @@ const ms = {
   overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:340},
   sheet:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"24px 24px 0 0",padding:"20px 16px 28px",width:"100%",maxWidth:440,maxHeight:"85vh",overflowY:"auto"},
   header:{marginBottom:6},
-  back:{background:"#F0F2EE",border:"none",borderRadius:"50%",width:32,height:32,fontSize:17,color:"#666",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:2},
-  title:{fontSize:19,fontWeight:700,color:"#1a1a2e",margin:0,letterSpacing:-0.2},
-  subtitle:{fontSize:12,color:"#999",marginTop:2,lineHeight:1.4,maxWidth:280},
+  back:{background:"#F0F2EE",border:"none",borderRadius:"50%",width:32,height:32,fontSize:17,color:"var(--sg-theme-text,#33463A)",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:2},
+  title:{fontSize:19,fontWeight:700,color:"var(--sg-theme-text,#1a1a2e)",margin:0,letterSpacing:-0.2},
+  subtitle:{fontSize:12,color:"var(--sg-theme-muted,#59675e)",marginTop:2,lineHeight:1.4,maxWidth:280},
   toast:{background:"#1a1a2e",color:"#fff",fontSize:12.5,fontWeight:600,borderRadius:10,padding:"8px 12px",margin:"8px 0",textAlign:"center"},
-  empty:{textAlign:"center",color:"#aaa",fontSize:13.5,padding:"36px 12px"},
+  empty:{textAlign:"center",color:"var(--sg-theme-muted,#59675e)",fontSize:13.5,padding:"36px 12px"},
   list:{display:"flex",flexDirection:"column",gap:8,marginTop:12},
   card:{background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid #EEF2EC",borderRadius:14,overflow:"hidden"},
   row:{display:"flex",alignItems:"center",gap:10,width:"100%",background:"transparent",border:"none",padding:"11px 12px",cursor:"pointer",textAlign:"left"},
   icon:{width:34,height:34,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0},
-  subjLabel:{display:"block",fontSize:13.5,fontWeight:700,color:"#1a1a2e"},
+  subjLabel:{display:"block",fontSize:13.5,fontWeight:700,color:"var(--sg-theme-text,#1a1a2e)"},
   editedTag:{fontSize:9.5,fontWeight:700,color:"#8B5CB8",background:"#F4EEFA",borderRadius:8,padding:"1px 6px",marginLeft:6},
-  adminTag:{fontSize:9.5,fontWeight:700,color:"#999",background:"#F0F2EE",borderRadius:8,padding:"1px 6px",marginLeft:6},
-  when:{display:"block",fontSize:11,color:"#aaa",marginTop:1},
+  adminTag:{fontSize:9.5,fontWeight:700,color:"var(--sg-theme-muted,#59675e)",background:"#F0F2EE",borderRadius:8,padding:"1px 6px",marginLeft:6},
+  when:{display:"block",fontSize:11,color:"var(--sg-theme-muted,#59675e)",marginTop:1},
   dur:{fontSize:13.5,fontWeight:700,color:"var(--sg-theme-accent-strong,#2D6A4F)",flexShrink:0},
-  chev:{fontSize:15,color:"#ccc",fontWeight:700,flexShrink:0,width:14,textAlign:"center"},
+  chev:{fontSize:15,color:"var(--sg-theme-muted,#59675e)",fontWeight:700,flexShrink:0,width:14,textAlign:"center"},
   editor:{padding:"2px 14px 14px",borderTop:"1px solid #EEF2EC",marginTop:2},
   editorRow:{display:"flex",alignItems:"baseline",justifyContent:"space-between",marginTop:10,marginBottom:6},
-  editorNow:{fontSize:20,fontWeight:800,color:"#1a1a2e"},
-  editorWas:{fontSize:11.5,color:"#aaa"},
+  editorNow:{fontSize:20,fontWeight:800,color:"var(--sg-theme-text,#1a1a2e)"},
+  editorWas:{fontSize:11.5,color:"var(--sg-theme-muted,#59675e)"},
   slider:{width:"100%",accentColor:"var(--sg-theme-accent,#2D6A4F)",cursor:"pointer"},
   editorPreview:{fontSize:12,fontWeight:600,color:"#C0392B",margin:"8px 0"},
   saveBtn:{display:"block",width:"100%",padding:"11px 0",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:12,fontSize:13.5,fontWeight:700,color:"#fff",cursor:"pointer"},
   saveBtnDisabled:{background:"#D5DBD3",cursor:"not-allowed"},
   removeBtn:{display:"block",width:"100%",padding:"9px 0",background:"transparent",border:"none",fontSize:12,fontWeight:600,color:"#C0392B",cursor:"pointer",marginTop:6},
-  removeNote:{textAlign:"center",fontSize:10.5,color:"#bbb",marginTop:-2},
+  removeNote:{textAlign:"center",fontSize:12,lineHeight:1.5,color:"var(--sg-theme-text,#33463A)",marginTop:4},
   closeBtn:{display:"block",width:"100%",marginTop:16,padding:"13px 0",background:"var(--sg-theme-primary-gradient,linear-gradient(135deg,#2D6A4F,#56B68B))",border:"none",borderRadius:14,fontSize:15,fontWeight:750,color:"#fff",cursor:"pointer",boxShadow:"0 5px 16px var(--sg-theme-shadow,rgba(45,106,79,.2))"},
 };
 
@@ -7676,43 +7511,60 @@ const pd={
   header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
 };
-function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onGardenShop, onBadges, onRecap, onSessions, onProfile, onAccount, onPrivacyData, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onGardenShop, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+  const [statsOpen,setStatsOpen]=useState(false);
+  const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
+  const accountButton=useRef(null);
   const [grantingCoins,setGrantingCoins]=useState(false);
+  const [customisationOpen,setCustomisationOpen]=useState(false);
+  const customisationButton=useRef(null);
+  const menuSheet=useRef(null);
+  const backToMenu=()=>{
+    setCustomisationOpen(false);
+    requestAnimationFrame(()=>customisationButton.current?.focus());
+  };
   const viewItems = [
     { id:"timer", icon:"⏱", label:"Focus", sub:"Timer and study session" },
     { id:"leaderboard", icon:"🏆", label:"Board", sub:"Rankings and groups", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
     { id:"planner", icon:"▦", label:"Planner", sub:"Tasks and deadlines", notificationCount:plannerNotificationCount, notificationLabel:"planner notifications" },
     { id:"stats", icon:"📊", label:"Stats", sub:"Progress and history" },
   ];
-  const items = [
-    { icon:"👥", label:"Study Profile", sub:"Photo, records and achievement showcase", onClick:onProfile },
+  const customisationItems = [
+    { icon:"🎨", label:"Edit character", sub:"Hair, skin and eye colour", onClick:onCharacterEditor },
     { icon:"🧑‍🎓", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
     { icon:"🏫", label:"Classroom Decor", sub:"Desks, details & more", onClick:onGardenShop },
+  ];
+  const items = [
+    { icon:"🎨", label:"Customisation", sub:"Character, skins and classroom decor", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
     { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
-    { icon:"📊", label:"Smart Analytics", sub:"Insights & trends",     onClick:onRecap },
     { icon:"📝", label:"My Sessions",   sub:"Fix an over-recorded session", onClick:onSessions },
     ...(isAdmin ? [{ icon:"🛠", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
   ];
+  const accountItems = [
+    { icon:"⚙️", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
+    { icon:"♫", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
+  ];
   const boringItems = [
-    { icon:"⚙️", label:"Account",        sub:"Password & recovery",   onClick:onAccount },
+    { icon:"⚙️", label:"Account", sub:"Account settings, sound and audio", onClick:()=>setAccountOpen(open=>!open) },
     { icon:"◇", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
+    { icon:"💡", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
     { icon:"👋", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
   ];
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
       <div style={hm.overlay} className="sg-overlay-anim" onClick={onClose}>
-        <div style={hm.sheet} className="sg-sheet-anim sg-main-menu-sheet" onClick={e=>e.stopPropagation()}>
+        <div ref={menuSheet} style={hm.sheet} className="sg-sheet-anim sg-main-menu-sheet" onClick={e=>e.stopPropagation()}
+          role="dialog" aria-modal="true" aria-label="Menu"
+          onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
         <div style={hm.grabber}/>
-        <button style={hm.profile} className="sg-tap-card" onClick={onProfile}>
-          <ProfileAvatar username={user} allow size={42}/>
-          <div style={{flex:1,minWidth:0,textAlign:"center"}}>
+        <button type="button" style={hm.profile} className="sg-tap-card" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
+          <ProfileAvatar username={user} allow size={56} avatar={avatar} skinId={skinId}/>
+          <div style={{flex:1,minWidth:0,textAlign:"left"}}>
             <div style={hm.name}>{user}</div>
-            <div style={hm.meta}>
-              <span style={hm.profileStat} aria-label={`${coins} coins`}><span aria-hidden="true">🪙</span><AnimatedNumber value={coins}/></span>
-              <span style={hm.profileStat} aria-label={`${streak} day streak`}><span aria-hidden="true">🔥</span><span>{streak} day{streak!==1?"s":""}</span></span>
-            </div>
+            <div style={hm.meta}><AnimatedNumber value={coins} prefix="🪙 "/> · 🔥 {streak} day{streak!==1?"s":""}</div>
+            <div style={hm.profileLink}>View study profile</div>
           </div>
-          <span style={hm.chev}>›</span>
+          <span style={hm.chev} aria-hidden="true">›</span>
         </button>
         {canAddTestCoins && <button
           type="button"
@@ -7730,9 +7582,9 @@ function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount,
         <div style={hm.sectionLabel}>VIEWS</div>
         <div style={hm.list}>
           {viewItems.map(it=>{
-            const isActive=activeView===it.id;
-            return <button key={it.id} className="sg-tap-card" aria-current={isActive?"page":undefined}
-              style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>onNavigate(it.id)}>
+            const isActive=activeView===it.id||(it.id==="stats"&&activeView==="garden");
+            return <Fragment key={it.id}><button className="sg-tap-card" aria-current={it.id!=="stats"&&isActive?"page":undefined} aria-expanded={it.id==="stats"?statsOpen:undefined} aria-controls={it.id==="stats"?"sg-stats-options":undefined}
+              style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>it.id==="stats"?setStatsOpen(open=>!open):onNavigate(it.id)}>
               <span style={hm.itemIcon}>{it.icon}</span>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={{...hm.itemLabel,...(isActive?hm.viewLabelActive:{})}}>{it.label}</span>
@@ -7741,15 +7593,19 @@ function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount,
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
-              <span style={isActive?hm.activeMark:hm.chev}>{isActive?"✓":"›"}</span>
-            </button>;
+              <span style={isActive?hm.activeMark:hm.chev}>{it.id==="stats"?(statsOpen?"⌃":"⌄"):isActive?"✓":"›"}</span>
+            </button>
+            {it.id==="stats"&&statsOpen&&<div id="sg-stats-options" className="sg-stats-menu-options" role="group" aria-label="Stats destinations">
+              {[["stats","📊","Analytics","Progress, insights and milestones"],["garden","🏫","Garden","Your classroom and layout"]].map(([id,icon,label,sub])=><button key={id} className="sg-tap-card" style={{...hm.item,...(activeView===id?hm.viewItemActive:{})}} aria-current={activeView===id?"page":undefined} onClick={()=>onNavigate(id)}><span style={hm.itemIcon} aria-hidden="true">{icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{label}</span><span style={hm.itemSub}>{sub}</span></span><span style={hm.chev}>›</span></button>)}
+            </div>}
+            </Fragment>;
           })}
         </div>
         <div style={hm.divider}/>
         <div style={hm.sectionLabel}>SETTINGS</div>
         <div style={hm.list}>
           {items.map(it=>(
-            <button key={it.label} className="sg-tap-card" style={hm.item} onClick={it.onClick}>
+            <Fragment key={it.label}><button ref={it.ref} className="sg-tap-card" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Customisation"?customisationOpen:undefined} aria-controls={it.label==="Customisation"?"sg-customisation-options":undefined}>
               <span style={hm.itemIcon}>{it.icon}</span>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={hm.itemLabel}>{it.label}</span>
@@ -7758,22 +7614,26 @@ function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount,
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
-              <span style={hm.chev}>›</span>
+              <span style={hm.chev}>{it.label==="Customisation"?(customisationOpen?"⌃":"⌄"):"›"}</span>
             </button>
+            {it.label==="Customisation"&&customisationOpen&&<div id="sg-customisation-options" className="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev}>›</span></button>)}</div>}
+            </Fragment>
           ))}
         </div>
         <div style={hm.divider}/>
         <div style={hm.sectionLabel}>THE BORING STUFF</div>
         <div style={hm.list}>
           {boringItems.map(it=>(
-            <button key={it.label} className="sg-tap-card" style={hm.item} onClick={it.onClick}>
+            <Fragment key={it.label}><button type="button" ref={it.label==="Account"?accountButton:undefined} className="sg-tap-card" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Account"?accountOpen:undefined} aria-controls={it.label==="Account"?"sg-account-options":undefined}>
               <span style={hm.itemIcon}>{it.icon}</span>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={hm.itemLabel}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
               </span>
-              <span style={hm.chev}>›</span>
+              <span style={hm.chev} aria-hidden="true">{it.label==="Account"?(accountOpen?"⌃":"⌄"):"›"}</span>
             </button>
+            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev} aria-hidden="true">›</span></button>)}</div>}
+            </Fragment>
           ))}
         </div>
         <div style={hm.divider}/>
@@ -7797,21 +7657,24 @@ function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount,
           <span style={{flex:1,textAlign:"left",fontSize:14,fontWeight:600,color:"#E07B54"}}>Log out</span>
         </button>
         <button style={hm.closeBtn} onClick={onClose}>Close</button>
-        </div>
+       </div>
       </div>
     </div>
   ),document.body);
 }
 const hm = {
+  customisationHeader:{display:"flex",alignItems:"center",gap:12,padding:"4px 0 18px"},
+  customisationTitle:{fontSize:19,fontWeight:800,color:"var(--sg-theme-text,#1a1a2e)",margin:"0 0 4px"},
+  backBtn:{width:40,height:40,flexShrink:0,border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:12,background:"var(--sg-theme-neutral,#F9FBF8)",color:"var(--sg-theme-text,#1a1a2e)",fontSize:20,cursor:"pointer"},
   overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.4)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:350},
   sheet:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"24px 24px 0 0",padding:"10px 16px 28px",width:"100%",maxWidth:440,maxHeight:"92vh",overflowY:"auto",boxShadow:"0 -4px 24px rgba(0,0,0,0.15)"},
   grabber:{width:36,height:4,borderRadius:4,background:"#E0E0E0",margin:"0 auto 14px"},
-  profile:{display:"flex",alignItems:"center",gap:12,padding:"8px 8px",width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,cursor:"pointer",marginBottom:10},
+  profile:{display:"flex",alignItems:"center",gap:12,padding:"14px 12px",width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,cursor:"pointer",marginBottom:10},
   testCoins:{display:"flex",alignItems:"center",justifyContent:"center",gap:7,width:"100%",minHeight:40,margin:"-2px 0 10px",border:"1px solid #E8D28A",borderRadius:13,background:"#FFF8E7",color:"#8B6815",fontSize:12,fontWeight:750,cursor:"pointer"},
   avatar:{width:42,height:42,borderRadius:"50%",background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",fontSize:18,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"},
-  name:{fontSize:22,fontWeight:800,lineHeight:1.2,color:"#1a1a2e",overflowWrap:"anywhere"},
-  meta:{display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:"5px 14px",fontSize:11,color:"var(--sg-theme-muted,#6B6470)",marginTop:5},
-  profileStat:{display:"inline-flex",alignItems:"center",gap:5,fontWeight:600,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"},
+  name:{fontSize:17,fontWeight:800,color:"var(--sg-theme-text,#1a1a2e)",overflowWrap:"anywhere"},
+  meta:{fontSize:12,color:"var(--sg-theme-muted,#777)",marginTop:3},
+  profileLink:{fontSize:11,fontWeight:750,color:"var(--sg-theme-accent-strong,#63317D)",marginTop:5},
   sectionLabel:{fontSize:10,fontWeight:800,letterSpacing:"1.2px",color:"var(--sg-theme-muted,#888)",padding:"2px 6px 7px"},
   list:{display:"flex",flexDirection:"column",gap:4},
   item:{display:"flex",alignItems:"center",gap:12,width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,padding:"12px 14px",cursor:"pointer",transition:"background 0.15s"},
@@ -7833,197 +7696,7 @@ const hm = {
   closeBtn:{display:"block",width:"100%",marginTop:10,padding:"13px 0",background:"var(--sg-theme-control-track,#F5F7F2)",border:"none",borderRadius:14,fontSize:15,fontWeight:600,color:"var(--sg-theme-muted,#666)",cursor:"pointer"},
 };
 
-// ── Smart Analytics Dashboard ─────────────────────────────────────────────────
-// Replaces the old Weekly Recap. One rich scroll: hero stats, AI-style insight
-// cards (only those with real data), a contribution heatmap, a focus trend, and
-// subject rankings. Auto-shows once per week and is reachable from the menu.
-function SmartDashboard({ history, subjects, streak, targets, coins, onClose, onBack }) {
-  const hist = Array.isArray(history) ? history : [];
-  const empty = hist.length === 0;
 
-  // Lifetime + this-week stats
-  const ws = startOfWeek(new Date());
-  const week = hist.filter(s=>new Date(s.ts)>=ws);
-  const weekSecs = week.reduce((a,s)=>a+s.secs,0);
-  const lifeSecs = hist.reduce((a,s)=>a+s.secs,0);
-  const avgSession = hist.length ? Math.round(lifeSecs/hist.length) : 0;
-
-  // Insights from the engine
-  const insights = buildInsights({ history:hist, subjects, targets, streak, coins });
-
-  // ── Contribution heatmap (last ~13 weeks, GitHub-style) ──
-  const DAYS = 7, WEEKS = 13;
-  const today = startOfStudyDay(new Date());
-  const dayMap = {};
-  hist.forEach(s=>{ const k=startOfStudyDay(s.ts).getTime(); dayMap[k]=(dayMap[k]||0)+s.secs; });
-  // Build complete Melbourne Monday→Sunday columns. Future cells in the
-  // current week stay transparent until that Melbourne calendar day arrives.
-  const gridStart = shiftStudyWeek(today,-(WEEKS-1)).start;
-  const heat = [];
-  let maxDay = 0;
-  for(let w=0; w<WEEKS; w++){
-    const col=[];
-    for(let d=0; d<DAYS; d++){
-      const day=shiftStudyDay(gridStart,w*DAYS+d);
-      const secs = day>today ? -1 : (dayMap[day.getTime()]||0);
-      if(secs>maxDay) maxDay=secs;
-      col.push({ t:day.getTime(), secs });
-    }
-    heat.push(col);
-  }
-  const heatColor = secs => {
-    if(secs<0) return "transparent";
-    if(secs===0) return "#EAF0E8";
-    const r = maxDay>0 ? secs/maxDay : 0;
-    return r>0.66 ? "#2D6A4F" : r>0.33 ? "#5BAE7E" : "#A9D9BE";
-  };
-
-  // ── Focus trend (last 8 weeks total hours) ──
-  const trendWeeks = 8;
-  const trend = [];
-  for(let i=trendWeeks-1; i>=0; i--){
-    const range=shiftStudyWeek(ws,-i);
-    const s=range.start, e=range.endExclusive;
-    const secs=hist.filter(x=>{const t=new Date(x.ts); return t>=s&&t<e;}).reduce((a,x)=>a+x.secs,0);
-    trend.push({ secs, label:formatStudyDate(s,{month:"numeric",day:"numeric"}) });
-  }
-  const trendMax = Math.max(...trend.map(t=>t.secs), 1);
-  const tW=300, tH=70, tPad=4;
-  const trendPts = trend.map((t,i)=>{
-    const x = tPad + (i/(trend.length-1))*(tW-tPad*2);
-    const y = tH - tPad - (t.secs/trendMax)*(tH-tPad*2);
-    return [x,y];
-  });
-  const trendPath = trendPts.map((p,i)=>`${i===0?"M":"L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-  const trendArea = `${trendPath} L${trendPts[trendPts.length-1][0].toFixed(1)},${tH-tPad} L${trendPts[0][0].toFixed(1)},${tH-tPad} Z`;
-
-  // ── Subject rankings (lifetime) ──
-  const subjTot={};
-  hist.forEach(s=>{ subjTot[s.subject]=(subjTot[s.subject]||0)+s.secs; });
-  const ranks=Object.entries(subjTot).map(([id,secs])=>{
-    const subj=subjects.find(x=>x.id===id)||{emoji:"✏️",label:"(removed)",color:"#aaa"};
-    return {...subj,secs};
-  }).sort((a,b)=>b.secs-a.secs);
-  const rankMax = ranks[0]?.secs||1;
-
-  return (
-    <div style={sd.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={sd.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={sd.header}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={sd.back} onClick={onBack} title="Back">←</button>}
-            <div>
-              <div style={sd.kicker}>SMART ANALYTICS</div>
-              <h3 style={sd.title}>Your Insights 📊</h3>
-            </div>
-          </div>
-          <button style={sd.x} onClick={onClose}>✕</button>
-        </div>
-
-        {empty ? (
-          <p style={sd.empty}>No sessions yet — complete your first focus session and your classroom will grow here 🌱</p>
-        ) : (
-          <>
-            {/* Hero stats */}
-            <div style={sd.heroRow}>
-              <div style={sd.hero}><div style={sd.heroVal}>{fmtHrs(weekSecs)}</div><div style={sd.heroLbl}>this week</div></div>
-              <div style={sd.hero}><div style={sd.heroVal}>{fmtHrs(lifeSecs)}</div><div style={sd.heroLbl}>all time</div></div>
-              <div style={sd.hero}><div style={sd.heroVal}>{fmtMins(avgSession)}</div><div style={sd.heroLbl}>avg session</div></div>
-            </div>
-
-            {/* Insight cards */}
-            {insights.length>0 && (
-              <div style={sd.section}>
-                <div style={sd.secTitle}>What we noticed</div>
-                <div style={sd.insightList}>
-                  {insights.map((ins,i)=>(
-                    <div key={i} className="sg-card-anim"
-                      style={{...sd.insight,...(ins.tone==="soft"?sd.insightSoft:sd.insightGood),animationDelay:`${Math.min(i*0.05,0.4)}s`}}>
-                      <span style={sd.insightIcon}>{ins.icon}</span>
-                      <div style={{flex:1}}>
-                        <div style={sd.insightTitle}>{ins.title}</div>
-                        <div style={sd.insightBody}>{ins.body}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Heatmap */}
-            <div style={sd.section}>
-              <div style={sd.secTitle}>Focus heatmap · last 13 weeks</div>
-              <div style={sd.heatWrap}>
-                <div style={sd.heatDays}>
-                  {["","M","","W","","F",""].map((d,i)=><div key={i} style={sd.heatDayLbl}>{d}</div>)}
-                </div>
-                <div style={sd.heatGrid}>
-                  {heat.map((col,ci)=>(
-                    <div key={ci} style={sd.heatCol}>
-                      {col.map((cell,di)=>(
-                        <div key={di} title={cell.secs>=0?`${fmtMins(cell.secs)} on ${formatStudyDate(cell.t,{day:"numeric",month:"short"})}`:""}
-                          style={{...sd.heatCell,background:heatColor(cell.secs)}}/>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div style={sd.heatLegend}>
-                <span style={sd.legendLbl}>Less</span>
-                {["#EAF0E8","#A9D9BE","#5BAE7E","#2D6A4F"].map(c=><div key={c} style={{...sd.heatCell,background:c}}/>)}
-                <span style={sd.legendLbl}>More</span>
-              </div>
-            </div>
-
-            {/* Focus trend */}
-            <div style={sd.section}>
-              <div style={sd.secTitle}>Focus trend · last 8 weeks</div>
-              <svg viewBox={`0 0 ${tW} ${tH}`} width="100%" height={tH} style={{display:"block"}}>
-                <defs>
-                  <linearGradient id="sd-trend" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2D6A4F" stopOpacity="0.28"/>
-                    <stop offset="100%" stopColor="#2D6A4F" stopOpacity="0"/>
-                  </linearGradient>
-                </defs>
-                <path d={trendArea} fill="url(#sd-trend)"/>
-                <path d={trendPath} fill="none" stroke="#2D6A4F" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                {trendPts.map((p,i)=>(
-                  <circle key={i} cx={p[0]} cy={p[1]} r={i===trendPts.length-1?3.5:2.2}
-                    fill="#fff" stroke="#2D6A4F" strokeWidth="2"/>
-                ))}
-              </svg>
-              <div style={sd.trendLbls}>
-                <span>{trend[0].label}</span><span>now</span>
-              </div>
-            </div>
-
-            {/* Subject rankings */}
-            {ranks.length>0 && (
-              <div style={sd.section}>
-                <div style={sd.secTitle}>Subject rankings · all time</div>
-                <div style={sd.rankList}>
-                  {ranks.map((r,i)=>(
-                    <div key={r.label} style={sd.rankRow}>
-                      <span style={sd.rankNum}>{i+1}</span>
-                      <span style={{fontSize:16,width:22}}>{r.emoji}</span>
-                      <div style={{flex:1}}>
-                        <div style={sd.rankName}>{r.label}</div>
-                        <div style={sd.rankTrack}><div style={{...sd.rankFill,width:`${(r.secs/rankMax)*100}%`,background:r.color}}/></div>
-                      </div>
-                      <span style={{...sd.rankVal,color:r.color}}>{fmtHrs(r.secs)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        <button style={sd.doneBtn} onClick={onClose}>Keep learning</button>
-      </div>
-    </div>
-  );
-}
 const sd = {
   overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:340},
   modal:{background:"#F7FAF6",borderRadius:"24px 24px 0 0",padding:"22px 18px 30px",width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",boxShadow:"0 -8px 32px rgba(0,0,0,0.18)"},
@@ -8626,77 +8299,11 @@ const taskStyles={
   error:{fontSize:11,color:"#A34C42",background:"#FFF2EF",border:"1px solid #F3D4CE",borderRadius:9,padding:"7px 9px",marginBottom:7},
 };
 
-// ── Accepted-friend presence strip ────────────────────────────────────────────
-function StudyingNow({ presence, currentUser, compact=false }) {
-  const [chipRowRef] = useHScroll();
-  const others = presence.filter(p=>p.username!==currentUser);
-  if(!others.length) return null;
-  const studyingCount=others.filter(p=>p.status==="studying").length;
-  const pausedCount=others.filter(p=>p.status==="paused").length;
-  const activeSummary=[studyingCount&&`${studyingCount} studying`,pausedCount&&`${pausedCount} paused`].filter(Boolean).join(" · ");
-  const summary=activeSummary
-    ? `${others.length} friend${others.length===1?"":"s"} online · ${activeSummary}`
-    : `${others.length} friend${others.length===1?"":"s"} online`;
-  if(compact){
-    return (
-      <div style={sn.compactWrap}>
-        <div style={sn.compactHeader}>
-          <span style={sn.pulse}/>
-          <span style={sn.compactLabel}>{summary}</span>
-        </div>
-        <div style={sn.compactRowWrap}>
-          <div style={sn.compactRow} ref={chipRowRef}>
-            {others.map(p=>(
-              <span key={p.username} style={{...sn.compactChip,borderColor:p.status==="studying"?(p.subjColor||"#56B68B"):p.status==="paused"?"#B8A26C":"#C8D0CA"}}
-                title={p.status==="studying"?`Studying ${p.subjLabel}`:p.status==="paused"?`Paused · ${p.subjLabel}`:"Online"}>
-                <span>{p.status==="studying"?(p.subjEmoji||"📚"):p.status==="paused"?"⏸":"●"}</span>
-                <span style={sn.compactChipName}>{p.username}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={sn.wrap}>
-      <span style={sn.pulse}/>
-      <span style={sn.label}>{summary}</span>
-      <div style={sn.avatars}>
-        {others.slice(0,6).map(p=>(
-          <span key={p.username} style={{...sn.chip,borderColor:p.status==="studying"?(p.subjColor||"#56B68B"):p.status==="paused"?"#B8A26C":"#C8D0CA"}}
-            title={p.status==="studying"?`${p.username} · studying ${p.subjLabel}`:p.status==="paused"?`${p.username} · paused ${p.subjLabel}`:`${p.username} · online`}>
-            <span style={{color:p.status==="studying"?"inherit":p.status==="paused"?"#927A3D":"#8FA098"}}>{p.status==="studying"?(p.subjEmoji||"📚"):p.status==="paused"?"⏸":"●"}</span>
-            <span style={sn.chipName}>{p.username}</span>
-          </span>
-        ))}
-        {others.length>6 && <span style={sn.more}>+{others.length-6}</span>}
-      </div>
-    </div>
-  );
+// ── Accepted-friend and group presence strip ──────────────────────────────────
+function StudyingNow({presence,currentUser,compact=false}) {
+  const [scrollRef]=useHScroll(presence.map(person=>`${person.username}:${person.ts}`).join('|'));
+  return <StudyPresenceStrip presence={presence} currentUser={currentUser} compact={compact} scrollRef={scrollRef}/>;
 }
-const sn = {
-  wrap:{display:"flex",alignItems:"center",gap:8,background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"10px 12px",marginBottom:12,boxShadow:"0 1px 3px rgba(0,0,0,0.05)",flexWrap:"wrap"},
-  pulse:{width:8,height:8,borderRadius:"50%",background:"#34C759",boxShadow:"0 0 0 0 rgba(52,199,89,0.5)",animation:"sgpulse 1.8s infinite",flexShrink:0},
-  label:{fontSize:12,fontWeight:700,color:"#34A853"},
-  avatars:{display:"flex",gap:5,flexWrap:"wrap",flex:1},
-  chip:{display:"inline-flex",alignItems:"center",gap:4,border:"1.5px solid",borderRadius:14,padding:"3px 8px",fontSize:11,background:"#F8FBF8"},
-  chipName:{fontWeight:600,color:"#555",maxWidth:70,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"},
-  more:{fontSize:11,color:"#888",alignSelf:"center"},
-  // Presence card for the immersive focus screen — frosted glass to match the
-  // subject/coin chips already floating on that gradient background. Full
-  // named chips laid out with real spacing; the row scrolls (mouse wheel
-  // included, via useHScroll) if there are more people than fit on screen.
-  compactWrap:{width:"100%",maxWidth:380,boxSizing:"border-box",alignSelf:"center",background:"rgba(255,255,255,0.88)",backdropFilter:"blur(6px)",borderRadius:18,padding:"12px 14px",marginTop:12,boxShadow:"0 2px 10px rgba(0,0,0,0.06)"},
-  compactHeader:{display:"flex",alignItems:"center",gap:7,marginBottom:9},
-  compactLabel:{fontSize:12.5,fontWeight:700,color:"#34A853"},
-  compactRowWrap:{position:"relative"},
-  compactRow:{display:"flex",gap:8,overflowX:"auto",scrollbarWidth:"none",cursor:"grab"},
-  compactChip:{display:"inline-flex",alignItems:"center",gap:6,flexShrink:0,border:"1.5px solid",borderRadius:16,padding:"6px 11px",fontSize:12.5,background:"var(--sg-theme-neutral,#fff)",whiteSpace:"nowrap"},
-  compactChipName:{fontWeight:600,color:"#3A3A3A"},
-  compactFadeL:{position:"absolute",left:0,top:0,bottom:0,width:20,background:"linear-gradient(to right,rgba(255,255,255,0.88),rgba(255,255,255,0))",pointerEvents:"none"},
-  compactFadeR:{position:"absolute",right:0,top:0,bottom:0,width:20,background:"linear-gradient(to left,rgba(255,255,255,0.88),rgba(255,255,255,0))",pointerEvents:"none"},
-};
 
 // ── Weekly Targets Modal (hours per subject) ──────────────────────────────────
 function WeeklyTargetsModal({ subjects, targets, onSave, onClose }) {
@@ -10817,8 +10424,8 @@ function ForestGarden({ sessions, subjects, range, decorations = [], enhancement
 
 const fg = {
   wrap:{background:"#0f1f1a",borderRadius:18,padding:0,marginBottom:16,overflow:"auto",maxHeight:"min(68vh,560px)",boxShadow:"inset 0 0 0 1px rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,0.18)",position:"relative",contain:"layout paint style",WebkitOverflowScrolling:"touch",cursor:"grab",touchAction:"none",userSelect:"none"},
-  zoomControls:{position:"sticky",top:8,left:"calc(100% - 80px)",width:68,display:"flex",gap:5,zIndex:4,margin:"8px 8px -38px auto",pointerEvents:"auto"},
-  zoomButton:{width:31,height:31,border:0,borderRadius:9,background:"var(--sg-theme-neutral,rgba(255,255,255,.92))",boxShadow:"0 2px 8px rgba(37,48,38,.22)",color:"#315E4F",fontSize:21,fontWeight:750,lineHeight:1,cursor:"pointer"},
+  zoomControls:{position:"sticky",top:8,left:"calc(50% - 34px)",width:68,display:"flex",gap:5,zIndex:4,margin:"8px auto -38px",pointerEvents:"auto"},
+  zoomButton:{display:"grid",placeItems:"center",padding:0,minHeight:0,boxSizing:"border-box",flexShrink:0,width:31,height:31,border:0,borderRadius:9,background:"var(--sg-theme-neutral,rgba(255,255,255,.92))",boxShadow:"0 2px 8px rgba(37,48,38,.22)",color:"#315E4F",fontSize:21,fontWeight:750,lineHeight:1,cursor:"pointer"},
   footer:{display:"flex",justifyContent:"center",gap:20,padding:"8px 0 12px",background:"rgba(0,0,0,0.18)",backdropFilter:"blur(4px)"},
   stat:{fontSize:12,color:"rgba(255,255,255,0.82)",fontWeight:600},
 };
@@ -11098,200 +10705,23 @@ const ge={
 };
 
 // ── Analytics ─────────────────────────────────────────────────────────────────
-function AnalyticsPanel({ user, subjects, decorations, targets, enhancements={}, gardenLayout={}, onSaveGardenLayout }) {
+function StatsClassroom({sessions,subjects,decorations,enhancements={},gardenLayout={},onSaveGardenLayout}) {
   const [range,setRange]=useState("week");
-  const [history,setHistory]=useState(null);
-  const [historyError,setHistoryError]=useState("");
-  const [historyAttempt,setHistoryAttempt]=useState(0);
-  const [editingGarden,setEditingGarden]=useState(false);
-
-  useEffect(()=>{
-    let live=true;
-    setHistory(null);setHistoryError("");
-    fbLoadHistory(user).then(value=>{if(live)setHistory(value);}).catch(error=>{
-      console.error("Analytics history load error:",error);
-      if(live)setHistoryError("Study history couldn’t be loaded. Your saved records haven’t been changed.");
-    });
-    return()=>{live=false;};
-  },[user,historyAttempt]);
-
-  if(historyError) return <div role="alert" style={{...S.empty,display:"grid",gap:10,justifyItems:"center"}}><span>{historyError}</span><button onClick={()=>setHistoryAttempt(value=>value+1)} style={S.arrangeGardenBtn}>Try again</button></div>;
-  if(history===null) return <p style={S.empty}>Loading analytics...</p>;
-
+  const [editing,setEditing]=useState(false);
   const now=new Date();
-  let rangeStart, bars;
-
-  // Each bucket tracks total + per-subject seconds, so bars stack by subject
-  const mkBuckets = n => Array.from({length:n}, ()=>({ total:0, bySubj:{} }));
-  const addTo = (b,s) => {
-    b.total += s.secs;
-    getSessionSubjectSegments(s).forEach(segment=>{b.bySubj[segment.subject]=(b.bySubj[segment.subject]||0)+segment.secs;});
-  };
-  const toSegments = bySubj => Object.entries(bySubj)
-    .map(([id,secs])=>{
-      const subj = subjects.find(x=>x.id===id) || { color:"#aaa", emoji:"✏️", label:"(removed)" };
-      return { id, color:subj.color, emoji:subj.emoji, label:subj.label, value:secs };
-    })
-    .sort((a,b)=>b.value-a.value);
-
-  if(range==="week"){
-    rangeStart=startOfWeek(now);
-    const t=mkBuckets(7);
-    history.forEach(s=>{const d=new Date(s.ts);if(d>=rangeStart)addTo(t[getStudyDayOfWeek(d)],s);});
-    bars=t.map((b,i)=>({label:DAY_LABELS[i],value:b.total,segments:toSegments(b.bySubj)}));
-  } else if(range==="month"){
-    rangeStart=startOfMonth(now);
-    const dim=new Date(now.getFullYear(),now.getMonth()+1,0).getDate();
-    const buckets=mkBuckets(dim);  // one bucket per calendar day
-    history.forEach(s=>{
-      const d=new Date(s.ts);
-      if(d>=rangeStart&&d.getMonth()===now.getMonth())
-        addTo(buckets[d.getDate()-1],s);
-    });
-    // Label every 5th day (1, 5, 10, …) plus the last day, blank otherwise
-    bars=buckets.map((b,i)=>{
-      const day=i+1;
-      const showLabel = day===1 || day%5===0 || day===dim;
-      return {
-        label:showLabel?String(day):"",
-        tip:`${MONTH_LABELS[now.getMonth()]} ${day}`,
-        value:b.total,
-        segments:toSegments(b.bySubj),
-      };
-    });
-  } else {
-    rangeStart=startOfYear(now);
-    const t=mkBuckets(12);
-    history.forEach(s=>{const d=new Date(s.ts);if(d>=rangeStart)addTo(t[d.getMonth()],s);});
-    bars=t.map((b,i)=>({label:MONTH_LABELS[i],value:b.total,segments:toSegments(b.bySubj)}));
-  }
-
-  const inRange=history.filter(s=>new Date(s.ts)>=rangeStart);
-  const totalSecs=inRange.reduce((a,s)=>a+s.secs,0);
-  const count=inRange.length;
-  const avg=count>0?Math.round(totalSecs/count):0;
-  const activeDays=new Set(inRange.map(s=>startOfDay(new Date(s.ts)).getTime())).size;
-
-  const subjTotals={};
-  inRange.forEach(s=>getSessionSubjectSegments(s).forEach(segment=>{
-    subjTotals[segment.subject]=(subjTotals[segment.subject]||0)+segment.secs;
-  }));
-  const subjRows=Object.entries(subjTotals)
-    .map(([id,secs])=>{
-      const subj=subjects.find(x=>x.id===id)||{emoji:"✏️",label:"(removed)",color:"#aaa"};
-      return {...subj,secs,pct:totalSecs>0?secs/totalSecs:0};
-    })
-    .sort((a,b)=>b.secs-a.secs);
-
-  // ── Balance nudge ───────────────────────────────────────────────────────────
-  // Builds a gentle suggestion toward the most-neglected ACTIVE subject. We look
-  // at every current subject (not just ones studied), since a subject with zero
-  // time is the strongest neglect signal. If weekly targets are set we measure
-  // neglect as furthest-below-target; otherwise as lowest share of total time.
-  const balanceNudge = (()=>{
-    if(!subjects.length || totalSecs<600) return null;       // need a little data first
-    const hasTargets = targets && Object.values(targets).some(v=>v>0);
-    const rows = subjects.map(s=>{
-      const secs = subjTotals[s.id]||0;
-      const pct  = totalSecs>0 ? secs/totalSecs : 0;
-      let deficit;
-      if(hasTargets && targets[s.id]>0){
-        // for week view compare to weekly target; month/year scale the target up
-        const mult = range==="week"?1 : range==="month"?4.3 : 52;
-        const goalSecs = targets[s.id]*3600*mult;
-        deficit = goalSecs>0 ? (goalSecs-secs)/goalSecs : 0;   // 1 = nothing done
-      } else {
-        const fairShare = 1/subjects.length;
-        deficit = (fairShare-pct)/fairShare;                   // >0 = below fair share
-      }
-      return { ...s, secs, pct, deficit };
-    });
-    const worst = rows.slice().sort((a,b)=>b.deficit-a.deficit)[0];
-    const best  = rows.slice().sort((a,b)=>b.secs-a.secs)[0];
-    // Only nudge if the gap is real and the two subjects differ
-    if(!worst || worst.deficit < 0.34 || worst.id===best.id) return null;
-    return { worst, best, hasTargets };
-  })();
-
-  return (
-    <div>
-      <div style={S.toggleRow}>
-        {[["week","Week"],["month","Month"],["year","Year"]].map(([id,lbl])=>(
-          <button key={id} style={{...S.toggleBtn,...(range===id?S.toggleBtnActive:{})}}
-            onClick={()=>setRange(id)}>{lbl}</button>
-        ))}
-      </div>
-      <div style={{display:"flex",justifyContent:"flex-end",margin:"0 0 9px"}}><button style={S.arrangeGardenBtn} onClick={()=>setEditingGarden(true)}><span style={{fontSize:13}}>↔</span> Arrange</button></div>
-      <ForestGarden sessions={inRange} subjects={subjects} range={range} decorations={decorations} enhancements={enhancements} layout={gardenLayout}/>
-      {editingGarden&&<GardenEditor sessions={inRange} subjects={subjects} decorations={decorations} layout={gardenLayout} range={range} enhancements={enhancements} onClose={()=>setEditingGarden(false)} onSave={next=>{onSaveGardenLayout(next);setEditingGarden(false);}}/>}
-      <div style={an.statRow}>
-        <div style={an.statCard}><div style={an.statVal}>{fmtHrs(totalSecs)}</div><div style={an.statLbl}>Total focus</div></div>
-        <div style={an.statCard}><div style={an.statVal}>{count}</div><div style={an.statLbl}>Sessions</div></div>
-        <div style={an.statCard}><div style={an.statVal}>{activeDays}</div><div style={an.statLbl}>Active days</div></div>
-        <div style={an.statCard}><div style={an.statVal}>{fmtMins(avg)}</div><div style={an.statLbl}>Avg session</div></div>
-      </div>
-      <h3 style={an.subTitle}>{range==="week"?"This week by day":range==="month"?"This month by day":"This year by month"}</h3>
-            <BarChart bars={bars} maxVal={Math.max(...bars.map(b=>b.value),1)} color="var(--sg-theme-accent,#56B68B)"/>
-      <h3 style={an.subTitle}>By subject</h3>
-      {balanceNudge && (
-        <div style={{...an.nudge,borderColor:balanceNudge.worst.color+"55",background:balanceNudge.worst.color+"0D"}}>
-          <div style={{flex:1}}>
-            <div style={an.nudgeTitle}>
-              {balanceNudge.worst.emoji} {balanceNudge.worst.label} could use some love
-            </div>
-            <div style={an.nudgeBody}>
-              {balanceNudge.worst.secs===0
-                ? `No ${balanceNudge.worst.label} time yet this ${range}`
-                : `Only ${fmtHrs(balanceNudge.worst.secs)} this ${range}`}
-              {" "}— you've put {fmtHrs(balanceNudge.best.secs)} into {balanceNudge.best.label}.
-              {balanceNudge.hasTargets ? " A short session would help you hit your target." : " A short session would even things out."}
-            </div>
-          </div>
-        </div>
-      )}
-      {subjRows.length===0&&<p style={S.empty}>No sessions in this period yet.</p>}
-      {subjRows.map(row=>(
-        <div key={row.label} style={an.subjRow}>
-          <span style={{fontSize:20}}>{row.emoji}</span>
-          <div style={{flex:1,marginLeft:10}}>
-            <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
-              <span style={{fontSize:13,fontWeight:600,color:"#1a1a2e"}}>{row.label}</span>
-              <span style={{fontSize:13,fontWeight:700,color:row.color}}>{fmtHrs(row.secs)} <span style={{color:"#bbb",fontWeight:400}}>({Math.round(row.pct*100)}%)</span></span>
-            </div>
-            <div style={an.subjTrack}><div style={{...an.subjFill,width:`${row.pct*100}%`,background:row.color}}/></div>
-          </div>
-        </div>
-      ))}
+  const start=range==="week"?startOfWeek(now):range==="month"?startOfMonth(now):new Date(now.getFullYear(),0,1);
+  const inRange=sessions.filter(session=>session.ts>=+start);
+  return <div>
+    <div className="sg-stats-segments" role="group" aria-label="Classroom period">
+      {[["week","Week"],["month","Month"],["year","Year"]].map(([id,label])=><button key={id} aria-pressed={range===id} onClick={()=>setRange(id)}>{label}</button>)}
     </div>
-  );
+    <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0"}}><button onClick={()=>setEditing(true)}>Arrange classroom</button></div>
+    <ForestGarden sessions={inRange} subjects={subjects} range={range} decorations={decorations} enhancements={enhancements} layout={gardenLayout}/>
+    {editing&&<GardenEditor sessions={inRange} subjects={subjects} decorations={decorations} layout={gardenLayout} range={range} enhancements={enhancements} onClose={()=>setEditing(false)} onSave={next=>{onSaveGardenLayout(next);setEditing(false);}}/>}
+  </div>;
 }
 
-// A running clock lives at the App level, but analytics has no dependency on
-// elapsed seconds. Keep this large chart + SVG subtree intact between ticks.
-const MemoAnalyticsPanel=memo(AnalyticsPanel,(prev,next)=>
-  prev.user===next.user&&
-  prev.currentWeekKey===next.currentWeekKey&&
-  prev.subjects===next.subjects&&
-  prev.decorations===next.decorations&&
-  prev.targets===next.targets&&
-  prev.enhancements===next.enhancements&&
-  prev.gardenLayout===next.gardenLayout
-);
 
-const an = {
-  statRow:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginBottom:18},
-  statCard:{background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"13px 6px 11px",textAlign:"center",boxShadow:"0 1px 3px rgba(0,0,0,0.05)",border:"1px solid #F0F3EE"},
-  statVal:{fontSize:18,fontWeight:800,color:"#1a1a2e",letterSpacing:"-0.5px"},
-  statLbl:{fontSize:9.5,color:"#9AA79A",marginTop:4,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.4px"},
-  subTitle:{fontSize:14,fontWeight:700,color:"#1a1a2e",margin:"4px 0 10px"},
-  subjRow:{display:"flex",alignItems:"center",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,padding:"11px 14px",marginBottom:8,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},
-  nudge:{display:"flex",alignItems:"flex-start",gap:10,border:"1.5px solid",borderRadius:14,padding:"12px 14px",marginBottom:10},
-  nudgeIcon:{fontSize:18,lineHeight:1.2,flexShrink:0},
-  nudgeTitle:{fontSize:13,fontWeight:700,color:"#1a1a2e",marginBottom:3},
-  nudgeBody:{fontSize:12,color:"#777",lineHeight:1.45},
-  subjTrack:{height:6,background:"#F0F2EE",borderRadius:10,overflow:"hidden"},
-  subjFill:{height:"100%",borderRadius:10,transition:"width 0.4s ease"},
-};
 
 // ── Leaderboard ───────────────────────────────────────────────────────────────
 // Build the {year-Wnn} key + a friendly label for a week N weeks ago
@@ -11360,14 +10790,17 @@ function VisitGarden({ username, viewerSubjects, onClose, onProfile }) {
     <div style={sd.overlay} className="sg-overlay-anim" onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
       <div style={{...sd.modal,boxSizing:"border-box",maxHeight:"min(92dvh,760px)",WebkitOverflowScrolling:"touch",overscrollBehavior:"contain",paddingBottom:"calc(24px + env(safe-area-inset-bottom))"}}
         className="sg-sheet-anim" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${username}'s Classroom`}>
-        <div style={sd.header}>
-          <div>
+        <div style={{...sd.header,gap:12,marginBottom:12}}>
+          <div style={{minWidth:0,flex:1}}>
             <div style={sd.kicker}>VISITING</div>
-            <h3 style={sd.title}>🏫 {username}'s Classroom</h3>
+            <h3 style={{...sd.title,overflowWrap:"anywhere"}}>🏫 {username}'s Classroom</h3>
+            {onProfile&&<button type="button" className="sg-classroom-profile-link" onClick={onProfile} aria-label={`View ${username}'s study profile`}>
+              <span>View study profile</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>}
           </div>
           <button style={sd.x} onClick={onClose} aria-label="Close friend's classroom">✕</button>
         </div>
-        {onProfile&&<button style={{...sd.doneBtn,width:"auto",margin:"0 0 14px"}} onClick={onProfile}>👥 View Study Profile</button>}
         {load.status==="loading" ? (
           <div style={{textAlign:"center",padding:"30px 0"}} aria-live="polite">
             <div className="sg-skeleton" style={{height:180,width:"100%",borderRadius:18,marginBottom:12}}/>
@@ -11398,7 +10831,7 @@ function VisitGarden({ username, viewerSubjects, onClose, onProfile }) {
 
 function LeaderboardRows({entries,currentUser,subjects,onVisit,loading=false,emptyTitle="No study time yet",emptyBody="Complete a session to appear here."}){
   const podiumStyles=[gl.rankGold,gl.rankSilver,gl.rankBronze];
-  if(loading)return <div style={gl.loadingRows}>{[0,1,2,3].map(i=><div key={i} style={gl.loadingRow}>
+  if(loading&&!entries.length)return <div style={gl.loadingRows}>{[0,1,2,3].map(i=><div key={i} style={gl.loadingRow}>
     <div className="sg-skeleton" style={{width:30,height:30,borderRadius:10}}/>
     <div className="sg-skeleton" style={{width:34,height:34,borderRadius:"50%"}}/>
     <div className="sg-skeleton" style={{height:11,flex:1}}/>
@@ -11506,6 +10939,10 @@ function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode }) {
 }
 
 const fr={
+  sentNotice:{padding:"12px 14px",marginBottom:10,borderRadius:12,background:"#EBF5EE",color:"#285D3D",fontSize:12,lineHeight:1.5},
+  peopleNav:{display:"flex",gap:6,padding:4,marginBottom:12,borderRadius:12,background:"var(--sg-theme-control-track,#EEE6F2)"},
+  peopleTab:{flex:1,minHeight:38,border:0,borderRadius:9,background:"transparent",color:"var(--sg-theme-muted,#817287)",fontSize:12,fontWeight:650,cursor:"pointer"},
+  peopleTabActive:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#63317D)",boxShadow:"0 1px 4px #30223710"},
   friendTabLabel:{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
   suggestions:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid var(--sg-theme-border,#E4EAE1)",borderRadius:12,overflow:"hidden",margin:"-3px 0 9px"},
   suggestionRow:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,minHeight:38,padding:"4px 7px 4px 11px",borderBottom:"1px solid var(--sg-theme-border,#EDF1EB)"},
@@ -11524,7 +10961,7 @@ const fr={
   retryNetwork:{border:0,borderRadius:9,background:"#F3E4E0",color:"#8F5047",padding:"6px 9px",fontSize:10,fontWeight:750,flex:"0 0 auto",cursor:"pointer"},
   hero:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,background:"var(--sg-theme-soft-gradient,linear-gradient(135deg,#EAF6EE,#F7F4FD))",border:"1px solid var(--sg-theme-border,#D9E8DD)",borderRadius:17,padding:"13px 14px",marginBottom:9},kicker:{fontSize:8.5,fontWeight:850,letterSpacing:1.1,color:"var(--sg-theme-accent-strong,#6E9D7E)"},title:{fontSize:18,fontWeight:850,color:"var(--sg-theme-text,#20372A)",marginTop:1},subtitle:{fontSize:10.5,color:"var(--sg-theme-muted,#7C8A81)",lineHeight:1.4,marginTop:2},count:{width:48,height:48,borderRadius:15,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",background:"var(--sg-theme-neutral,rgba(255,255,255,.82))",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:17,fontWeight:850,boxShadow:"0 4px 12px var(--sg-theme-shadow,rgba(45,106,79,.08))"},
   addRow:{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:7,marginBottom:9},addBtn:{border:0,borderRadius:11,background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",padding:"0 15px",fontSize:11.5,fontWeight:750,cursor:"pointer"},requestCard:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DE",borderRadius:13,padding:10,marginBottom:9},requestRow:{display:"grid",gridTemplateColumns:"32px minmax(0,1fr) auto auto",gap:7,alignItems:"center",padding:"4px 0"},rejectRequest:{border:"1px solid #F0DAD8",borderRadius:10,background:"#FFF7F5",color:"#9A5A51",padding:"7px 9px",fontSize:10.5,fontWeight:750,cursor:"pointer"},avatar:{width:32,height:32,borderRadius:10,display:"grid",placeItems:"center",background:"var(--sg-theme-accent-wash,#EAF4EC)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:800},requestName:{fontSize:12,color:"#2B3D31",overflow:"hidden",textOverflow:"ellipsis"},
-  outgoing:{display:"flex",alignItems:"center",gap:5,overflowX:"auto",fontSize:9.5,color:"#8B958D",padding:"0 1px 9px"},pendingChip:{display:"inline-flex",alignItems:"center",gap:4,background:"#F1F4F0",borderRadius:12,padding:"4px 5px 4px 8px",fontWeight:700,color:"#647067",whiteSpace:"nowrap"},friendList:{display:"flex",gap:6,overflowX:"auto",padding:"0 1px 10px"},friendChip:{display:"flex",alignItems:"center",flex:"0 0 auto",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DE",borderRadius:15,overflow:"hidden"},friendVisit:{display:"flex",alignItems:"center",gap:6,border:0,background:"transparent",padding:"7px 5px 7px 9px",fontSize:10.5,fontWeight:700,color:"var(--sg-theme-accent-strong,#4E6255)",cursor:"pointer"},friendDot:{width:7,height:7,borderRadius:"50%",background:"#34C759"},removeFriend:{border:0,background:"transparent",color:"#A0A8A2",fontSize:15,padding:"5px 8px 6px 4px",cursor:"pointer"},periodNote:{fontSize:9.5,color:"#89938C",padding:"1px 2px 7px",textAlign:"center"},empty:{display:"flex",flexDirection:"column",alignItems:"center",gap:4,textAlign:"center",background:"var(--sg-theme-neutral,#fff)",border:"1px dashed #CAD8C6",borderRadius:14,padding:"24px 16px",color:"#536158"},
+  outgoing:{display:"flex",alignItems:"center",gap:5,overflowX:"auto",fontSize:9.5,color:"#8B958D",padding:"0 1px 9px"},pendingChip:{display:"inline-flex",alignItems:"center",gap:4,background:"#F1F4F0",borderRadius:12,padding:"4px 5px 4px 8px",fontWeight:700,color:"#647067",whiteSpace:"nowrap"},friendList:{display:"grid",gap:8,padding:"0 0 14px"},friendChip:{display:"flex",alignItems:"center",justifyContent:"space-between",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DE",borderRadius:15,overflow:"hidden"},friendVisit:{display:"flex",flex:1,textAlign:"left",alignItems:"center",gap:10,border:0,background:"transparent",padding:"12px",fontSize:13,fontWeight:700,color:"var(--sg-theme-accent-strong,#4E6255)",cursor:"pointer"},friendDot:{width:7,height:7,borderRadius:"50%",background:"#34C759"},removeFriend:{border:0,background:"transparent",color:"#A0A8A2",fontSize:15,padding:"5px 8px 6px 4px",cursor:"pointer"},periodNote:{fontSize:9.5,color:"#89938C",padding:"1px 2px 7px",textAlign:"center"},empty:{display:"flex",flexDirection:"column",alignItems:"center",gap:4,textAlign:"center",background:"var(--sg-theme-neutral,#fff)",border:"1px dashed #CAD8C6",borderRadius:14,padding:"24px 16px",color:"#536158"},
   notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
 };
 
@@ -11682,13 +11119,14 @@ const MILESTONE_GREEN = "#1FA34D"; // vivid saturated green
 const MILESTONE_GREY  = "#C6CEC7"; // fully greyed-out locked stage
 const MILESTONE_TIP_W = 40; // speech-bubble width as a percentage of the track
 const mp = {
-  cardOpen:{ position:"relative", background:"linear-gradient(155deg,#FFFFFF 0%,#FBFDFB 62%,#F5FAF6 100%)", border:"1px solid #DDE8DE", borderRadius:20, padding:"13px 14px 12px", marginTop:7, marginBottom:9, boxShadow:"0 8px 24px rgba(36,75,48,.075), inset 0 1px 0 rgba(255,255,255,.9)", overflow:"hidden" },
+  claimNotice:{position:"absolute",inset:"auto 10px 10px",zIndex:5,boxSizing:"border-box",padding:"9px 12px",borderRadius:12,background:"var(--sg-theme-panel-solid,var(--sg-theme-neutral,#fff))",color:"var(--sg-theme-accent-strong,#2D6A4F)",border:"1px solid var(--sg-theme-border,#D9E8DD)",boxShadow:"0 4px 16px rgba(0,0,0,.14)",fontSize:12,fontWeight:750,lineHeight:1.4,textAlign:"center",overflowWrap:"anywhere",pointerEvents:"none"},
+  cardOpen:{ position:"relative", background:"linear-gradient(155deg,#FFFFFF 0%,#FBFDFB 62%,#F5FAF6 100%)", border:"1px solid #DDE8DE", borderRadius:20, padding:"10px 12px", marginTop:7, marginBottom:9, boxShadow:"0 8px 24px rgba(36,75,48,.075), inset 0 1px 0 rgba(255,255,255,.9)", overflow:"hidden" },
   cardClosed:{ position:"relative", background:"transparent", border:"none", borderRadius:15, padding:"0 2px 0", marginBottom:0 },
-  header:{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginBottom:10 },
+  header:{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginBottom:6 },
   title:{ fontSize:11, fontWeight:850, color:"#5B6B60", textTransform:"uppercase", letterSpacing:".7px" },
   hours:{ fontSize:11, fontWeight:850, color:"#245C43", background:"linear-gradient(135deg,#E4F4E9,#F4FAF5)", border:"1px solid #CFE7D6", borderRadius:12, padding:"6px 10px", marginTop:-3, marginRight:-4, whiteSpace:"nowrap", boxShadow:"0 2px 7px rgba(45,106,79,.09)" },
   track:{ position:"relative", display:"flex", alignItems:"center", padding:"12px 4px 13px" },
-  dividerOpen:{ height:0, margin:"10px 0 0" },
+  dividerOpen:{ height:0, margin:0 },
   dividerClosed:{ height:0, margin:"5px 0 0" },
   seg:{ flex:"1 1 auto", minWidth:7, height:3, margin:"0 -8.5px", transition:"background .25s ease, box-shadow .25s ease" },
   dot:{ position:"relative", flex:"0 0 auto", width:17, height:17, borderRadius:"50%", cursor:"pointer", border:"none", padding:0, outline:"none", transition:"transform .15s ease, box-shadow .15s ease" },
@@ -11748,6 +11186,12 @@ function MilestonePath({ history, claimedRewards=[], onClaimReward }) {
   const [touchStart, setTouchStart] = useState(null);
   const [touchEnd, setTouchEnd] = useState(null);
   const [claiming,setClaiming] = useState(false);
+  const [claimNotice,setClaimNotice] = useState(null);
+  useEffect(()=>{
+    if(!claimNotice)return;
+    const timer=setTimeout(()=>setClaimNotice(null),3500);
+    return()=>clearTimeout(timer);
+  },[claimNotice]);
   const totalHours = Array.isArray(history)
     ? history.reduce((a,s)=>a+(Number(s.secs)||0),0)/3600
     : 0;
@@ -11807,18 +11251,23 @@ function MilestonePath({ history, claimedRewards=[], onClaimReward }) {
   const claimReward=async()=>{
     if(rewardLocked||rewardClaimed||claiming||!onClaimReward)return;
     setClaiming(true);
-    try{await onClaimReward(carouselIndex);}finally{setClaiming(false);}
+    try{
+      const result=await onClaimReward(carouselIndex);
+      setClaimNotice({message:result?.message||(result===false?"Couldn’t claim that reward yet":`🪙 +${rewardAmount.toLocaleString()} coins claimed`)});
+    }catch{setClaimNotice({message:"Couldn’t claim that reward yet. Please retry."});}
+    finally{setClaiming(false);}
   };
 
   return (
-    <section style={mp.cardOpen} aria-label="Progress level carousel">
+    <section className="sg-milestone-card" style={mp.cardOpen} aria-label="Progress level carousel">
+      {claimNotice&&<div role="status" style={mp.claimNotice}>{claimNotice.message}</div>}
       <div style={mp.header}>
         <span style={mp.title}>Progress level</span>
         <span style={mp.hours}>⏳ {fmtHrs(totalHours*3600)} lifetime</span>
       </div>
       <div className="sg-milestone-layout" style={mp.carouselLayout}
         onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-        <div style={mp.stageRail}>
+        <div className="sg-milestone-rail" style={mp.stageRail}>
           <div style={mp.railStages}>
             {visibleStages.map((stage, index) => {
               const completed = totalHours >= stage.max;
@@ -11841,7 +11290,7 @@ function MilestonePath({ history, claimedRewards=[], onClaimReward }) {
           </div>
         </div>
 
-        <div key={`art-${carouselIndex}`} className={transitionDirection==="next"?"sg-milestone-art-next":"sg-milestone-art-prev"} style={mp.artColumn}>
+        <div key={`art-${carouselIndex}`} className={`sg-milestone-art ${transitionDirection==="next"?"sg-milestone-art-next":"sg-milestone-art-prev"}`} style={mp.artColumn}>
           <div style={mp.artPanel}>
             <ImageAsset className="sg-keepcolor" src={selectedStage.image} alt={selectedStage.name} fetchPriority="high"
               style={{...mp.stageImage, transform:`translate(${selectedStage.displayOffsetX||0}px, ${selectedStage.displayOffsetY||0}px) scale(${selectedStage.displayScale||1})`, filter:`var(--sg-counter-filter) ${stageColourFilter}`, ...(!selectedCompleted ? mp.stageImageLocked : {})}} />
@@ -11911,6 +11360,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [paused,setPaused]=useState(false);
   const [elapsed,setElapsed]=useState(0);
   const [tab,setTab]=useState("timer");
+  const [boardOpenedUser,setBoardOpenedUser]=useState(null);
+  useEffect(()=>{if(tab==="leaderboard")setBoardOpenedUser(user);},[tab,user]);
   const studyWeekKey=weekRolloverToken;
   const [loading,setLoading]=useState(false);
   const [toast,setToast]=useState(null);
@@ -11918,6 +11369,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [showComplete,setShowComplete]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
   const [editMode,setEditMode]=useState(false);
+  const [editingSubject,setEditingSubject]=useState(null);
+  const [pendingSubjectDelete,setPendingSubjectDelete]=useState(null);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
   const [subjScrollRef] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
@@ -11943,7 +11396,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [enhancements,setEnhancements]=useState(()=>lsGet("studygrove_enhancements",{})); // { skinId: tier 1-3 }
   const theme="light";
   const [animationMode,setAnimationMode]=useState(()=>normalizeAnimationMode(lsRaw(LS_ANIMATION_MODE,"device")));
-  const [prefersReducedMotion,setPrefersReducedMotion]=useState(false);
+  const [prefersReducedMotion,setPrefersReducedMotion]=useState(()=>window.matchMedia?.("(prefers-reduced-motion: reduce)").matches??false);
   const [adminRoleVerified,setAdminRoleVerified]=useState(false);
   const [activeBackground,setActiveBackground]=useState(()=>{
     const cachedUser=lsRaw(LS_USER,"");
@@ -11999,28 +11452,54 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [showBadges,setShowBadges]=useState(false);
   const [showMenu,setShowMenu]=useState(false);       // header overflow menu
   const [showSessions,setShowSessions]=useState(false); // my-sessions self-edit panel
-  const [showRecap,setShowRecap]=useState(false);     // weekly recap card
   const [showAccount,setShowAccount]=useState(false); // account panel
+  const [showSoundSettings,setShowSoundSettings]=useState(false);
+  const [showCharacterEditor,setShowCharacterEditor]=useState(false);
+  const [characterAvatar,setCharacterAvatar]=useState(()=>normalizeCharacter(lsGet("lumora_character_avatar_draft",DEFAULT_CHARACTER)));
+  const [soundPreferences,setSoundPreferences]=useState(()=>normalizeSoundPreferences());
+  useEffect(()=>{
+    const next=normalizeSoundPreferences(user?lsGet(`lumora_sounds_${user}`,{}):{enabled:false});
+    setSoundPreferences(next);soundEffects.configure(next);
+    return()=>soundEffects.stop();
+  },[user]);
+  useEffect(()=>{
+    const unlock=()=>soundEffects.unlock();
+    window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',unlock);
+    return()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock);};
+  },[]);
+  const saveSoundPreferences=async value=>{
+    const next=normalizeSoundPreferences(value);
+    setSoundPreferences(next);soundEffects.configure(next);lsSet(`lumora_sounds_${user}`,next);
+    return await withTimeout(fbSavePrefs(user,{soundEffects:next}),10000,'Sound settings sync timed out.');
+  };
+  const saveCharacterAvatar=async (value,selectedSkinId)=>{
+    const next=normalizeCharacter(value);
+    const skinId=ownedSkins.includes(selectedSkinId)&&TREE_SKINS.some(skin=>skin.id===selectedSkinId&&skin.characterImage)?selectedSkinId:'lumora-scholar-'+next.model;
+    const saved=await withTimeout(fbSavePrefs(user,{characterAvatar:next,activeSkin:skinId}),10000,'Saving your character is taking too long. Please try again.');
+    if(!saved)throw new Error('Could not save your character. Please check your connection and try again.');
+    setCharacterAvatar(next);setActiveSkin(skinId);lsSetR(LS_SKIN,skinId);lsSet('lumora_character_avatar_'+user,next);lsRemove('lumora_character_avatar_draft');setShowCharacterEditor(false);
+  };
   const [profileUser,setProfileUser]=useState(null);
   const [profileAchievementGallery,setProfileAchievementGallery]=useState(false);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
+  const [showFeedback,setShowFeedback]=useState(false);
+  useEffect(()=>setShowFeedback(false),[user]);
   const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
   const [ageGate,setAgeGate]=useState(false);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
   const [visiting,setVisiting]=useState(null);        // username whose garden we're viewing
   const [accountFromMenu,setAccountFromMenu]=useState(false);
+  const [menuAccountExpanded,setMenuAccountExpanded]=useState(false);
   const [sessionsFromMenu,setSessionsFromMenu]=useState(false);
   const [showAdmin,setShowAdmin]=useState(false);     // admin console
   const [adminFromMenu,setAdminFromMenu]=useState(false);
   const [cameFromMenu,setCameFromMenu]=useState(false); // did tree shop open via menu?
-  const [recapFromMenu,setRecapFromMenu]=useState(false); // did recap open via menu?
   const prefsLoadedRef = useRef(false);
   const prefetchedPrefsRef = useRef(null);
   const [prefsReady,setPrefsReady]=useState(false);
   const rewardCheckedWeekRef = useRef("");
   const rewardClaimBusyRef = useRef(false);
   const recoveredRef = useRef(false);
-  const recapCheckedRef = useRef(false);
   const pomodoroRef=useRef(pomodoro);
   const pomodoroTransitionRef=useRef(false);
   const pomodoroBoundaryRef=useRef(()=>{});
@@ -12028,12 +11507,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const subjectSegmentMarkersRef=useRef([]);
   const queuedToastRef=useRef("");
   const finishingSessionRef=useRef(false);
-  const intervalAudioRef=useRef(null);
+
   useEffect(()=>{pomodoroRef.current=pomodoro;},[pomodoro]);
   useEffect(()=>{
     // Let the new Melbourne week independently run its recap and podium-claim
     // checks even when this tab stayed open across Monday's 04:00 reset.
-    recapCheckedRef.current=false;
+
     rewardCheckedWeekRef.current="";
   },[studyWeekKey]);
   const renderedBackgroundId=normalizeBackgroundId(previewBackgroundId||activeBackground);
@@ -12055,7 +11534,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // a fast hint, and is accepted after its username document matches the uid.
   useEffect(()=>{
     let active=true;
+    let authRevision=0;
     const unsubscribe=onAuthStateChanged(auth,async firebaseUser=>{
+      const revision=++authRevision;
       if(!active)return;
       if(!firebaseUser){
         // During a redirect Firebase briefly reports no current user before
@@ -12095,7 +11576,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           }
           return usernameForUid(firebaseUser.uid);
         })(),8000,"Account profile lookup timed out.");
-        if(!active)return;
+        if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
         if(username){
           const canonical=canonUsername(username);
           const cached=canonUsername(lsRaw(LS_USER,lsRaw("ascendu_username","")));
@@ -12103,7 +11584,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             ? {username:canonical,promise:cachedPrefsPromise}
             : null;
           lsSetR(LS_USER,canonical);setUser(canonical);
-          void fbEnsureUsernameDirectory(canonical);
           setAccountHydrationError("");
           // A previously authenticated account has already passed first-run
           // onboarding, even when this browser has no local completion flag.
@@ -12117,7 +11597,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         }
       }catch(error){
         console.error("Lumora account hydration error:",error);
-        if(active){
+        if(active&&revision===authRevision&&auth.currentUser?.uid===firebaseUser.uid){
           setUser(null);
           setRedirectSocialUser(null);
           setRedirectAuthError("");
@@ -12125,7 +11605,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setOnboardingStep(0);
         }
       }finally{
-        if(active)setAuthReady(true);
+        if(active&&revision===authRevision)setAuthReady(true);
       }
     });
     return ()=>{active=false;unsubscribe();};
@@ -12151,6 +11631,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return()=>media.removeEventListener?.("change",sync);
   },[]);
   const animationsDisabled=shouldDisableAnimations(animationMode,prefersReducedMotion);
+  const onboardingMotionDisabled=animationsDisabled||prefersReducedMotion;
+  const onboardingMotion=useOnboardingMotion({step:onboardingStep,setStep:setOnboardingStep,disabled:onboardingMotionDisabled,identity:user,ready:authReady});
   useEffect(()=>{
     const root=document.documentElement;
     root.setAttribute("data-animation-mode",animationMode);
@@ -12286,22 +11768,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Play a gentle chime + (if allowed) a system notification when the timer
   // hits its goal — then the session keeps counting into overtime.
   const notifyGoalReached = useCallback(() => {
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if(Ctx){
-        const ac = new Ctx();
-        [880, 1320].forEach((freq, i) => {
-          const osc = ac.createOscillator(), gain = ac.createGain();
-          osc.frequency.value = freq; osc.type = "sine";
-          osc.connect(gain); gain.connect(ac.destination);
-          const t = ac.currentTime + i*0.18;
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.exponentialRampToValueAtTime(0.25, t+0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t+0.4);
-          osc.start(t); osc.stop(t+0.42);
-        });
-      }
-    } catch(e) {}
+    soundEffects.play('studyCompleted');
     try {
       if("Notification" in window && Notification.permission === "granted"){
         new Notification("Goal reached!", { icon: emojiAssetUrl("🌱"), body: "Your timer's done — still counting your overtime. End the session whenever you're ready." });
@@ -12312,7 +11779,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const subjectObj=subjects.find(s=>s.id===subject)||subjects[0];
   const loginSkin=TREE_SKINS.find(entry=>entry.id===activeSkin)||TREE_SKINS[0];
-  const loginStageImage=getCharacterProgressionImage(loginSkin,0);
+  const durationStageIndex=getCharacterStageIndexForSeconds(duration);
+  const loginStageImage=getCharacterProgressionImage(loginSkin,durationStageIndex);
   const selectedTask=tasks.find(task=>task.id===selectedTaskId&&!task.completed)||null;
 
   const cacheTasks=useCallback((next,userKey=user)=>{
@@ -12370,6 +11838,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(optimistic.completed&&selectedTaskId===id)chooseTask("");
     try{
       const result=await fbUpdateTask(user,"",id,patch);
+      if(result.ok&&optimistic.completed&&!current.completed)soundEffects.play('taskCompleted');
       if(!result.ok){cacheTasks(before);if(selectedTaskId===id&&!current.completed)chooseTask(id);}
       return result;
     }catch(e){cacheTasks(before);if(selectedTaskId===id&&!current.completed)chooseTask(id);return {ok:false,error:e.message};}
@@ -12618,6 +12087,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setLoading(false);
     setShowComplete({secs,coinsEarned,subjectObj:subj,streak:fresh.streak,streakExtended:firstToday&&fresh.streak>0,
       timerMode:completedTimerMode,pomodoro:completedTimerMode==="pomodoro"?completedPomo:null,task:completedTask||null});
+    if(!saveResult.alreadySaved&&!goalChimedRef.current)soundEffects.play('studyCompleted');
+    if(!saveResult.alreadySaved){
+      const beforeHours=(history||[]).reduce((sum,entry)=>sum+(Number(entry.secs)||0),0)/3600;
+      if(MILESTONE_STAGES.some(stage=>Number.isFinite(stage.max)&&beforeHours<stage.max&&beforeHours+secs/3600>=stage.max))soundEffects.play('milestone');
+    }
     }catch(e){
       console.error("Session finalization failed:",e);
       const prefs=await fbLoadPrefs(user).catch(()=>null);
@@ -12632,16 +12106,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const cuePomodoroBoundary=useCallback((message)=>{
     if(pomodoroRef.current.intervalCues){
-      try{
-        const ac=intervalAudioRef.current;
-        if(ac&&ac.state!=="closed"){
-          ac.resume?.();
-          const osc=ac.createOscillator(),gain=ac.createGain(),now=ac.currentTime;
-          osc.type="sine";osc.frequency.value=740;osc.connect(gain);gain.connect(ac.destination);
-          gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.12,now+.02);
-          gain.gain.exponentialRampToValueAtTime(.0001,now+.32);osc.start(now);osc.stop(now+.34);
-        }
-      }catch{}
       try{navigator.vibrate?.(70);}catch{}
     }
     try{
@@ -12657,6 +12121,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const previous=pomodoroRef.current;
     pomodoroRef.current=result.state;setPomodoro(result.state);
     if(result.finished){
+      soundEffects.play('studyCompleted');goalChimedRef.current=true;
       cuePomodoroBoundary("All focus rounds complete — your classroom has grown.");
       clearInterval(intervalRef.current);
       startTimeRef.current=null;baseElapsed.current=0;setElapsed(0);setRunning(false);setPaused(false);
@@ -12665,12 +12130,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     const crossedFocus=previous.phase==="focus"||result.state.completedRounds>previous.completedRounds;
     if(result.state.awaitingNext){
+      soundEffects.play('breakEnded');
       cuePomodoroBoundary("Break complete — start the next round when you’re ready.");
       startTimeRef.current=null;baseElapsed.current=result.elapsed;setElapsed(result.elapsed);setPaused(true);
       localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
         startTs:null,base:result.elapsed,paused:true,timerMode:"pomodoro",pomodoro:result.state,
       })));
     }else{
+      soundEffects.play(crossedFocus?'breakStarted':'breakEnded');
       cuePomodoroBoundary(crossedFocus?"Focus complete — take a short break.":"Break complete — the next focus round has started.");
       baseElapsed.current=result.elapsed;
       startTimeRef.current=Date.now();
@@ -12719,7 +12186,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           const recoveredTask=a.taskId?{id:String(a.taskId),title:cleanTaskTitle(a.taskTitle)}:null;
           if(a.finalizing||advanced.finished){
             const secs=Math.max(0,Math.trunc(Number(a.finalFocusSeconds)||advanced.state.completedFocusSeconds));
-            if(secs<60){localStorage.removeItem(LS_ACTIVE);return;}
+            if(!canSaveSession(secs)){localStorage.removeItem(LS_ACTIVE);return;}
             const coinsEarned=Math.floor(secs/60)*COINS_PER_MIN;
             localStorage.setItem(LS_ACTIVE,JSON.stringify({...a,
               username:canonUsername(user),startTs:null,base:0,paused:true,
@@ -12771,7 +12238,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // Timer sessions can run into overtime, so don't clamp to duration —
         // just cap everything at 4h to guard against a tab left open for days.
         const secs=getRecoverableSeconds(a);
-        if(secs >= 60){
+        if(canSaveSession(secs)){
           const coinsEarned = Math.floor(secs/60) * COINS_PER_MIN;
           const newCoins = coins + coinsEarned;
           setCoins(newCoins); lsSet(LS_COINS, newCoins);
@@ -12858,32 +12325,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(timerStyle==="pomodoro"){
       const fresh=createPomodoroState(pomodoroRef.current);
       pomodoroRef.current=fresh;setPomodoro(fresh);
-      if(fresh.intervalCues){
-        try{
-          const Ctx=window.AudioContext||window.webkitAudioContext;
-          if(Ctx&&!intervalAudioRef.current){
-            intervalAudioRef.current=new Ctx();
-            intervalAudioRef.current.resume?.();
-          }
-        }catch{}
-      }
     }
     setElapsed(0);
     setPaused(false);
     setRunning(true);
     // Ask once for notification permission so the goal alert can reach you in another tab
+    soundEffects.play('studyStarted');
     try {
       if((mode==="timer"||timerStyle==="pomodoro") && "Notification" in window && Notification.permission === "default"){
         Notification.requestPermission();
       }
     } catch(e) {}
   };
-  const pauseSession=()=>setPaused(p=>!p);
+  const pauseSession=()=>{if(!paused)soundEffects.play("breakStarted");setPaused(p=>!p);};
   const startNextPomodoro=()=>{
     if(timerStyle!=="pomodoro")return;
+    const endingBreak=pomodoroRef.current.phase==="break"&&!pomodoroRef.current.awaitingNext;
     const next=startNextPomodoroFocus(pomodoroRef.current);
     pomodoroRef.current=next;setPomodoro(next);
     baseElapsed.current=0;startTimeRef.current=null;setElapsed(0);setPaused(false);setRunning(true);
+    soundEffects.play(endingBreak?'breakEnded':'studyStarted');
   };
   const skipPomodoroBreak=()=>{
     if(timerStyle!=="pomodoro"||pomodoroRef.current.phase!=="break")return;
@@ -12891,6 +12352,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     showToast("Break skipped — next focus round started.",true);
   };
   const endSession=()=>{
+    // A double tap or an automatic Pomodoro completion may already be saving.
+    // Do not reinterpret its reset clock as a second, zero-length session.
+    if(finishingSessionRef.current||!sessionIdRef.current)return;
+    soundEffects.stop();soundEffects.play("studyCompleted");goalChimedRef.current=true;
     // Never trust `elapsed` state here — it's only refreshed by the interval
     // tick or a wake-up event, both of which can lag behind a real screen
     // lock/unlock. Recompute from the wall clock at the exact moment the
@@ -12904,10 +12369,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       creditedElapsed=validPomodoroFocusSeconds(advanced.state,advanced.elapsed);
       pomodoroRef.current=advanced.state;setPomodoro(advanced.state);
     }
+    clearInterval(intervalRef.current);
+    baseElapsed.current=trueElapsed;
+    startTimeRef.current=null;
     setElapsed(trueElapsed);
     setRunning(false);setPaused(false);
-    if(creditedElapsed>=60)finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current});
-    else{const a=parseActive(localStorage.getItem(LS_ACTIVE));if(!a||a.tabId===tabIdRef.current)localStorage.removeItem(LS_ACTIVE);sessionIdRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session too short (min 1 min)");}
+    if(canSaveSession(creditedElapsed))finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current});
+    else{const a=parseActive(localStorage.getItem(LS_ACTIVE));if(!a||a.tabId===tabIdRef.current)localStorage.removeItem(LS_ACTIVE);sessionIdRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
   };
 
   const showToast=(msg,allowDuringFocus=false)=>{
@@ -12936,12 +12404,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const uname=canonUsername(u);
     setAccountHydrationError("");setStudioData(null);setWardrobe([]);
     if(onboardingStep>0&&!onboardingReplayRef.current)onboardingAnswersPendingRef.current=true;
-    void fbEnsureUsernameDirectory(uname);
     prefsLoadedRef.current=false;
     recoveredRef.current=false;
     rewardCheckedWeekRef.current="";
     rewardClaimBusyRef.current=false;
-    recapCheckedRef.current=false;
+
     setPreviewBackgroundId(null);
     const cachedOwned=normalizeOwnedBackgrounds(lsGet(ownedBackgroundsCacheKey(uname),[DEFAULT_BACKGROUND_ID]));
     const cachedActive=normalizeBackgroundId(lsRaw(backgroundCacheKey(uname),DEFAULT_BACKGROUND_ID));
@@ -12968,7 +12435,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       // null redirect result can happen first and must not expose LoginScreen.
       // If a social redirect was pending but produced no result, unblock the
       // screen after that one exceptional path so it cannot remain on splash.
-      if(result.noRedirect){if(redirectWasPending&&!auth.currentUser)setAuthReady(true);return;}
+      if(result.noRedirect){if(redirectWasPending&&!auth.currentUser){setRedirectAuthError("Sign-in returned without a session. Please try signing in again and allow the sign-in window to open.");setOnboardingStep(0);setAuthReady(true);}return;}
       if(!result.ok){
         setRedirectAuthError(result.error);
         setOnboardingStep(0);
@@ -13003,7 +12470,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
     clearInterval(intervalRef.current);
     startTimeRef.current=null;baseElapsed.current=0;sessionStartRef.current=null;sessionIdRef.current=null;pauseCountRef.current=0;
-    prefsLoadedRef.current=false;recoveredRef.current=false;recapCheckedRef.current=false;
+    prefsLoadedRef.current=false;recoveredRef.current=false;
     rewardCheckedWeekRef.current="";rewardClaimBusyRef.current=false;
     setPrefsReady(false);setUser(null);setRunning(false);setPaused(false);setElapsed(0);setDuration(25*60);
     setTimerStyle("standard");const freshPomo=createPomodoroState({});setPomodoro(freshPomo);pomodoroRef.current=freshPomo;
@@ -13015,20 +12482,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setDecorations([]);setGardenLayout({});setTasks([]);setTasksError("");setTasksLoading(false);setSelectedTaskId("");
     setBadges([]);setHistory(null);setTodaySecs(0);setStreak(0);
     setPresence([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
-    setShowComplete(null);setShowShop(false);setShowGardenShop(false);setShowBackgroundShop(false);setShowBadges(false);setShowRecap(false);
+    setShowComplete(null);setShowShop(false);setShowGardenShop(false);setShowBackgroundShop(false);setShowBadges(false);
     setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setVisiting(null);setProfileUser(null);setProfileAchievementGallery(false);setShowMenu(false);
+    setShowSoundSettings(false);setShowFeedback(false);setShowCharacterEditor(false);setCharacterAvatar(DEFAULT_CHARACTER);soundEffects.stop();setBoardOpenedUser(null);
   };
 
   const navigateOnboarding=nextStep=>{
-    setOnboardingDirection(nextStep<onboardingStep?-1:1);
-    setOnboardingStep(nextStep);
+    onboardingMotion.navigate(nextStep);
   };
   const handleReplayOnboarding=()=>{
-    lsRemove(LS_ONBOARDING_COMPLETE);
+    if(!user)return;
     setOnboardingAnswers({educationStage:"",referralSource:"",studyHours:"",studyGoals:[]});
     setShowMenu(false);
     onboardingReplayRef.current=true;
     navigateOnboarding(1);
+  };
+  const handleExitOnboarding=()=>{
+    if(!user || !onboardingReplayRef.current)return;
+    onboardingReplayRef.current=false;
+    lsSetR(LS_ONBOARDING_COMPLETE,"1");
+    navigateOnboarding(0);
   };
   const changeSubject=id=>{if(running)return;setSubject(id);lsSetR(LS_SUBJECT,id);};
   const addSubject=s=>{
@@ -13036,6 +12509,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const u=[...subjects,normalized];setSubjects(u);lsSet(LS_SUBJECTS,u);
     fbSavePrefs(user,{subjects:u});
     setShowAddModal(false);showToast(`✅ ${normalized.emoji} ${normalized.label} added`);
+  };
+  const updateSubject=updated=>{
+    const next=subjects.map(item=>item.id===updated.id?updated:item);
+    setSubjects(next);lsSet(LS_SUBJECTS,next);
+    fbSavePrefs(user,{subjects:next});
+    setEditingSubject(null);showToast(`${updated.emoji} ${updated.label} updated`);
   };
   const removeSubject=id=>{
     if(subjects.length<=1){showToast("Need at least one subject");return;}
@@ -13158,6 +12637,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setBadges(result.badges);lsSet(LS_BADGES,result.badges);
     setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
     if(!result.newlyEarned.length)return;
+    soundEffects.play('milestone');
     const first=result.newlyEarned[0];
     showToast(result.newlyEarned.length===1
       ? `${first.emoji} Badge unlocked: ${first.name} (+${result.reward} 🪙)`
@@ -13176,11 +12656,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const handleSaveTargets=obj=>{ setTargets(obj); lsSet(LS_TARGETS,obj); fbSavePrefs(user,{targets:obj}); };
   const handleClaimMilestoneReward=async stageIndex=>{
     const result=await fbClaimMilestoneReward(user,stageIndex);
-    if(!result.ok){showToast(result.reason==="locked"?"Reach this stage to unlock its reward":"Couldn’t claim that reward yet");return false;}
+    if(!result.ok)return {ok:false,message:result.reason==="locked"?"Reach this stage to unlock its reward":"Couldn’t claim that reward yet"};
     if(Array.isArray(result.claimed))setClaimedMilestoneRewards(result.claimed);
     if(typeof result.coinBalance==="number"){setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);}
-    showToast(result.alreadyClaimed?"This stage reward was already claimed":`🪙 ${result.reward.toLocaleString()} stage reward claimed`);
-    return true;
+    if(!result.alreadyClaimed)soundEffects.play('milestone');
+    return {ok:true,message:result.alreadyClaimed?"This stage reward was already claimed":`🪙 +${result.reward.toLocaleString()} coins claimed`};
   };
 
   // Load subjects + exams from Firebase on login (cloud is source of truth).
@@ -13271,11 +12751,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(prefs.privacy&&typeof prefs.privacy==="object"){
           setPrivacyPrefs({sharePresence:prefs.privacy.presenceOptIn===true});
         }
+        if(prefs.soundEffects){const next=normalizeSoundPreferences(prefs.soundEffects);setSoundPreferences(next);soundEffects.configure(next);lsSet(`lumora_sounds_${user}`,next);}
+        if(prefs.characterAvatar){const next=normalizeCharacter(prefs.characterAvatar);setCharacterAvatar(next);lsSet(`lumora_character_avatar_${user}`,next);}
+        else {const draft=lsGet("lumora_character_avatar_draft",null);if(draft){const next=normalizeCharacter(draft);setCharacterAvatar(next);lsSet(`lumora_character_avatar_${user}`,next);await fbSavePrefs(user,{characterAvatar:next});lsRemove("lumora_character_avatar_draft");}}
       } else {
         setActiveSkin(DEFAULT_STARTER_SKIN);
         await withTimeout(fbSavePrefs(user, { subjects, exams, targets, gardenLayout, activeSkin:DEFAULT_STARTER_SKIN,
           activeBackground:canEquipBackground(activeBackground,ownedBackgrounds)?activeBackground:DEFAULT_BACKGROUND_ID,
-          timerStyle,pomodoroSettings:sanitizePomodoroConfig(pomodoroRef.current),selectedTaskId,animationMode,
+          timerStyle,pomodoroSettings:sanitizePomodoroConfig(pomodoroRef.current),selectedTaskId,animationMode,soundEffects:normalizeSoundPreferences(lsGet(`lumora_sounds_${user}`,{})),characterAvatar:normalizeCharacter(lsGet("lumora_character_avatar_draft",DEFAULT_CHARACTER)),
           privacy:{presenceOptIn:false} }),8000,"Initial account preferences sync timed out.");
       }
       }catch(error){
@@ -13440,24 +12923,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[history, streak, decorations, subjects, user, prefsReady]);
 
-  // Auto-show the weekly recap once per week (first visit after Monday 04:00), but
-  // only if there's something to show — i.e. the user studied at least once.
-  useEffect(()=>{
-    if(!user || history===null || recapCheckedRef.current) return;
-    recapCheckedRef.current = true;
-    const thisWeek = getWeekKey();
-    const lastShown = lsRaw(LS_RECAP, "");
-    if(lastShown === thisWeek) return;            // already shown this week
-    const ws = startOfWeek(new Date());
-    const studiedThisWeek = history.some(s=>new Date(s.ts) >= ws);
-    // We recap the current week's progress, so just require some activity.
-    if(studiedThisWeek){
-      setShowRecap(true);
-      lsSetR(LS_RECAP, thisWeek);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[user, history, studyWeekKey]);
-
   if(ageGate)return <AccountAgeGate onVerified={()=>setAuthHydrationAttempt(attempt=>attempt+1)}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
   if(!authReady)return (
@@ -13473,7 +12938,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(onboardingStep)return (
     <>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <div key={onboardingStep} className={`lumora-onboarding-slide${onboardingDirection<0?" is-back":""}`}>
+      {user && onboardingReplayRef.current && (
+        <div style={{position:"sticky",top:0,zIndex:10,display:"flex",justifyContent:"center",background:"#fff",padding:"max(8px,env(safe-area-inset-top)) 16px 8px"}}>
+          <div style={{width:"100%",maxWidth:472,display:"flex",justifyContent:"flex-end"}}>
+            <button type="button" onClick={handleExitOnboarding} style={{minHeight:44,padding:"8px 14px",border:"1px solid #D9C7DE",borderRadius:12,background:"#fff",color:"#5B1B6B",fontSize:14,fontWeight:750,cursor:"pointer"}}>Exit onboarding</button>
+          </div>
+        </div>
+      )}
+      <div className="lumora-onboarding-stage">
+      <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
         ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>setOnboardingStep(0)}/>
         : onboardingStep===2
@@ -13497,16 +12970,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             navigateOnboarding(6);
           }}/>
         : onboardingStep===6
-        ? <OnboardingFinish isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(5)} onNext={()=>navigateOnboarding(7)}/>
-        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(6)}
+        ? <CharacterEditor initialValue={characterAvatar} onBack={()=>navigateOnboarding(5)} onSave={async value=>{const next=normalizeCharacter(value);if(user)await saveCharacterAvatar(next);if(!onboardingMotion.isCurrentStep(6,user))return;setCharacterAvatar(next);setActiveSkin(`lumora-scholar-${next.model}`);lsSetR(LS_SKIN,`lumora-scholar-${next.model}`);if(!user)lsSet("lumora_character_avatar_draft",next);if(onboardingReplayRef.current){navigateOnboarding(7);return;}navigateOnboarding(7);}}/>
+        : onboardingStep===7
+        ? <OnboardingFinish isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(6)} onNext={()=>navigateOnboarding(8)}/>
+        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(7)}
             onDone={async()=>{
-              if(onboardingReplayRef.current){
-                const saved=await fbSavePrefs(user,{onboardingAnswers});
-                if(saved)try{localStorage.removeItem(LS_ONBOARDING_ANSWERS);}catch{}
-              }
+              if(onboardingReplayRef.current)await fbSavePrefs(user,{onboardingAnswers});
               onboardingReplayRef.current=false;
               lsSetR(LS_ONBOARDING_COMPLETE,"1");
-              setOnboardingStep(0);
+              navigateOnboarding(0);
             }}
             onSwitchAccount={()=>{
               onboardingReplayRef.current=false;
@@ -13514,6 +12986,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               setOnboardingStep(0);
             }}/>
         }
+      </div>
       </div>
     </>
   );
@@ -13535,7 +13008,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user)return (
-    <div className="sg-shell" style={{margin:"0 auto"}}>
+    <div ref={onboardingMotion.ref} className="sg-shell" style={{margin:"0 auto"}}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
       <LoginScreen flow="create" initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
@@ -13546,7 +13019,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // behind a short loading shell so a previous user's cached wallet, skins or
   // subjects can never flash or be acted on while the new account hydrates.
   if(!prefsReady)return (
-    <div className="sg-shell" style={appBackgroundStyle}>
+    <div ref={onboardingMotion.ref} className="sg-shell" style={appBackgroundStyle}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} animationMode={animationMode}/>
       <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
@@ -13561,11 +13034,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   return (
-    <div className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
+    <div ref={onboardingMotion.ref} className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode}/>
       {toast&&<div style={S.toast}>{toast}</div>}
       {showAddModal&&<AddSubjectModal onAdd={addSubject} onClose={()=>setShowAddModal(false)} existing={subjects}/>}
+      {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
+      {pendingSubjectDelete&&<div style={am.overlay} role="presentation" onClick={()=>setPendingSubjectDelete(null)}><div role="alertdialog" aria-modal="true" aria-labelledby="delete-subject-title" style={{...am.modal,maxWidth:320}} onClick={event=>event.stopPropagation()}><h3 id="delete-subject-title" style={am.title}>Remove {pendingSubjectDelete.label}?</h3><p style={{fontSize:13,lineHeight:1.5,color:"#685B70"}}>This subject will be removed from your list.</p><div style={{display:"flex",gap:8,marginTop:18}}><button type="button" style={am.cancelBtn} onClick={()=>setPendingSubjectDelete(null)}>Cancel</button><button type="button" style={{...am.addBtn,background:"#A34D44"}} onClick={()=>{removeSubject(pendingSubjectDelete.id);setPendingSubjectDelete(null);}}>Remove subject</button></div></div></div>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenDecorations={()=>{setShowShop(false);setShowGardenShop(true);}}
@@ -13591,18 +13066,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       />}
       {showBadges&&<BadgesModal unlocked={badges} history={history} claimedRewards={claimedMilestoneRewards} onClaimReward={handleClaimMilestoneReward} onAddToProfile={()=>{setShowBadges(false);setProfileAchievementGallery(true);setProfileUser(user);}} onClose={()=>setShowBadges(false)}
         onBack={()=>{setShowBadges(false);setShowMenu(true);}}/>}
-      {showRecap&&<SmartDashboard history={history} subjects={subjects} streak={streak} targets={targets} coins={walletCoins}
-        onClose={()=>{setShowRecap(false);setRecapFromMenu(false);}}
-        onBack={recapFromMenu?()=>{setShowRecap(false);setRecapFromMenu(false);setShowMenu(true);}:null}/>}
       {visiting&&<VisitGarden username={visiting} viewerSubjects={subjects} onClose={()=>setVisiting(null)} onProfile={()=>{setProfileAchievementGallery(false);setProfileUser(visiting);}}/>}
-      {profileUser&&<Suspense fallback={<div role="status" aria-live="polite" style={{position:"fixed",inset:0,zIndex:390,display:"grid",placeItems:"center",background:"rgba(19,9,31,.35)",color:"#fff",fontWeight:700}}>Loading study profile…</div>}><StudyProfile username={profileUser} currentUser={user} badges={badges} badgeCatalog={BADGES} history={history||[]} openAchievementGallery={profileAchievementGallery} onClose={()=>{setProfileUser(null);setProfileAchievementGallery(false);}}/></Suspense>}
+      {profileUser&&<StudyProfile key={profileUser} username={profileUser} currentUser={user} skinId={profileUser===user?activeSkin:null} avatar={profileUser===user?characterAvatar:null} badges={badges} badgeCatalog={BADGES} history={history||[]} openAchievementGallery={profileAchievementGallery} onClose={()=>{setProfileUser(null);setProfileAchievementGallery(false);}}/>}
       {showSessions&&<MySessionsPanel user={user} history={history} subjects={subjects} onEdit={handleSessionEdited}
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
+      {showSoundSettings&&<SoundSettings initialPreferences={soundPreferences} onSave={saveSoundPreferences} onClose={()=>{setShowSoundSettings(false);setShowMenu(true);}}/>}
+      {showCharacterEditor&&<div style={{position:"fixed",inset:0,zIndex:440,overflowY:"auto"}}><CharacterEditor title="Edit your character" initialValue={characterAvatar} initialSkinId={activeSkin} ownedSkins={ownedSkins} onBack={()=>{setShowCharacterEditor(false);setShowMenu(true);}} onSave={async(value,id)=>{await saveCharacterAvatar(value,id);setShowMenu(true);}}/></div>}
       {showAccount&&<AccountPanel user={user}
         admin={isAdmin?{ user, coins, setCoins:adminSetCoins, grantAllSkins:adminUnlockAll }:null}
         onClose={()=>{setShowAccount(false);setAccountFromMenu(false);}}
         onBack={accountFromMenu?()=>{setShowAccount(false);setAccountFromMenu(false);setShowMenu(true);}:null}/>}
+      {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED} onClose={()=>setShowFeedback(false)}/>}
       {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
@@ -13625,7 +13100,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {running||paused ? (
         <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
           sessionId={sessionIdRef.current} animationMode={animationMode} animationsDisabled={animationsDisabled}
-          paused={paused} onPause={pauseSession} onEnd={endSession} coins={walletCoins} avatar={sessionLook.current.avatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
+          paused={paused} onPause={pauseSession} onEnd={endSession} coins={walletCoins} avatar={sessionLook.current.skin===STUDIO?sessionLook.current.avatar:characterAvatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
           subjects={subjects} onChangeSubject={changeFocusSubject}
           presence={pomodoro.phase==="break"&&timerStyle==="pomodoro"?null:presence} currentUser={user}
           timerStyle={timerStyle} pomodoro={pomodoro} task={activeTaskRef.current}
@@ -13651,7 +13126,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             <div style={{display:"flex",alignItems:"center",gap:8}}>
               <button
                 className="sg-main-menu-button"
-                onClick={()=>setShowMenu(true)}
+                onClick={()=>{setMenuAccountExpanded(false);setShowMenu(true);}}
                 style={S.menuBtn}
                 title={notificationCounts.total?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:"Menu"}
                 aria-label={notificationCounts.total
@@ -13668,7 +13143,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {showMenu&&(
             <HeaderMenu
-              user={user} coins={walletCoins} streak={streak}
+              initialAccountOpen={menuAccountExpanded}
+              user={user} avatar={characterAvatar} skinId={activeSkin} coins={walletCoins} streak={streak}
               badgeCount={badges.length}
               plannerNotificationCount={notificationCounts.planner}
               achievementsNotificationCount={notificationCounts.achievements}
@@ -13685,11 +13161,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               onTreeShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowShop(true);}}
               onGardenShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowGardenShop(true);}}
               onBadges={()=>{setShowMenu(false);setShowBadges(true);}}
-              onRecap={()=>{setShowMenu(false);setRecapFromMenu(true);setShowRecap(true);}}
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
               onProfile={()=>{setShowMenu(false);setProfileAchievementGallery(false);setProfileUser(user);}}
-              onAccount={()=>{setShowMenu(false);setAccountFromMenu(true);setShowAccount(true);}}
+              onAccount={()=>{setMenuAccountExpanded(true);setShowMenu(false);setAccountFromMenu(true);setShowAccount(true);}}
               onPrivacyData={()=>{setShowMenu(false);setPrivacyFromMenu(true);setShowPrivacyData(true);}}
+              onSoundSettings={()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowSoundSettings(true);}} onCharacterEditor={()=>{setShowMenu(false);setShowCharacterEditor(true);}}
+              onFeedback={()=>{setShowMenu(false);setShowFeedback(true);}}
               onReplayOnboarding={handleReplayOnboarding}
               isAdmin={isAdmin}
               canAddTestCoins={canAddTestCoins}
@@ -13784,7 +13261,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   <label style={S.pomodoroOption}>
                     <input type="checkbox" checked={pomodoro.intervalCues}
                       onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
-                    Interval cues
+                    Vibrate at intervals
                   </label>
                 </div>
               </section>}
@@ -13795,7 +13272,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   {subjects.map(s=>{
                     const sel = subject===s.id;
                     return (
-                      <div key={s.id} style={{position:"relative",flexShrink:0}}>
+                      <div key={s.id} style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}>
                         <button
                           style={{...S.subjPill,...(sel?{borderColor:s.color,background:s.color+"18",color:s.color,fontWeight:700}:{})}}
                           onClick={()=>changeSubject(s.id)}>
@@ -13803,16 +13280,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                           <span style={{fontSize:15}}>{s.emoji}</span>
                           <span style={{fontSize:14}}>{s.label}</span>
                         </button>
-                        {editMode&&subjects.length>1&&<button style={S.removeBadge} onClick={()=>removeSubject(s.id)}>✕</button>}
+                        {editMode&&<button type="button" style={S.subjectEditAction} onClick={()=>setEditingSubject(s)} aria-label={`Edit ${s.label}`} title={`Edit ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg></button>}
+                        {editMode&&subjects.length>1&&<button type="button" style={S.subjectRemoveAction} onClick={()=>setPendingSubjectDelete(s)} aria-label={`Remove ${s.label}`} title={`Remove ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>}
                       </div>
                     );
                   })}
                   <button style={S.subjAddPill} onClick={()=>setShowAddModal(true)} title="Add subject">＋</button>
                   <button style={S.subjIconBtn} onClick={()=>setShowTargets(true)} title="Weekly targets">🎯</button>
-                  {subjects.length>1&&(
-                    <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
-                      onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"}>{editMode?"✓":"✎"}</button>
-                  )}
+                  <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
+                    onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"} aria-label={editMode?"Done editing subjects":"Edit subjects"}>{editMode?"✓":"✎"}</button>
                 </div>
               </div>
 
@@ -13837,14 +13313,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div style={S.plantStage} className="lumora-learner-stage">
                   <div style={{...S.plantHalo,background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
                   <div style={S.treeWrap} className="lumora-learner-art">
-                    {activeSkin===STUDIO?<AvatarArt appearance={studioData?.look} style={S.loginStageImage}/>:loginStageImage
-                      ? <ImageAsset src={loginStageImage} alt={`${loginSkin.name} stage 1`} fetchPriority="high" style={S.loginStageImage}/>
+                    {loginStageImage
+                      ? STARTER_SKIN_IDS.includes(loginSkin.id)?<CharacterFullBody value={{...characterAvatar,model:loginSkin.id.endsWith("woman")?"woman":"man"}} stage={durationStageIndex} style={S.loginStageImage}/>:<ImageAsset src={loginStageImage} alt={`${loginSkin.name} ${loginSkin.progressionStages?.[durationStageIndex]||"stage preview"}`} fetchPriority="high" style={S.loginStageImage}/>
                       : <TreeSVG progress={0.85} color={subjectObj.color} paused={false} large skin={activeSkin} enhance={enhancements[activeSkin]||0}/>
                     }
                   </div>
                   <div style={{...S.plantMound,background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
                 </div>
 
+                {timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" style={{fontSize:11,textAlign:"center",color:"#706477",margin:"-2px 0 5px"}}>Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
                 <div style={S.timerCopy} className="lumora-timer-copy">
                   <div className="lumora-timer-value" style={{...S.timerDisplay,color:subjectObj.color}}>
                     {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
@@ -13857,7 +13334,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </div>
                 {timerStyle==="standard"&&mode==="timer"&&(
                   <div style={S.durationSliderWrap} className="lumora-duration-control">
-                    <div style={S.durationScale}><span>5 min</span><strong style={{color:subjectObj.color}}>{Math.round(duration/60)} minutes</strong><span>3 hr</span></div>
+                    <div style={S.durationScale}><span>5 min</span><span>3 hr</span></div>
                     <input className="sg-duration-slider" type="range" min="5" max="180" step="5"
                       value={Math.round(duration/60)} aria-label="Study duration in minutes"
                       aria-valuetext={`${Math.round(duration/60)} minutes`}
@@ -13892,8 +13369,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             </div>
           )}
 
-          {tab==="leaderboard"&&(
-            <div style={S.boardView} className="sg-view-anim" key="view-board">
+          {(tab==="leaderboard"||boardOpenedUser===user)&&(
+            <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board">
               <StudyingNow presence={presence} currentUser={user}/>
               <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}/>
@@ -13917,9 +13394,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             </div>
           )}
 
-          {tab==="stats"&&(
+          {(tab==="stats"||tab==="garden")&&(
             <div style={S.boardView} className="sg-view-anim" key="view-stats">
-              <MemoAnalyticsPanel user={user} subjects={subjects} decorations={decorations} targets={targets} enhancements={enhancements} gardenLayout={gardenLayout} onSaveGardenLayout={handleSaveGardenLayout} currentWeekKey={studyWeekKey}/>
+              <StatsPage destination={tab==="garden"?"garden":"analytics"} user={user} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
+                onPlan={({subjectId,minutes})=>{
+                  if(running||paused){showToast("Finish your current session before setting up another.");return;}
+                  if(subjects.some(item=>item.id===subjectId)){setSubject(subjectId);lsSetR(LS_SUBJECT,subjectId);}
+                  setTimerStyle("standard");lsSetR(LS_TIMER_STYLE,"standard");
+                  setMode("timer");lsSetR(LS_MODE,"timer");setDuration(minutes*60);setElapsed(0);setTab("timer");
+                }}>
+                {sessions=><StatsClassroom sessions={sessions} subjects={subjects} decorations={decorations} enhancements={enhancements} gardenLayout={gardenLayout} onSaveGardenLayout={handleSaveGardenLayout}/>}
+              </StatsPage>
             </div>
           )}
         </>
@@ -13965,7 +13450,8 @@ const S = {
   targetFill:{height:"100%",borderRadius:8,transition:"width 0.5s ease"},
   subjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",padding:"9px 4px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,cursor:"pointer"},
   subjectBtnActive:{fontWeight:600},
-  removeBadge:{position:"absolute",top:-5,right:-5,width:18,height:18,borderRadius:"50%",background:"#E07B54",color:"#fff",border:"none",fontSize:10,fontWeight:700,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",lineHeight:1,padding:0},
+  subjectEditAction:{width:30,height:30,border:0,borderRadius:9,background:"var(--sg-theme-accent-wash,#F0E7F5)",color:"var(--sg-theme-accent-strong,#63317D)",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
+  subjectRemoveAction:{width:30,height:30,border:0,borderRadius:9,background:"#FAEBE8",color:"#A34D44",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
   addSubjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"9px 4px",border:"1.5px dashed #C8D8C4",background:"var(--sg-theme-neutral,#f9fbf8)",borderRadius:12,cursor:"pointer",fontSize:20,color:"#888",minHeight:56},
   plantStage:{position:"relative",zIndex:1,flex:"1 1 auto",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end",margin:"8px 0 2px",minHeight:272},
   plantHalo:{position:"absolute",top:24,left:"50%",transform:"translateX(-50%)",width:240,height:240,borderRadius:"50%",pointerEvents:"none"},

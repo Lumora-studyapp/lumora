@@ -2,6 +2,27 @@
    keyboards and user-generated content rather than clipping controls. */
 html { min-height: 100%; scroll-padding-bottom: env(safe-area-inset-bottom, 0px); }
 body { margin: 0; }
+/* Reserve the full painted character height, including skin-specific scaling.
+   Short screens scroll rather than squeezing the character into presence. */
+.sg-session-screen { --sg-character-height: min(50svh, 460px); }
+.sg-session-screen > * { flex-shrink: 0; }
+.sg-session-screen .sg-session-tree {
+  flex: 1 0 auto !important;
+  min-height: calc(var(--sg-character-height) + 40px);
+  padding-block: 24px 16px;
+  box-sizing: border-box;
+  isolation: isolate;
+}
+.sg-session-tree .sg-focus-character-frame {
+  height: calc(var(--sg-character-height) / var(--sg-character-scale, 1)) !important;
+  width: calc(min(100%, 410px) / var(--sg-character-scale, 1)) !important;
+  flex-shrink: 0;
+  justify-content: center !important;
+}
+.sg-session-tree .sg-stage-character img {
+  max-height: calc(var(--sg-character-height) / var(--sg-character-scale, 1));
+  max-width: calc(min(84vw, 410px) / var(--sg-character-scale, 1));
+}
 .sg-shell {
   min-height: 100svh !important;
   padding-top: env(safe-area-inset-top, 0px);
@@ -30,14 +51,29 @@ body { margin: 0; }
   margin-bottom: 12px !important;
 }
 .sg-shell .lumora-focus-view .lumora-mode-picker > button {
-  padding-top: 7px !important;
-  padding-bottom: 7px !important;
+  min-height: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 12px !important;
 }
 .sg-shell .lumora-focus-view .lumora-subject-scroll-wrap { margin-bottom: 10px !important; }
-.sg-shell .lumora-focus-view .sg-subject-scroll { padding-bottom: 4px !important; }
-.sg-shell .lumora-focus-view .sg-subject-scroll > div > button {
-  padding-top: 6px !important;
-  padding-bottom: 6px !important;
+.sg-shell .lumora-focus-view .sg-subject-scroll {
+  align-items: center;
+  gap: 7px !important;
+  padding: 2px 2px 6px !important;
+}
+.sg-shell .lumora-focus-view .sg-subject-scroll > div > button,
+.sg-shell .lumora-focus-view .sg-subject-scroll > button {
+  box-sizing: border-box;
+  min-height: 36px !important;
+  padding: 0 11px !important;
+  border-radius: 12px !important;
+}
+.sg-shell .lumora-focus-view .sg-subject-scroll > button[title="Weekly targets"],
+.sg-shell .lumora-focus-view .sg-subject-scroll > button[title="Edit subjects"] {
+  width: 36px;
+  min-width: 36px;
+  justify-content: center;
+  padding: 0 !important;
 }
 .lumora-urgency-pill {
   width: 100%; min-height: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
@@ -63,10 +99,10 @@ body { margin: 0; }
 }
 .sg-shell .lumora-focus-core .lumora-today-wrap { transform: translateY(-4px); margin-bottom: 0 !important; }
 .sg-shell .lumora-focus-core .lumora-today-time { line-height: .9; margin-top: -8px !important; margin-bottom: 0 !important; }
-.sg-shell .lumora-learner-art > img { transform: none; margin-top: 4px; }
+.sg-shell .lumora-learner-art > :is(img, canvas) { transform: none; margin-top: 4px; }
 .sg-shell .lumora-learner-art > svg { transform: translateY(18px) scale(1.16); transform-origin: center bottom; }
 .sg-shell .lumora-learner-art { height: 100%; transform: none !important; }
-.sg-shell .lumora-learner-art > img { height: calc(100% - 4px) !important; width: auto !important; max-width: 100%; object-fit: contain; }
+.sg-shell .lumora-learner-art > :is(img, canvas) { height: calc(100% - 4px) !important; width: auto !important; max-width: 100%; object-fit: contain; }
 .sg-shell .lumora-learner-art > svg {
   height: 100% !important; width: auto !important; max-width: 100%; object-fit: contain;
 }
