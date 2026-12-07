@@ -5,8 +5,48 @@ rules_version = '2';
 //   firebase deploy --only firestore:rules
 service cloud.firestore {
   match /databases/{database}/documents {
+    function activeUid(uid) {
+      return uid is string && !exists(/databases/$(database)/documents/accountDeletionLocks/$(uid));
+    }
+
+    function activeUsername(username) {
+      return activeUid(get(/databases/$(database)/documents/usernames/$(username)).data.uid);
+    }
+
+    function activeAuth() {
+      return request.auth != null && activeUid(request.auth.uid);
+    }
+
+    function eligible(uid) {
+      return get(/databases/$(database)/documents/launch_accounts/$(uid)).data.get("eligible", false) == true;
+    }
+
     function signedIn() {
-      return request.auth != null;
+      return activeAuth() && eligible(request.auth.uid);
+    }
+
+    function community(uid) {
+      let account = get(/databases/$(database)/documents/launch_accounts/$(uid)).data;
+      return activeUid(uid) && account.get("eligible", false) == true
+        && account.get("termsVersion", 0) == 1 && account.get("communitySuspended", false) == false;
+    }
+
+    function mayInteract(first, second) {
+      return !exists(/databases/$(database)/documents/launch_blocks/$(first)/blocked/$(second))
+        && !exists(/databases/$(database)/documents/launch_blocks/$(second)/blocked/$(first));
+    }
+
+    match /launch_accounts/{uid} {
+      allow get: if activeAuth() && request.auth.uid == uid;
+    }
+
+    match /launch_reports/{id} {
+      allow read: if activeAuth()
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.get("communityModerator", false) == true;
+    }
+
+    match /accountDeletionLocks/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
     }
 
     function ownsUsername(username) {
@@ -29,14 +69,17 @@ service cloud.firestore {
       return data.username is string && ownsUsername(data.username);
     }
 
+    function canReadPersonalData(username) {
+      return ownsUsername(username) || isAdmin();
+    }
+
     function onlyChanges(fields) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
     }
 
     function isFriendParticipant(data) {
       return signedIn()
-        && data.userUids is list
-        && request.auth.uid in data.userUids;
+        && (data.requesterUid == request.auth.uid || data.recipientUid == request.auth.uid);
     }
 
     function validFriendAccess(ownerUsername, viewerUid, data) {
@@ -45,6 +88,9 @@ service cloud.firestore {
         && data.ownerUsername == ownerUsername
         && data.viewerUid == viewerUid
         && connection.status == 'accepted'
+        && community(connection.requesterUid) && community(connection.recipientUid)
+        && mayInteract(connection.requesterUsername, connection.recipientUsername)
+        && activeUid(connection.requesterUid) && activeUid(connection.recipientUid)
         && request.auth.uid in connection.userUids
         && ((connection.requesterUsername == ownerUsername
               && connection.recipientUid == viewerUid)
@@ -52,57 +98,55 @@ service cloud.firestore {
               && connection.requesterUid == viewerUid));
     }
 
-    function validGroupPresenceAccess(ownerUsername, viewerUid, data) {
-      let group = getAfter(/databases/$(database)/documents/leaderboard_groups/$(data.groupId)).data;
-      let owner = get(/databases/$(database)/documents/usernames/$(ownerUsername)).data;
-      let viewer = get(/databases/$(database)/documents/usernames/$(data.viewerUsername)).data;
-      return signedIn()
-        && data.ownerUsername == ownerUsername
-        && data.viewerUid == viewerUid
-        && owner.uid != null && viewer.uid == viewerUid
-        && ownerUsername in group.members
-        && data.viewerUsername in group.members;
-    }
-
-    function hasGroupPresenceAccess(ownerUsername) {
-      let grant = get(/databases/$(database)/documents/group_presence_access/$(ownerUsername)/viewers/$(request.auth.uid)).data;
-      let group = get(/databases/$(database)/documents/leaderboard_groups/$(grant.groupId)).data;
-      let viewer = get(/databases/$(database)/documents/usernames/$(grant.viewerUsername)).data;
-      return signedIn()
-        && grant.ownerUsername == ownerUsername
-        && grant.viewerUid == request.auth.uid
-        && viewer.uid == request.auth.uid
-        && ownerUsername in group.members
-        && grant.viewerUsername in group.members;
-    }
-
     match /roles/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
+      allow get: if activeAuth() && request.auth.uid == uid;
       allow write: if false;
     }
 
     match /usernames/{username} {
-      // Username sign-in needs a single mapping lookup before Firebase Auth is
-      // established. Prevent collection enumeration while allowing that get.
-      allow get: if true;
-      allow list: if signedIn();
-      allow create: if signedIn()
-        && validUsername(username)
-        && request.resource.data.uid == request.auth.uid;
+      allow get: if activeAuth() && (resource.data.uid == request.auth.uid || isAdmin());
+      // Keep UID lookups used after email sign-in constrained to the caller's
+      // own mapping. Friend search uses the email-free username_directory.
+      allow list: if activeAuth() && resource.data.uid == request.auth.uid;
       allow update: if ownsUsername(username)
+        && onlyChanges(['email'])
+        && request.resource.data.email == request.auth.token.email;
+    }
+
+    match /username_directory/{username} {
+      allow get: if ownsUsername(username);
+      allow create, update: if validUsername(username)
+        && ownsUsername(username)
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.uid == resource.data.uid
-        // Direct username login must be able to add an email to an older
-        // mapping, but an existing login address cannot be swapped client-side.
-        && (!('email' in resource.data) || request.resource.data.email == resource.data.email);
+        && request.resource.data.username == username
+        && request.resource.data.keys().hasOnly(['uid','username','displayName']);
       allow delete: if ownsUsername(username);
     }
 
+    function validStudioOutfit(data) {
+      let look = data.get('avatarStudio', {}).get('look', {});
+      let owned = data.get('wardrobe', []);
+      let top = look.get('Top', '');
+      let accessory = look.get('Accessory', '');
+      return (!(top in ['Galaxy hoodie','Varsity jacket']) || top in owned)
+        && (!(accessory in ['Scholar satchel','Studio headphones']) || accessory in owned);
+    }
+
+    function protectedPrefs() {
+      return ['wardrobe', 'coins', 'badges', 'claimedMilestoneRewards', 'ownedSkins',
+        'ownedBackgrounds', 'decorations', 'enhancements'];
+    }
+
     match /prefs/{username} {
-      allow read: if signedIn();
+      allow get: if canReadPersonalData(username);
+      allow list: if isAdmin();
       allow create: if ownsUsername(username)
+        && !request.resource.data.keys().hasAny(protectedPrefs())
+        && validStudioOutfit(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid;
       allow update: if ownsUsername(username)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedPrefs())
+        && validStudioOutfit(request.resource.data)
         && (!('ownerUid' in resource.data) || resource.data.ownerUid == request.auth.uid)
         // Preserve direct merge transactions for older Lumora prefs that have
         // not been backfilled yet. Once ownerUid exists it cannot be removed or
@@ -111,17 +155,16 @@ service cloud.firestore {
               && request.resource.data.ownerUid == request.auth.uid)
             || (!('ownerUid' in resource.data)
               && !('ownerUid' in request.resource.data)));
-      allow delete: if ownsUsername(username) || isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
     match /study_profiles/{username} {
-      allow get: if ownsUsername(username)
-        || (signedIn() && exists(/databases/$(database)/documents/friend_access/$(username)/viewers/$(request.auth.uid)));
+      allow get: if ownsUsername(username);
       allow list: if false;
       allow create, update: if ownsUsername(username)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.keys().hasOnly(['ownerUid','bio','accent','background','text','title','pinned','sections','photo','banner','updatedAt'])
-        && request.resource.data.bio is string && request.resource.data.bio.size() <= 160
+        && request.resource.data.bio == ""
         && request.resource.data.accent.matches('^#[0-9a-fA-F]{6}$')
         && request.resource.data.background.matches('^#[0-9a-fA-F]{6}$')
         && request.resource.data.text.matches('^#[0-9a-fA-F]{6}$')
@@ -130,13 +173,14 @@ service cloud.firestore {
         && (request.resource.data.title == '' || request.resource.data.title in get(/databases/$(database)/documents/prefs/$(username)).data.get('badges', []))
         && request.resource.data.sections is list && request.resource.data.sections.size() == 3
         && request.resource.data.sections.hasAll(['highlights','records','badges'])
-        && request.resource.data.photo is bool && request.resource.data.banner is bool;
+        && request.resource.data.photo == false && request.resource.data.banner == false;
       allow delete: if ownsUsername(username);
     }
 
     match /history/{username} {
-      allow read: if signedIn();
-      allow write: if ownsUsername(username) || isAdmin();
+      allow get: if canReadPersonalData(username);
+      allow list: if isAdmin();
+      allow write: if isAdmin();
     }
 
     match /tasks/{username}/items/{taskId} {
@@ -148,38 +192,31 @@ service cloud.firestore {
     }
 
     match /presence/{username} {
-      // Presence is deliberately not listable. Clients fetch the small known
-      // set of accepted friends individually, and the access grant is created
-      // atomically when a friend request is accepted.
       allow get: if ownsUsername(username)
-        || (signedIn() && exists(/databases/$(database)/documents/friend_access/$(username)/viewers/$(request.auth.uid)))
-        || hasGroupPresenceAccess(username);
-      allow list: if false;
+        || (signedIn()
+          && community(request.auth.uid)
+          && community(get(/databases/$(database)/documents/usernames/$(username)).data.uid)
+          && get(/databases/$(database)/documents/prefs/$(username)).data.get("privacy", {}).get("presenceOptIn", false)
+          && exists(/databases/$(database)/documents/friend_access/$(username)/viewers/$(request.auth.uid)));
       allow create, update: if ownsUsername(username)
+        && community(request.auth.uid)
+        && get(/databases/$(database)/documents/prefs/$(username)).data.get("privacy", {}).get("presenceOptIn", false)
+        && request.resource.data.keys().hasOnly(['username', 'status', 'ts'])
         && request.resource.data.username == username
         && request.resource.data.ts is int
-        // Older clients did not send status; retain that narrow transition
-        // path while all saved users receive the new bundle.
-        && (!('status' in request.resource.data)
-          || request.resource.data.status in ['online', 'studying', 'paused']);
+        && request.resource.data.status in ['online', 'studying', 'paused'];
       allow delete: if ownsUsername(username);
     }
 
     match /friend_connections/{connectionId} {
-      allow get, list: if isFriendParticipant(resource.data);
-      allow create: if signedIn()
-        && request.resource.data.status == 'pending'
-        && request.resource.data.requesterUid == request.auth.uid
-        && request.resource.data.requesterUid != request.resource.data.recipientUid
-        && ownsUsername(request.resource.data.requesterUsername)
-        && get(/databases/$(database)/documents/usernames/$(request.resource.data.recipientUsername)).data.uid
-          == request.resource.data.recipientUid
-        && request.resource.data.userUids is list
-        && request.resource.data.userUids.size() == 2
-        && request.resource.data.requesterUid in request.resource.data.userUids
-        && request.resource.data.recipientUid in request.resource.data.userUids;
+      allow get: if signedIn()
+        && (!exists(/databases/$(database)/documents/friend_connections/$(connectionId))
+          || isFriendParticipant(resource.data));
+      allow list: if isFriendParticipant(resource.data);
       allow update: if signedIn()
         && resource.data.status == 'pending'
+        && community(resource.data.requesterUid) && community(request.auth.uid)
+        && mayInteract(resource.data.requesterUsername, resource.data.recipientUsername)
         && resource.data.recipientUid == request.auth.uid
         && request.resource.data.status == 'accepted'
         && onlyChanges(['status', 'acceptedAt', 'updatedAt']);
@@ -195,40 +232,14 @@ service cloud.firestore {
         || (signedIn() && request.auth.uid == viewerUid);
     }
 
-    match /group_presence_access/{ownerUsername}/viewers/{viewerUid} {
-      allow get: if ownsUsername(ownerUsername)
-        || (signedIn() && request.auth.uid == viewerUid);
-      allow list: if false;
-      allow create, update: if validGroupPresenceAccess(ownerUsername, viewerUid, request.resource.data);
-      allow delete: if ownsUsername(ownerUsername)
-        || (signedIn() && resource.data.viewerUid == request.auth.uid);
-    }
-
-    // StudyGrove-compatible aggregate boards are retained. Client-side
-    // transactions require signed-in writes until all mutations are moved to
-    // trusted functions; this is called out as a compatibility risk in the PR.
     match /leaderboard_weekly/{documentId} {
-      allow read, write: if signedIn();
+      allow read, write: if isAdmin();
     }
     match /leaderboard_alltime/{documentId} {
-      allow read, write: if signedIn();
+      allow read, write: if isAdmin();
     }
     match /leaderboard_reward_claims/{documentId} {
-      allow read, write: if signedIn();
-    }
-
-    match /leaderboard_groups/{groupId} {
-      allow read, write: if signedIn();
-    }
-    match /leaderboard_group_memberships/{username} {
-      allow read: if signedIn();
-      allow write: if signedIn();
-    }
-    match /leaderboard_group_invites/{inviteId} {
-      allow read, write: if signedIn();
-    }
-    match /leaderboard_group_invite_inboxes/{username} {
-      allow read, write: if signedIn();
+      allow read, write: if isAdmin();
     }
 
     match /announcementSystem/{documentId} {
@@ -238,53 +249,12 @@ service cloud.firestore {
     match /announcements/{announcementId} {
       allow read: if signedIn();
       allow create, delete: if isAdmin();
-      // Reply/reaction counters are still maintained by the client transaction.
-      // Limit non-admin mutations to those aggregate fields only.
-      allow update: if isAdmin()
-        || (signedIn() && onlyChanges(['replyCount', 'reactionCounts']));
-
-      match /replies/{replyId} {
-        allow read: if signedIn();
-        allow create: if ownsUsernameValue(request.resource.data)
-          && request.resource.data.message is string
-          && request.resource.data.message.size() > 0
-          && request.resource.data.message.size() <= 800;
-        allow update: if isAdmin()
-          || (ownsUsernameValue(resource.data)
-            && request.resource.data.username == resource.data.username)
-          || (signedIn() && onlyChanges(['reactionCounts']));
-        allow delete: if isAdmin() || ownsUsernameValue(resource.data);
-
-        match /reactions/{reactionId} {
-          allow read: if signedIn();
-          allow create, update: if ownsUsernameValue(request.resource.data);
-          allow delete: if ownsUsernameValue(resource.data);
-        }
-      }
-
-      match /reactions/{reactionId} {
-        allow read: if signedIn();
-        allow create, update: if ownsUsernameValue(request.resource.data);
-        allow delete: if ownsUsernameValue(resource.data);
-      }
+      allow update: if isAdmin();
     }
 
     match /adminLog/{documentId} {
       allow read, write: if isAdmin();
     }
 
-    // Existing Lumora collections remain available so no previous data is
-    // removed by this UI migration.
-    match /class_boards/{documentId} {
-      allow read, write: if signedIn();
-    }
-    match /classes/{code} {
-      allow read, create, update: if signedIn();
-      allow delete: if isAdmin()
-        || (resource.data.owner is string && ownsUsername(resource.data.owner));
-    }
-    match /rooms/{code} {
-      allow read, write: if signedIn();
-    }
   }
 }

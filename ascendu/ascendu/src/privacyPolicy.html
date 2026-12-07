@@ -69,7 +69,7 @@
 <body>
   <main>
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated September 5, 2026</p>
+    <p class="updated">Last updated December 4, 2026</p>
 
     <p class="summary">
       Lumora is a study and focus application. This Privacy Policy explains what
@@ -83,7 +83,10 @@
       <li><strong>Account information:</strong> your email address, username, account identifier, and authentication-provider details.</li>
       <li><strong>Social sign-in information:</strong> if you choose Google or Apple sign-in, we receive the basic account information that provider makes available, such as your email address, name, or provider account identifier. Lumora does not receive your Google or Apple password.</li>
       <li><strong>Study and progress information:</strong> study sessions, subjects, goals, checklists, assessments, study totals, streaks, coins, badges, cosmetic selections, and related progress records.</li>
-      <li><strong>Community information:</strong> your username, friends, groups, leaderboard results, and study-presence information used for Lumora's social features.</li>
+      <li><strong>Age eligibility:</strong> the date of birth you enter is used to check eligibility. Lumora stores the eligibility result rather than the date.</li>
+      <li><strong>Onboarding:</strong> your study level, study goals, intended study hours, and how you heard about Lumora, if you answer those questions.</li>
+      <li><strong>Community information:</strong> your username, invitation codes, friends, private group memberships, and group ranking totals. Optional study status shows whether you are online, studying, or paused.</li>
+      <li><strong>Safety and moderation:</strong> community rules acceptance, blocks, reports, and moderation decisions.</li>
       <li><strong>Preferences:</strong> settings and choices used to personalise your Lumora experience.</li>
       <li><strong>Support information:</strong> information you include when you contact us for help or make a privacy request.</li>
       <li><strong>Technical information:</strong> Firebase and the services used to operate Lumora may process limited technical records such as IP address, device or browser type, operating system, timestamps, authentication events, and error or security logs.</li>
@@ -108,7 +111,7 @@
     <h2>3. Authentication and service providers</h2>
     <p>
       Lumora uses Google Firebase services, including Firebase Authentication and
-      Cloud Firestore, to authenticate users and store application data. Google
+      Cloud Firestore, Cloud Functions and Cloud Storage, to authenticate users, store application data and process deletion. Google
       processes information on our behalf under its applicable service terms and
       privacy commitments.
     </p>
@@ -121,11 +124,11 @@
 
     <h2>4. Information visible to other users</h2>
     <p>
-      When you use Lumora's community features, other Lumora users may be able to
-      see information needed for those features, such as your username, study
-      totals, leaderboard position, shared group information, and study-presence
-      status. Do not use a username that reveals information you do not want other
-      users to see.
+      People you connect with can see your username. Only members of a private
+      study group can see its member list and ranking totals. Study status sharing
+      is off by default. If you enable it, accepted friends can see your online,
+      studying, or paused status. You can turn it off in Privacy &amp; Data.
+      Lumora keeps personal study history, subjects and planner contents private.
     </p>
 
     <h2>5. Advertising, analytics, and tracking</h2>
@@ -140,12 +143,12 @@
     <h2>6. Data retention</h2>
     <p>
       We retain account and study information while your Lumora account is active
-      so we can provide the service. If your account is deleted, we remove or
-      anonymise associated information from active systems unless limited retention
-      is reasonably necessary for security, fraud prevention, dispute resolution,
-      or compliance with law. Residual copies may remain temporarily in protected
-      backups until those backups are overwritten through the service provider's
-      normal cycle.
+      so we can provide the service. After a verified deletion request, we remove
+      the account and its associated information from active systems. We aim to
+      complete verified requests within seven days. The private
+      receipt link shows when that work is complete and remains available for 30
+      days after completion. Some records may be kept where required by law.
+      Residual copies may remain in protected backups until they expire.
     </p>
 
     <h2>7. Security</h2>
@@ -158,8 +161,8 @@
 
     <h2>8. Children</h2>
     <p>
-      Lumora is not directed to children under 13, and we do not knowingly collect
-      personal information from children under 13. If local law requires parental
+      Lumora is for people aged 13 and older. We check eligibility before
+      activating an account. If local law requires parental
       or guardian consent for a younger user, that user must not create an account
       without the required consent. If you believe a child has provided personal
       information contrary to this section, contact us so we can investigate and
@@ -184,7 +187,10 @@
       or necessary to protect Lumora and its users.
     </p>
     <p>
-      To make a privacy request, email
+      To delete your account and data, open Account → Delete account or visit
+      <a href="/?delete-account=1" target="_top">Lumora account deletion</a>. The
+      deletion page also has a request option for people who can no longer sign
+      in. To make another privacy request, email
       <a href="mailto:lumora.studyapp@gmail.com?subject=Lumora%20privacy%20request">lumora.studyapp@gmail.com</a>.
       We may ask for information needed to verify that the request relates to your
       account.

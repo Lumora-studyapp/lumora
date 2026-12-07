@@ -21,6 +21,31 @@ export const getPreviousStudyWeekStart=value=>shiftStudyWeek(value,-1).start;
 export function getStudyWeekDistance(from,to){const a=getStudyWeek(from).startCalendar,b=getStudyWeek(to).startCalendar;return Math.round((Date.UTC(b.year,b.month-1,b.day)-Date.UTC(a.year,a.month-1,a.day))/(7*DAY_MS));}
 export function getStudyDayOfWeek(value=new Date()){const local=zonedParts(value);return new Date(Date.UTC(local.year,local.month-1,local.day)).getUTCDay();}
 
+// Calendar-day keys let streaks and daily summaries cross DST boundaries
+// without treating a 23- or 25-hour local day as a missed day.
+export function getStudyDateKey(value=new Date()){
+  const local=zonedParts(value);
+  return `${local.year}-${String(local.month).padStart(2,"0")}-${String(local.day).padStart(2,"0")}`;
+}
+
+export function shiftStudyDateKey(value,days){
+  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value||""));
+  if(!match)throw new TypeError("Invalid study date key");
+  const date=new Date(Date.UTC(Number(match[1]),Number(match[2])-1,Number(match[3])+Number(days||0)));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,"0")}-${String(date.getUTCDate()).padStart(2,"0")}`;
+}
+
+export function getStudyDayStreak(history,now=new Date()){
+  const days=new Set((Array.isArray(history)?history:[])
+    .map(session=>Number(session?.ts)>0?getStudyDateKey(Number(session.ts)):null)
+    .filter(Boolean));
+  let cursor=getStudyDateKey(now);
+  if(!days.has(cursor))cursor=shiftStudyDateKey(cursor,-1);
+  let count=0;
+  while(days.has(cursor)){count++;cursor=shiftStudyDateKey(cursor,-1);}
+  return count;
+}
+
 // A session remains one history item. Only its focused seconds are divided at
 // a reset boundary; its single session count belongs to the week it started.
 export function splitStudySessionByWeek(startValue,endValue,totalSecs){

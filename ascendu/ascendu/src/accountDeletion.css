@@ -1,0 +1,54 @@
+.lumora-account-deletion {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  background: #f7effa;
+  color: #30163d;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+.lumora-deletion-card {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: clamp(16px, 5vw, 36px);
+  border-radius: 20px;
+  background: white;
+}
+.lumora-deletion-card h1 { font-size: clamp(1.6rem, 5vw, 2.2rem); line-height: 1.15; }
+.lumora-deletion-card h2 { font-size: 1.25rem; }
+.lumora-deletion-card a { color: #5b256d; text-underline-offset: .15em; }
+.lumora-deletion-home { font-weight: 800; }
+.lumora-deletion-card form { margin: 1rem 0; }
+.lumora-deletion-card label { display: block; font-weight: 650; }
+.lumora-deletion-card label.lumora-deletion-confirm { display: flex; align-items: flex-start; gap: .6rem; }
+.lumora-deletion-card input:not([type="checkbox"]) {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: .25rem 0 .65rem;
+  padding: .5rem;
+  border: 1px solid #846d8d;
+  border-radius: .5rem;
+  background: white;
+  color: #30163d;
+  font: inherit;
+}
+.lumora-deletion-card input[type="checkbox"] { width: 1.2rem; height: 1.2rem; flex-shrink: 0; accent-color: #5b256d; }
+.lumora-deletion-card button {
+  min-height: 44px;
+  margin: .25rem .4rem .25rem 0;
+  padding: .5rem .85rem;
+  border: 1px solid #684576;
+  border-radius: .5rem;
+  background: white;
+  color: #30163d;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.lumora-deletion-card button.lumora-deletion-danger { background: #891f45; color: white; border-color: #891f45; }
+.lumora-deletion-card button:disabled { opacity: .6; cursor: default; }
+.lumora-deletion-card :focus-visible { outline: 3px solid #72378a; outline-offset: 3px; }
+.lumora-deletion-card [role="alert"] { color: #891f45; font-weight: 650; }
+.lumora-deletion-footer { margin-bottom: 0; }
+

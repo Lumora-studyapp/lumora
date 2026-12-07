@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { parse } from '@babel/parser'
 import { fileURLToPath } from 'node:url'
@@ -186,12 +186,7 @@ const LEGACY_WEEKLY_REWARD_REPLACEMENTS = [
 ]
 
 const WEEKLY_REWARD_INVARIANTS = [
-  'import { getWeeklyRewardMode, pickDeterministicUnowned } from "./rewardRotation.js";',
-  'if(rewardMode==="classroom" && rank===0){',
-  'if(rewardMode==="classroom" && rank===1){',
-  'background = pickWeeklyBackground(weekKey,username,ownedBackgrounds);',
-  'decoration = pickWeeklyDecoration(weekKey,username,ownedDecorations);',
-  'rewardType:background?"background":decoration?"decoration":skin?"skin":reward>0?"coins":"none",',
+  'return launchCall("claimLaunchGroupReward");',
   'const getWeeklyRewardPlan = date => {',
 ]
 
@@ -235,6 +230,18 @@ function studyGroveSourcePatches() {
 
 const PROJECT_ROOT = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_ROOT = path.join(PROJECT_ROOT, 'public')
+
+function copyReleaseAssets() {
+  return {
+    name: 'lumora-release-assets',
+    apply: 'build',
+    writeBundle({ dir }) {
+      const sourceDir = realpathSync(PUBLIC_ROOT)
+      const unusedImages = path.join(sourceDir, 'Unused images')
+      cpSync(sourceDir, dir, { recursive: true, filter: source => source !== unusedImages })
+    },
+  }
+}
 const EMOJI_SOURCE_PATTERN = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Regional_Indicator}]/u
 const EMOJI_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' })
 const EMOJI_UI_SYMBOLS = new Set(['〰', '↔', '↩', '⏸', '▶', '☀', '✉'])
@@ -396,7 +403,7 @@ function renderEmojiSourcePlugin() {
 }
 
 export default defineConfig({
-  plugins: [studyGroveSourcePatches(), publicImageIntegrityPlugin(), renderEmojiSourcePlugin(), react()],
+  plugins: [studyGroveSourcePatches(), publicImageIntegrityPlugin(), renderEmojiSourcePlugin(), copyReleaseAssets(), react()],
   server: {
     port: 5173,
     strictPort: true,
@@ -410,6 +417,7 @@ export default defineConfig({
     },
   },
   build: {
+    copyPublicDir: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {

@@ -55,6 +55,7 @@ export const pomodoroPhaseSeconds = state =>
 export function advancePomodoroClock(rawState,rawElapsed) {
   let state=sanitizePomodoroState(rawState);
   let elapsed=Math.max(0,Math.trunc(Number(rawElapsed)||0));
+  let boundary=null;
   let guard=0;
   while(guard++<24){
     const phaseSeconds=pomodoroPhaseSeconds(state);
@@ -70,6 +71,7 @@ export function advancePomodoroClock(rawState,rawElapsed) {
       if(completedRounds>=state.plannedRounds){
         return {state:{...state,awaitingNext:false},elapsed:0,finished:true,boundary:"focus"};
       }
+      boundary="focus";
       state={...state,phase:"break",awaitingNext:false};
     }else if(!state.autoStartNext){
       return {
@@ -79,10 +81,11 @@ export function advancePomodoroClock(rawState,rawElapsed) {
         boundary:"break",
       };
     }else{
+      boundary="break";
       state={...state,phase:"focus",round:Math.min(state.plannedRounds,state.completedRounds+1),awaitingNext:false};
     }
   }
-  return {state,elapsed,finished:false,boundary:null};
+  return {state,elapsed,finished:false,boundary};
 }
 
 export function startNextPomodoroFocus(rawState) {

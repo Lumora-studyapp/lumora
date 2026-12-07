@@ -1,0 +1,213 @@
+{
+  "skin": [
+    {
+      "id": "einstein",
+      "name": "Albert Einstein",
+      "cost": 1600
+    },
+    {
+      "id": "gallileo",
+      "name": "Galileo Galilei",
+      "cost": 1700
+    },
+    {
+      "id": "davinci",
+      "name": "Leonardo da Vinci",
+      "cost": 1800
+    },
+    {
+      "id": "edison",
+      "name": "Thomas Alva Edison",
+      "cost": 1900
+    },
+    {
+      "id": "pythagoras",
+      "name": "Pythagoras",
+      "cost": 2100
+    },
+    {
+      "id": "christopher-columbus",
+      "name": "Christopher Columbus",
+      "cost": 2200
+    },
+    {
+      "id": "henry-ford",
+      "name": "Henry Ford",
+      "cost": 2200
+    },
+    {
+      "id": "jk-rowling",
+      "name": "J. K. Rowling",
+      "cost": 2200
+    },
+    {
+      "id": "william-shakespeare",
+      "name": "William Shakespeare",
+      "cost": 2200
+    },
+    {
+      "id": "ludwig-van-beethoven",
+      "name": "Ludwig van Beethoven",
+      "cost": 2300
+    },
+    {
+      "id": "marie-curie",
+      "name": "Marie Curie",
+      "cost": 2300
+    },
+    {
+      "id": "michelangelo",
+      "name": "Michelangelo",
+      "cost": 2300
+    },
+    {
+      "id": "neil-armstrong",
+      "name": "Neil Armstrong",
+      "cost": 2400
+    },
+    {
+      "id": "tiger-woods",
+      "name": "Tiger Woods",
+      "cost": 2400
+    },
+    {
+      "id": "bill-gates",
+      "name": "Bill Gates",
+      "cost": 2500
+    },
+    {
+      "id": "lebron-james",
+      "name": "LeBron James",
+      "cost": 2500
+    },
+    {
+      "id": "lionel-messi",
+      "name": "Lionel Messi",
+      "cost": 2500
+    },
+    {
+      "id": "michael-jackson",
+      "name": "Michael Jackson",
+      "cost": 2500
+    },
+    {
+      "id": "cristiano-ronaldo",
+      "name": "Cristiano Ronaldo",
+      "cost": 2600
+    },
+    {
+      "id": "elon-musk",
+      "name": "Elon Musk",
+      "cost": 2600
+    }
+  ],
+  "background": [
+    {
+      "id": "midnight-minimal",
+      "name": "Midnight Study",
+      "cost": 220
+    },
+    {
+      "id": "sunset-loft",
+      "name": "Sunset Loft",
+      "cost": 260
+    },
+    {
+      "id": "sakura-lake",
+      "name": "Sakura Lake",
+      "cost": 500
+    },
+    {
+      "id": "rainfall-sanctuary",
+      "name": "Rainfall Sanctuary",
+      "cost": 520
+    },
+    {
+      "id": "ivybound-library",
+      "name": "Ivybound Library",
+      "cost": 650
+    },
+    {
+      "id": "lantern-study-hall",
+      "name": "Lantern Blossom Hall",
+      "cost": 720
+    },
+    {
+      "id": "violet-moonlands",
+      "name": "Violet Moonlands",
+      "cost": 780
+    },
+    {
+      "id": "ocean-observatory",
+      "name": "Ocean Observatory",
+      "cost": 1180
+    },
+    {
+      "id": "celestial-garden",
+      "name": "Celestial Nook",
+      "cost": 1400
+    },
+    {
+      "id": "starlight-planetarium",
+      "name": "Starlight Planetarium",
+      "cost": 1750
+    }
+  ],
+  "decoration": [
+    {
+      "id": "bench",
+      "name": "Shared Study Bench",
+      "cost": 250
+    },
+    {
+      "id": "pond",
+      "name": "Classroom Aquarium",
+      "cost": 400
+    },
+    {
+      "id": "path",
+      "name": "Floor Guide Tiles",
+      "cost": 300
+    },
+    {
+      "id": "fence",
+      "name": "Bookcase Divider",
+      "cost": 350
+    },
+    {
+      "id": "lamp",
+      "name": "Reading Floor Lamp",
+      "cost": 450
+    },
+    {
+      "id": "flowers",
+      "name": "Desk Planter",
+      "cost": 200
+    },
+    {
+      "id": "mushroom",
+      "name": "Pencil Cup Set",
+      "cost": 220
+    },
+    {
+      "id": "lantern",
+      "name": "Study Lantern",
+      "cost": 500
+    },
+    {
+      "id": "festivaldrum",
+      "name": "Music Room Drum",
+      "cost": 520
+    },
+    {
+      "id": "cloudstone",
+      "name": "Cloud Sculpture",
+      "cost": 420
+    },
+    {
+      "id": "runestone",
+      "name": "Science Energy Display",
+      "cost": 540
+    }
+  ]
+}

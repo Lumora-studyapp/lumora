@@ -1,0 +1,186 @@
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import {
+  EmailAuthProvider, GoogleAuthProvider, OAuthProvider,
+  reauthenticateWithCredential, reauthenticateWithPopup, revokeAccessToken,
+  signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, signOut,
+} from "firebase/auth";
+import { auth, db, functions } from "./firebase.js";
+
+const RECEIPT_KEY = "accountDeletionReceipt";
+const PENDING_KEY = "pendingAccountDeletionReceipt";
+const validReceipt = value => /^[a-f0-9]{64}$/.test(value || "");
+export const isNativeApp = () => window.Capacitor?.isNativePlatform() === true;
+export const deletionPath = () => isNativeApp() ? "/?delete-account=1" : "/delete-account";
+export const isDeletionPage = ({ pathname, search }) =>
+  /^\/delete-account\/?$/.test(pathname) || new URLSearchParams(search).get("delete-account") === "1";
+
+export function publicDeletionUrl() {
+  const configured = import.meta.env.VITE_LUMORA_PUBLIC_URL;
+  if (!configured) return "";
+  try {
+    const origin = new URL(configured);
+    return origin.protocol === "https:" ? new URL("/delete-account", origin).href : "";
+  } catch {
+    return "";
+  }
+}
+
+export function readReceipt() {
+  const hash = new URLSearchParams(window.location.hash.slice(1)).get("receipt");
+  if (validReceipt(hash)) return hash;
+  try {
+    const saved = window.localStorage.getItem(RECEIPT_KEY);
+    return validReceipt(saved) ? saved : "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberReceipt(value) {
+  try {
+    if (value) window.localStorage.setItem(RECEIPT_KEY, value);
+    else window.localStorage.removeItem(RECEIPT_KEY);
+  } catch {
+    // A receipt in the address bar still works when browser storage is disabled.
+  }
+}
+
+export function receiptUrl(receipt) {
+  return new URL(`${publicDeletionUrl() || deletionPath()}#receipt=${receipt}`, window.location.origin).href;
+}
+
+export function clearLocalAccountData() {
+  for (const getStorage of [() => window.localStorage, () => window.sessionStorage]) {
+    try {
+      const storage = getStorage();
+      const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+      for (const key of keys) {
+        if (/^(lumora[_:-]|studygrove[_:-]|ascendu[_:-])/i.test(key || "")) storage.removeItem(key);
+      }
+    } catch {
+      // Firebase sign-out still runs when a browser blocks web storage.
+    }
+  }
+}
+
+export function readPendingDeletion(uid) {
+  try {
+    const pending = JSON.parse(window.localStorage.getItem(PENDING_KEY));
+    return (!uid || pending?.uid === uid) && validReceipt(pending?.receipt) ? pending.receipt : "";
+  } catch {
+    return "";
+  }
+}
+
+function storePendingDeletion(value) {
+  try {
+    if (value) window.localStorage.setItem(PENDING_KEY, JSON.stringify(value));
+    else window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // The current page can still use the in-memory receipt.
+  }
+}
+
+export async function finishLocalDeletion(receipt) {
+  storePendingDeletion(null);
+  rememberReceipt(receipt);
+  clearLocalAccountData();
+  try {
+    await signOut(auth);
+  } finally {
+    const path = deletionPath();
+    const suffix = receipt ? `#receipt=${receipt}` : `${path.includes("?") ? "&" : "?"}account-removed=1`;
+    window.location.replace(`${path}${suffix}`);
+  }
+}
+
+export function watchDeletionLock(user, callback) {
+  return onSnapshot(doc(db, "accountDeletionLocks", user.uid), snapshot => {
+    if (snapshot.exists() && auth.currentUser?.uid === user.uid) callback();
+  }, () => {
+    // The rules and callable guards enforce the lock even if this listener is offline.
+  });
+}
+
+function providerFor(kind) {
+  return kind === "google.com" ? new GoogleAuthProvider() : new OAuthProvider("apple.com");
+}
+
+export async function signInForDeletion(identifier, password) {
+  let email = identifier.trim();
+  if (!email.includes("@")) {
+    const username = email.normalize("NFC").toLowerCase();
+    if (!/^[a-z0-9_]{2,20}$/.test(username)) throw new Error("Enter your Lumora email or username.");
+    const response = await httpsCallable(functions, "authenticateUsername")({
+      username, password, firebaseApiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    });
+    if (!response.data?.customToken) throw new Error("That username or password could not be verified.");
+    return signInWithCustomToken(auth, response.data.customToken);
+  }
+  return signInWithEmailAndPassword(auth, email, password);
+}
+
+export const signInWithDeletionProvider = kind => signInWithPopup(auth, providerFor(kind));
+
+export async function verifyDeletionIdentity(user, kind, password, { revokeApple = true } = {}) {
+  if (kind === "password") {
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    return;
+  }
+  const provider = providerFor(kind);
+  const result = await reauthenticateWithPopup(user, provider);
+  if (result.user.uid !== user.uid) throw new Error("Verify the account you intend to delete.");
+  if (kind !== "apple.com" || !revokeApple) return;
+  const token = OAuthProvider.credentialFromResult(result)?.accessToken;
+  if (!token) return;
+  try {
+    await revokeAccessToken(auth, token);
+  } catch {
+    // Account deletion still proceeds if Apple cannot revoke a token.
+    // The receipt screen also links to Apple's manual revocation instructions.
+  }
+}
+
+const callDeletion = httpsCallable(functions, "requestAccountDeletion");
+const callStatus = httpsCallable(functions, "accountDeletionStatus");
+const callSupport = httpsCallable(functions, "requestVerifiedAccountDeletion");
+
+export async function submitDeletion(user) {
+  if (auth.currentUser?.uid !== user.uid) throw new Error("The signed-in account has changed.");
+  const receipt = readPendingDeletion(user.uid) || Array.from(crypto.getRandomValues(new Uint8Array(32)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+  storePendingDeletion({ uid: user.uid, receipt });
+  try {
+    await user.getIdToken(true);
+    const result = await callDeletion({ confirmed: true, receipt });
+    rememberReceipt(result.data.receipt);
+    return result.data.receipt;
+  } catch (error) {
+    // A dropped response can happen after the transaction has committed.
+    if (["requested", "completed"].includes(await getDeletionStatus(receipt).catch(() => null))) return receipt;
+    if (error.code === "functions/not-found" || error.code === "functions/failed-precondition") storePendingDeletion(null);
+    throw error;
+  }
+}
+
+export async function getDeletionStatus(receipt) {
+  if (!validReceipt(receipt)) return "unavailable";
+  return (await callStatus({ receipt })).data.status;
+}
+
+export async function hasPrivacyRole(uid) {
+  return (await getDoc(doc(db, "roles", uid))).data()?.privacyAdmin === true;
+}
+
+export async function submitVerifiedDeletion(agent, uid) {
+  await agent.getIdToken(true);
+  return (await callSupport({ uid, ownershipVerified: true })).data.receipt;
+}
+
+export function clearDeletionReceipt() {
+  rememberReceipt("");
+  storePendingDeletion(null);
+  window.history.replaceState(null, "", deletionPath());
+}
+

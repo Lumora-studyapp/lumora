@@ -1,12 +1,17 @@
+import { AccountAgeGate, AgeField, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, eligibleBirthDate, launchCall, privacyPath } from "./LaunchSafety.jsx";
+import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
-import { useState, useEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
+import { useState, useEffect, useRef, useCallback, useId, useMemo, memo, Fragment, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import ImageAsset from "./ImageAsset.jsx";
-import StudyProfile, {ProfileAvatar} from "./StudyProfile.jsx";
+import AvatarArt from "./AvatarArt";
+import {STUDIO,snapshotOf,stages as avatarStages} from "./avatarModel";
+import ProfileAvatar from "./ProfileAvatar.jsx";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
 import {attachClassroomGestures} from "./classroomGestures.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
+import { deletionPath } from "./accountDeletion.js";
 import { auth, db, functions } from "./firebase.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
@@ -15,20 +20,22 @@ import {
 } from "./pomodoro.js";
 import {
   formatStudyDate, getPreviousStudyWeekKey, getPreviousStudyWeekStart,
-  getStudyDayOfWeek, getStudyWeekKey,
+  getStudyDayOfWeek, getStudyDayStreak, getStudyWeekKey,
   shiftStudyDay, splitStudySessionByWeek, shiftStudyWeek, startOfStudyDay, startOfStudyWeek,
 } from "./studyWeek.js";
-import { getWeeklyRewardMode, pickDeterministicUnowned } from "./rewardRotation.js";
+import { getWeeklyRewardMode } from "./rewardRotation.js";
+import {activeBelongsToUser,getRecoverableSeconds,isLiveElsewhere,parseActiveSnapshot} from "./sessionRecovery.js";
+import {isAuthProviderLinked,providerLinkCollisionMessage} from "./authLink.js";
+import {lookupAccountMapping} from "./accountLookup.js";
 import {
   isAdminConsoleUsername, normalizeAnimationMode, shouldDisableAnimations,
 } from "./accessSettings.js";
 import {
-  filterBoardForFriends, filterFriendUsernameSuggestions, friendConnectionId, friendNetworkErrorMessage,
+  friendNetworkErrorMessage,
   friendNetworkFromConnections, normalizeFriendUsername, normalizePresenceRecord,
 } from "./friendships.js";
 import {
-  GROUP_REWARD_MIN_PARTICIPANTS, groupCanReachRewards, groupRewardEligibility, groupRows,
-  selectLargestEligibleRewardGroup,
+  GROUP_REWARD_MIN_PARTICIPANTS, groupCanReachRewards, groupRewardEligibility,
 } from "./groupRewards.js";
 import {
   BACKGROUND_CATALOGUE, BACKGROUND_CSS, BackgroundLayer, BackgroundShop,
@@ -37,18 +44,20 @@ import {
   normalizeOwnedBackgrounds, ownedBackgroundsCacheKey,
 } from "./backgrounds.jsx";
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
+  doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc, arrayUnion,
   collection, getDocs, increment, runTransaction, onSnapshot,
-  query, where, orderBy, limit, startAfter, startAt, endAt, documentId, serverTimestamp
+  query, where, or, orderBy, limit, startAfter, startAt, endAt, documentId, serverTimestamp, FieldPath, deleteField
 } from "firebase/firestore";
 import {
-  createUserWithEmailAndPassword, deleteUser, EmailAuthProvider,
+  createUserWithEmailAndPassword, EmailAuthProvider,
   getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
   signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, linkWithCredential, linkWithPopup,
-  signOut as firebaseSignOut, updatePassword,
+  signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+
+const StudyProfile=lazy(()=>import("./StudyProfile.jsx"));
 
 const PRIVACY_POLICY_WITHOUT_BRANDING = PRIVACY_POLICY_HTML
   .replace(/<span style="display: block;margin: 0 auto 3\.125rem;[\s\S]*?<\/span>\s*(?=<div data-custom-class="body">)/i,"")
@@ -67,13 +76,12 @@ const LS_COINS    = "studygrove_coins";
 const ADMIN_USERS = (import.meta.env.VITE_LUMORA_ADMIN_USERNAMES || "")
   .split(",").map(canon => canon.trim().normalize("NFC").toLowerCase()).filter(Boolean);
 const TEST_COIN_USERS = Object.freeze(["phamalam","v2trapps"]);
-const DEV_UNLIMITED_COINS = import.meta.env.DEV;
-const DEV_COIN_BALANCE = 999_999_999;
 const capitalizeSubjectLabel=value=>{
   const label=String(value||"").trim();
   return label?label.charAt(0).toLocaleUpperCase()+label.slice(1):label;
 };
 const AUTH_FUNCTIONS_ENABLED = import.meta.env.VITE_LUMORA_AUTH_FUNCTIONS === "true";
+const PREFS_READ_FAILED=Symbol("prefs-read-failed");
 const ANNOUNCEMENT_ADMIN = ADMIN_USERS[0] || "";
 const ANNOUNCEMENT_REACTIONS = ["🌱","👏","❤️","🎉"];
 const LS_EXAMS    = "studygrove_exams";
@@ -88,6 +96,7 @@ const LS_POMODORO = "studygrove_pomodoro";
 const LS_SELECTED_TASK = "studygrove_selected_task";
 const LS_RECAP    = "studygrove_recap_shown";
 const LS_ONBOARDING_COMPLETE = "lumora_onboarding_complete";
+const LS_ONBOARDING_ANSWERS = "lumora_onboarding_answers";
   // last week-key the recap auto-showed
 
 const ONBOARDING_WELCOME_IMAGE = "/mascot/lumora-gorilla-3d-waving-no-background.png";
@@ -99,7 +108,6 @@ const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png
 const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-gorilla-3d-purple-atom-superhero-exertion-no-background.png";
 const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo";
 const EDUCATION_OPTIONS = [
-  "Primary school student",
   "High school student",
   "University student",
   "Completing further studies",
@@ -452,6 +460,14 @@ export const APP_CSS = `
 .sg-shell .sg-assessment-editor,
 .sg-shell .sg-pop-anim[role="dialog"] {
   box-sizing:border-box;
+}
+.sg-profile-dialog button { min-height:40px; }
+.sg-profile-dialog input:not([type="color"]):not([type="file"]),
+.sg-profile-dialog select,
+.sg-profile-dialog textarea { font-size:16px; }
+@media(max-width:480px){
+  .sg-profile-dialog { max-height:calc(100dvh - 18px)!important; border-radius:18px!important; }
+  .sg-profile-dialog > div:nth-child(2) { padding-left:16px!important; padding-right:16px!important; }
 }
 .sg-shell .sg-assessment-editor::-webkit-scrollbar-track,
 .sg-shell .sg-pop-anim[role="dialog"]::-webkit-scrollbar-track { margin-block:18px; }
@@ -1402,9 +1418,23 @@ const TAB_STALE_MS     = 12000; // beyond this with no heartbeat, treat the owne
 const canonUsername = (raw) => (raw||"").trim().normalize("NFC").toLowerCase();
 
 async function usernameForUid(uid){
-  const snap=await getDocs(query(collection(db,"usernames"),where("uid","==",uid),limit(1)));
-  const match=snap.docs[0];
-  return match?(match.data().displayName||match.id):null;
+  const readMapping=async collectionName=>{
+    const result=await getDocs(query(collection(db,collectionName),where("uid","==",uid),limit(1)));
+    const match=result.docs[0];
+    return match?(match.data().displayName||match.id):null;
+  };
+  return lookupAccountMapping(()=>readMapping("username_directory"),()=>readMapping("usernames"));
+}
+
+async function fbEnsureUsernameDirectory(usernameRaw){
+  const username=canonUsername(usernameRaw),uid=auth.currentUser?.uid;
+  if(!username||!uid)return false;
+  try{
+    const ref=doc(db,"username_directory",username),existing=await getDoc(ref);
+    if(existing.exists()&&existing.data()?.uid===uid&&existing.data()?.username===username)return true;
+    await setDoc(ref,{uid,username,displayName:username},{merge:true});
+    return true;
+  }catch(error){console.error("Username directory sync failed:",error);return false;}
 }
 
 function withTimeout(promise,ms,message="The request took too long."){
@@ -1416,21 +1446,7 @@ function withTimeout(promise,ms,message="The request took too long."){
 }
 
 const genTabId = () => (crypto?.randomUUID ? crypto.randomUUID() : `t${Date.now()}_${Math.random().toString(36).slice(2)}`);
-const parseActive = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-// "Live elsewhere" = owned by a different tab AND its heartbeat hasn't gone stale
-const isLiveElsewhere = (active, myTabId) =>
-  !!(active && active.tabId && active.tabId !== myTabId && (Date.now() - (active.hb||0)) < TAB_STALE_MS);
-const activeBelongsToUser = (active,username) =>
-  !active?.username || canonUsername(active.username)===canonUsername(username);
-const getRecoverableSeconds = (active,now=Date.now(),maxSeconds=4*3600) => {
-  if(!active)return 0;
-  const base=Math.max(0,Number(active.base)||0);
-  let secs=base;
-  if(!active.paused && Number.isFinite(Number(active.startTs)) && Number(active.startTs)>0){
-    secs+=Math.max(0,Math.floor((now-Number(active.startTs))/1000));
-  }
-  return Math.max(0,Math.min(secs,Math.max(60,Number(maxSeconds)||4*3600)));
-};
+const parseActive=parseActiveSnapshot;
 
 const DEFAULT_SUBJECTS = [
   { id:"math",    label:"Mathematics", emoji:"📐", color:"#5B8DEF" },
@@ -1624,6 +1640,10 @@ const getCharacterStageIndexForSeconds = (seconds, stageCount=FOCUS_STAGE_RANGES
 
 const getCompletedCharacterStageMeta = (skinId, focusSeconds) => {
   const skin=TREE_SKINS.find(entry=>entry.id===skinId);
+  if(skinId===STUDIO){
+    const characterStageIndex=getCharacterStageIndexForSeconds(focusSeconds);
+    return {characterStageIndex,characterStageName:avatarStages[characterStageIndex]};
+  }
   if(!skin?.progressionStages?.length)return {};
   const characterStageIndex=getCharacterStageIndexForSeconds(focusSeconds,skin.progressionStages.length);
   return {characterStageIndex,characterStageName:skin.progressionStages[characterStageIndex]};
@@ -1632,7 +1652,7 @@ const getCompletedCharacterStageMeta = (skinId, focusSeconds) => {
 const getSavedCharacterStageIndex = (session, skin) => {
   const count=skin?.progressionStages?.length||FOCUS_STAGE_RANGES.length;
   const saved=Number(session?.characterStageIndex);
-  if(Number.isFinite(saved))return Math.min(Math.max(0,count-1),Math.trunc(saved));
+  if(Number.isFinite(saved))return Math.max(0,Math.min(count-1,Math.trunc(saved)));
   // Sessions completed before stage snapshots existed retain a useful,
   // duration-based stage rather than turning back into a legacy tree.
   return getCharacterStageIndexForSeconds(session?.secs,count);
@@ -2436,23 +2456,6 @@ const getWeeklyRewardPlan = date => {
     { place:"3rd", medal:"🥉", type:"coins", coins:WEEKLY_PODIUM_REWARDS[2] },
   ];
 };
-const pickWeeklySkin = (weekKey,username,ownedSkins=[]) => {
-  return pickDeterministicUnowned({
-    weekKey,username,prizeType:"skin",items:TREE_SHOP_CATALOGUE,ownedIds:ownedSkins,
-    eligible:item=>item.cost>0,
-  });
-};
-const pickWeeklyBackground = (weekKey,username,ownedBackgrounds=[]) =>
-  pickDeterministicUnowned({
-    weekKey,username,prizeType:"background",items:BACKGROUND_CATALOGUE,ownedIds:ownedBackgrounds,
-    eligible:item=>item.cost>0,
-  });
-const pickWeeklyDecoration = (weekKey,username,ownedDecorations=[]) =>
-  pickDeterministicUnowned({
-    weekKey,username,prizeType:"decoration",items:DECORATIONS,ownedIds:ownedDecorations,
-    eligible:item=>item.cost>0,
-  });
-
 // Shared time-of-day palette — drives the garden ambiance so
 // the world stays in sync (study at dusk → golden garden AND golden window).
 function getTimeOfDay(date) {
@@ -2469,8 +2472,7 @@ const startOfYear  = d => new Date(d.getFullYear(), 0, 1);
 
 // ── Firebase helpers ──────────────────────────────────────────────────────────
 
-async function fbSaveSession(usernameRaw, subjId, secs, skin, meta, coinDelta=0) {
-  const username = canonUsername(usernameRaw);
+async function fbSaveSession(usernameRaw, subjId, secs, skin, meta) {
   const m=meta||{};
   const subjectSegments=normalizeSessionSubjectSegments(m.subjectSegments,subjId,secs);
   const endTs=Number.isFinite(Number(m.endTs))&&Number(m.endTs)>0
@@ -2482,17 +2484,12 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta, coinDelta=0)
   const sessionTs=Number.isFinite(requestedStart)&&requestedStart>0&&requestedStart<=endTs
     ? requestedStart
     : Math.max(0,endTs-Math.max(0,Number(secs)||0)*1000);
-  const weeklyChunks=splitStudySessionByWeek(sessionTs,endTs,secs);
-  const weekKey=weeklyChunks[0]?.weekKey||getWeekKeyFor(sessionTs);
-  const weeklyRefs=weeklyChunks.map(chunk=>doc(db,"leaderboard_weekly",chunk.weekKey));
-  const aRef=doc(db,"leaderboard_alltime","data");
-  const hRef=doc(db,"history",username);
-  const prefsRef=doc(db,"prefs",username);
   const entry={
     subject:subjId,secs,ts:sessionTs,endTs,
     ...(subjectSegments.length?{subjectSegments}:{}),
-    ...(m.sessionId?{sessionId:m.sessionId}:{}),
+    sessionId:m.sessionId||`legacy-${sessionTs}`,
     ...(skin&&skin!=="default"?{skin}:{}),
+    ...(skin===STUDIO?{avatar:snapshotOf(m.avatar),characterStageIndex:getCharacterStageIndexForSeconds(secs)}:{}),
     startTs:sessionTs,
     ...(typeof m.pauses==="number"?{pauses:m.pauses}:{}),
     ...(typeof m.goalSecs==="number"&&m.goalSecs>0?{goalSecs:m.goalSecs}:{}),
@@ -2507,116 +2504,11 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta, coinDelta=0)
     ...(m.taskId?{taskId:String(m.taskId).slice(0,80)}:{}),
     ...(m.taskTitle?{taskTitle:cleanTaskTitle(m.taskTitle)}:{}),
   };
-  const subjectsForChunk=(chunk,index)=>{
-    const result={};
-    subjectSegments.forEach(segment=>{
-      const already=weeklyChunks.slice(0,index).reduce((sum,earlier)=>sum+Math.round(segment.secs*earlier.secs/secs),0);
-      const amount=index===weeklyChunks.length-1?segment.secs-already:Math.round(segment.secs*chunk.secs/secs);
-      if(amount>0)result[segment.subject]=amount;
-    });
-    return result;
-  };
-  const bumpBoard=(data,addedSecs=secs,addedSessions=1,addedSubjects=null)=>{
-    const board=data&&typeof data==="object"?data:{};
-    const current=board[username]||{};
-    const subjects={...(current.subjects||{})};
-    Object.entries(addedSubjects||Object.fromEntries(subjectSegments.map(segment=>[segment.subject,segment.secs]))).forEach(([id,amount])=>{subjects[id]=(subjects[id]||0)+amount;});
-    return {...board,[username]:{
-      totalSecs:(current.totalSecs||0)+addedSecs,
-      sessions:(current.sessions||0)+addedSessions,
-      subjects,
-    }};
-  };
-  try {
-    return await runTransaction(db,async tx=>{
-      const [weeklySnaps,aSnap,hSnap,prefsSnap]=await Promise.all([
-        Promise.all(weeklyRefs.map(ref=>tx.get(ref))),tx.get(aRef),tx.get(hRef),tx.get(prefsRef),
-      ]);
-      const history=hSnap.exists()?(hSnap.data().sessions||[]):[];
-      const prefs=prefsSnap.exists()?prefsSnap.data():{};
-      const currentCoins=typeof prefs.coins==="number"?prefs.coins:0;
-      const change=Math.max(0,Math.trunc(Number(coinDelta)||0));
-      const coinBalance=currentCoins+change;
-
-      // A completed/recovered snapshot can survive a crash after Firestore
-      // commits but before localStorage is cleared. Its stable session id makes
-      // that retry a no-op instead of planting and paying the same session twice.
-      if(m.sessionId&&history.some(s=>s.sessionId===m.sessionId)){
-        return {ok:true,alreadySaved:true,coinBalance:currentCoins,weekKey,entry:history.find(s=>s.sessionId===m.sessionId)};
-      }
-
-      // One commit keeps history (source of truth), both derived boards and
-      // the wallet in lockstep. A transaction retry reuses the same entry ts.
-      weeklyChunks.forEach((chunk,index)=>tx.set(weeklyRefs[index],bumpBoard(
-        weeklySnaps[index].exists()?weeklySnaps[index].data():{},chunk.secs,chunk.sessions,subjectsForChunk(chunk,index),
-      )));
-      tx.set(aRef,bumpBoard(aSnap.exists()?aSnap.data():{}));
-      tx.set(hRef,{sessions:[...history,entry].slice(-2000)});
-      if(change>0)tx.set(prefsRef,{coins:coinBalance},{merge:true});
-      return {ok:true,coinBalance,weekKey,entry};
-    });
-  } catch(e) { console.error("Firebase save error:", e); return {ok:false,error:e.message}; }
+  return launchCall("saveLaunchSession",{entry});
 }
 
-async function fbLoadLeaderboard() {
-  const weekKey = getWeekKey(); // always resolved from the current Melbourne week
-  try {
-    const [wSnap, aSnap] = await Promise.all([
-      getDoc(doc(db, "leaderboard_weekly", weekKey)),
-      getDoc(doc(db, "leaderboard_alltime", "data")),
-    ]);
-    // The aggregate documents are already downloaded in full. Keep every row
-    // in memory so a friend who is outside the former public top 20 can still
-    // appear in the private friends leaderboard.
-    const toArr = snap => snap.exists() ? normalizeBoardEntries(snap.data()) : [];
-    return { weekly: toArr(wSnap), allTime: toArr(aSnap) };
-  } catch(e) { console.error("Firebase LB error:", e); return { weekly: [], allTime: [] }; }
-}
-
-// ── Accepted friendships ─────────────────────────────────────────────────────
-// Friend connections are keyed by the two Firebase UIDs, not usernames, so a
-// later display-name change cannot create duplicate relationships. Username
-// snapshots are retained for the current UI and existing username-keyed data.
-async function fbSearchFriendUsernames(prefixRaw){
-  const prefix=normalizeFriendUsername(prefixRaw);
-  if(prefix.length<2)return {ok:true,usernames:[]};
-  try{
-    const matches=await getDocs(query(
-      collection(db,"usernames"),orderBy(documentId()),startAt(prefix),endAt(`${prefix}\uf8ff`),limit(30),
-    ));
-    return {ok:true,usernames:matches.docs.map(item=>item.id)};
-  }catch(error){
-    return {ok:false,error};
-  }
-}
-
-async function fbSendFriendRequest(currentUsernameRaw,targetUsernameRaw){
-  const currentUsername=canonUsername(currentUsernameRaw);
-  const targetUsername=normalizeFriendUsername(targetUsernameRaw);
-  const currentUid=auth.currentUser?.uid;
-  if(!currentUid)return {ok:false,error:"Sign in again before adding a friend."};
-  if(!targetUsername)return {ok:false,error:"Enter a username."};
-  if(targetUsername===currentUsername)return {ok:false,error:"You can't add yourself."};
-  try{
-    const targetSnap=await getDoc(doc(db,"usernames",targetUsername));
-    const targetUid=targetSnap.exists()?String(targetSnap.data()?.uid||""):"";
-    if(!targetUid)return {ok:false,error:"No Lumora account uses that username."};
-    const connectionId=friendConnectionId(currentUid,targetUid);
-    if(!connectionId)return {ok:false,error:"That account can't be added right now."};
-    await runTransaction(db,async tx=>{
-      const ref=doc(db,"friend_connections",connectionId),snap=await tx.get(ref);
-      if(snap.exists()){
-        const status=snap.data()?.status;
-        if(status==="accepted")throw new Error("You're already friends.");
-        if(status==="pending")throw new Error("A friend request is already pending.");
-      }
-      const now=Date.now();
-      tx.set(ref,{requesterUid:currentUid,requesterUsername:currentUsername,
-        recipientUid:targetUid,recipientUsername:targetUsername,
-        userUids:[currentUid,targetUid],status:"pending",createdAt:now,updatedAt:now});
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't send that friend request."};}
+async function fbSendFriendRequest(code){
+  return launchCall("sendLaunchFriendRequest",{code});
 }
 
 async function fbRespondFriendRequest(currentUsernameRaw,connectionId,accept){
@@ -2679,512 +2571,26 @@ async function fbRemoveFriend(currentUsernameRaw,friend){
 }
 
 // Load a leaderboard for a specific (past) week key
-async function fbLoadWeekBoard(wk) {
-  try {
-    const snap = await getDoc(doc(db, "leaderboard_weekly", wk));
-    if (!snap.exists()) return [];
-    // Keep the full aggregate so private friends outside the public top 20
-    // remain visible when browsing historical weeks.
-    return normalizeBoardEntries(snap.data());
-  } catch(e) { console.error("Firebase week board error:", e); return []; }
-}
-
-// ── Invite-only group leaderboards ──────────────────────────────────────────
-// Groups reuse the verified aggregate session totals. A group becomes reward
-// eligible after three distinct members participate during the week.
-const GROUP_MAX_MEMBERS=20;
 const GROUP_MAX_PER_USER=3;
-const cleanGroupName=raw=>(raw||"").trim().replace(/\s+/g," ").slice(0,24);
-const newGroupId=()=>`grp_${genTabId().replace(/[^a-zA-Z0-9]/g,"").slice(0,22)}`;
-const groupInviteDocId=(groupId,username)=>`target_${groupId}_${encodeURIComponent(canonUsername(username))}`;
-const newInviteCode=()=>{
-  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);
-  return Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
-};
+const PRESENCE_TTL=120*1000;
 
-async function fbLoadGroups(usernameRaw){
-  const username=canonUsername(usernameRaw);
-  try{
-    const membership=await getDoc(doc(db,"leaderboard_group_memberships",username));
-    const ids=membership.exists()&&Array.isArray(membership.data().groupIds)
-      ? membership.data().groupIds.slice(0,GROUP_MAX_PER_USER):[];
-    const snaps=await Promise.all(ids.map(id=>getDoc(doc(db,"leaderboard_groups",id))));
-    const groups=snaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()}));
-    // Repair membership references left behind if an earlier group document
-    // was removed outside the app or a previous network write was interrupted.
-    const validIds=groups.map(g=>g.id);
-    if(validIds.length!==ids.length)setDoc(doc(db,"leaderboard_group_memberships",username),{groupIds:validIds,updatedAt:Date.now()}).catch(()=>{});
-    return {ok:true,groups};
-  }catch(e){console.error("Group load error:",e);return {ok:false,groups:[],error:"Your groups couldn't be loaded. Try again."};}
+async function fbLoadGroups(){
+  return launchCall("getLaunchGroups");
 }
 
 async function fbLoadGroupBoard(group,view="weekly",weekKey=getWeekKey()){
-  try{
-    const ref=view==="allTime"
-      ? doc(db,"leaderboard_alltime","data")
-      : doc(db,"leaderboard_weekly",weekKey);
-    const snap=await getDoc(ref);
-    const ranked=snap.exists()?normalizeBoardEntries(snap.data()):[];
-    const rows=groupRows(group,ranked);
-    return {ok:true,rows};
-  }catch(e){console.error("Group board error:",e);return {ok:false,rows:[],error:"The group standings couldn't be loaded. Try again."};}
+  return launchCall("getLaunchGroupBoard",{groupId:group.id,view,weekKey});
 }
 
-// Targeted invites use a deterministic document id, plus a tiny per-user inbox.
-// That makes duplicate pending invites for the same group/user impossible even
-// when two send actions race. Legacy code-based invite documents continue to
-// work and any old expiresAt fields are intentionally ignored.
-async function fbLoadGroupInvites(usernameRaw){
-  const username=canonUsername(usernameRaw);
-  try{
-    const inboxSnap=await getDoc(doc(db,"leaderboard_group_invite_inboxes",username));
-    const inviteIds=inboxSnap.exists()&&Array.isArray(inboxSnap.data().inviteIds)?inboxSnap.data().inviteIds:[];
-    const snaps=await Promise.all(inviteIds.map(id=>getDoc(doc(db,"leaderboard_group_invites",id))));
-    const invites=snaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()}))
-      .filter(invite=>invite.kind==="targeted"&&invite.status==="pending"&&canonUsername(invite.invitedUser)===username);
-    const validIds=invites.map(invite=>invite.id);
-    if(validIds.length!==inviteIds.length){
-      setDoc(doc(db,"leaderboard_group_invite_inboxes",username),{inviteIds:validIds,updatedAt:Date.now()}).catch(()=>{});
-    }
-    return {ok:true,invites};
-  }catch(e){console.error("Group invite load error:",e);return {ok:false,invites:[],error:"Invitations couldn't be loaded."};}
+async function fbClaimPreviousWeekReward(){
+  return launchCall("claimLaunchGroupReward");
 }
 
-async function fbLoadPendingGroupInvites(group){
-  const ids=Array.isArray(group?.pendingInviteIds)?group.pendingInviteIds:[];
-  try{
-    const snaps=await Promise.all(ids.map(id=>getDoc(doc(db,"leaderboard_group_invites",id))));
-    return snaps.filter(s=>s.exists()).map(s=>({id:s.id,...s.data()}))
-      .filter(invite=>invite.kind==="targeted"&&invite.status==="pending");
-  }catch(e){console.error("Pending group invite load error:",e);return [];}
-}
-
-async function fbSendGroupInvite(senderRaw,groupId,invitedRaw){
-  const sender=canonUsername(senderRaw),invitedUser=canonUsername(invitedRaw);
-  if(!invitedUser)return {ok:false,error:"Enter a username."};
-  if(invitedUser===sender)return {ok:false,error:"You're already in this group."};
-  try{
-    const userSnap=await getDoc(doc(db,"usernames",invitedUser));
-    if(!userSnap.exists())return {ok:false,error:"No Lumora account uses that username."};
-    const inviteId=groupInviteDocId(groupId,invitedUser),now=Date.now();
-    const invite=await runTransaction(db,async tx=>{
-      const groupRef=doc(db,"leaderboard_groups",groupId);
-      const inviteRef=doc(db,"leaderboard_group_invites",inviteId);
-      const inboxRef=doc(db,"leaderboard_group_invite_inboxes",invitedUser);
-      const [groupSnap,inviteSnap,inboxSnap]=await Promise.all([tx.get(groupRef),tx.get(inviteRef),tx.get(inboxRef)]);
-      if(!groupSnap.exists())throw new Error("Group not found.");
-      const group=groupSnap.data(),members=(group.members||[]).map(canonUsername);
-      if(!members.includes(sender))throw new Error("Only group members can send invitations.");
-      if(members.includes(invitedUser))throw new Error("That user is already in this group.");
-      if(members.length>=GROUP_MAX_MEMBERS)throw new Error("This group is full.");
-      if(inviteSnap.exists()&&inviteSnap.data().status==="pending")throw new Error("That user already has a pending invitation to this group.");
-      const data={kind:"targeted",status:"pending",groupId,groupName:group.name,invitedUser,createdBy:sender,createdAt:now};
-      const pendingInviteIds=[...new Set([...(group.pendingInviteIds||[]),inviteId])];
-      const inboxIds=inboxSnap.exists()&&Array.isArray(inboxSnap.data().inviteIds)?inboxSnap.data().inviteIds:[];
-      tx.set(inviteRef,data);
-      tx.set(groupRef,{...group,pendingInviteIds,updatedAt:now});
-      tx.set(inboxRef,{inviteIds:[...new Set([...inboxIds,inviteId])],updatedAt:now});
-      return {id:inviteId,...data};
-    });
-    return {ok:true,invite};
-  }catch(e){return {ok:false,error:e.message||"Couldn't send that invitation."};}
-}
-
-async function fbAcceptGroupInvite(usernameRaw,inviteId){
-  const username=canonUsername(usernameRaw);
-  try{
-    const group=await runTransaction(db,async tx=>{
-      const inviteRef=doc(db,"leaderboard_group_invites",inviteId);
-      const membershipRef=doc(db,"leaderboard_group_memberships",username);
-      const inboxRef=doc(db,"leaderboard_group_invite_inboxes",username);
-      const [inviteSnap,membershipSnap,inboxSnap]=await Promise.all([tx.get(inviteRef),tx.get(membershipRef),tx.get(inboxRef)]);
-      if(!inviteSnap.exists())throw new Error("That invitation is no longer pending.");
-      const invite=inviteSnap.data();
-      if(invite.kind!=="targeted"||invite.status!=="pending"||canonUsername(invite.invitedUser)!==username)throw new Error("That invitation isn't available.");
-      const groupRef=doc(db,"leaderboard_groups",invite.groupId),groupSnap=await tx.get(groupRef);
-      if(!groupSnap.exists())throw new Error("That group no longer exists.");
-      const data=groupSnap.data(),members=(data.members||[]).map(canonUsername);
-      const groupIds=membershipSnap.exists()&&Array.isArray(membershipSnap.data().groupIds)?membershipSnap.data().groupIds:[];
-      if(!members.includes(username)&&groupIds.length>=GROUP_MAX_PER_USER)throw new Error(`You can join up to ${GROUP_MAX_PER_USER} groups.`);
-      if(!members.includes(username)&&members.length>=GROUP_MAX_MEMBERS)throw new Error("That group is full.");
-      const next={...data,members:[...new Set([...members,username])],pendingInviteIds:(data.pendingInviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()};
-      tx.set(groupRef,next);
-      tx.set(membershipRef,{groupIds:[...new Set([...groupIds,groupSnap.id])],updatedAt:Date.now()});
-      tx.set(inboxRef,{inviteIds:(inboxSnap.data()?.inviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()});
-      tx.delete(inviteRef);
-      return {id:groupSnap.id,...next};
-    });
-    return {ok:true,group};
-  }catch(e){return {ok:false,error:e.message||"Couldn't accept that invitation."};}
-}
-
-async function fbDeclineGroupInvite(usernameRaw,inviteId){
-  const username=canonUsername(usernameRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const inviteRef=doc(db,"leaderboard_group_invites",inviteId),inboxRef=doc(db,"leaderboard_group_invite_inboxes",username);
-      const [inviteSnap,inboxSnap]=await Promise.all([tx.get(inviteRef),tx.get(inboxRef)]);
-      if(!inviteSnap.exists())return;
-      const invite=inviteSnap.data();
-      if(canonUsername(invite.invitedUser)!==username)throw new Error("That invitation isn't yours.");
-      const groupRef=doc(db,"leaderboard_groups",invite.groupId),groupSnap=await tx.get(groupRef);
-      if(groupSnap.exists())tx.set(groupRef,{...groupSnap.data(),pendingInviteIds:(groupSnap.data().pendingInviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()});
-      tx.set(inboxRef,{inviteIds:(inboxSnap.data()?.inviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()});
-      tx.delete(inviteRef);
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't decline that invitation."};}
-}
-
-async function fbCancelGroupInvite(actorRaw,groupId,inviteId){
-  const actor=canonUsername(actorRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const inviteRef=doc(db,"leaderboard_group_invites",inviteId),groupRef=doc(db,"leaderboard_groups",groupId);
-      const [inviteSnap,groupSnap]=await Promise.all([tx.get(inviteRef),tx.get(groupRef)]);
-      if(!inviteSnap.exists())return;
-      if(!groupSnap.exists()){tx.delete(inviteRef);return;}
-      const invite=inviteSnap.data(),group=groupSnap.data();
-      if(canonUsername(invite.createdBy)!==actor&&canonUsername(group.owner)!==actor)throw new Error("Only the sender or group owner can cancel this invitation.");
-      const invitedUser=canonUsername(invite.invitedUser),inboxRef=doc(db,"leaderboard_group_invite_inboxes",invitedUser);
-      const inboxSnap=await tx.get(inboxRef);
-      tx.set(groupRef,{...group,pendingInviteIds:(group.pendingInviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()});
-      tx.set(inboxRef,{inviteIds:(inboxSnap.data()?.inviteIds||[]).filter(id=>id!==inviteId),updatedAt:Date.now()});
-      tx.delete(inviteRef);
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't cancel that invitation."};}
-}
-
-async function fbCreateGroup(usernameRaw,nameRaw){
-  const username=canonUsername(usernameRaw),name=cleanGroupName(nameRaw);
-  if(name.length<3)return {ok:false,error:"Group names need at least 3 characters."};
-  try{
-    for(let attempt=0;attempt<4;attempt++){
-      const groupId=newGroupId(),inviteCode=newInviteCode(),now=Date.now();
-      try{
-        const group=await runTransaction(db,async tx=>{
-          const membershipRef=doc(db,"leaderboard_group_memberships",username);
-          const inviteRef=doc(db,"leaderboard_group_invites",inviteCode);
-          const [membershipSnap,inviteSnap]=await Promise.all([tx.get(membershipRef),tx.get(inviteRef)]);
-          if(inviteSnap.exists())throw new Error("invite-collision");
-          const groupIds=membershipSnap.exists()&&Array.isArray(membershipSnap.data().groupIds)?membershipSnap.data().groupIds:[];
-          if(groupIds.length>=GROUP_MAX_PER_USER)throw new Error(`You can join up to ${GROUP_MAX_PER_USER} groups.`);
-          const data={name,owner:username,members:[username],inviteCode,createdAt:now,updatedAt:now};
-          tx.set(doc(db,"leaderboard_groups",groupId),data);
-          tx.set(membershipRef,{groupIds:[...new Set([...groupIds,groupId])],updatedAt:now});
-          tx.set(inviteRef,{kind:"code",groupId,createdBy:username,createdAt:now});
-          return {id:groupId,...data};
-        });
-        return {ok:true,group};
-      }catch(e){if(e.message==="invite-collision")continue;throw e;}
-    }
-    return {ok:false,error:"Couldn't create an invite code. Try again."};
-  }catch(e){return {ok:false,error:e.message||"Couldn't create the group."};}
-}
-
-async function fbJoinGroup(usernameRaw,codeRaw){
-  const username=canonUsername(usernameRaw),code=(codeRaw||"").trim().toUpperCase();
-  if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))return {ok:false,error:"Enter the 8-character group code."};
-  try{
-    const group=await runTransaction(db,async tx=>{
-      const inviteRef=doc(db,"leaderboard_group_invites",code);
-      const membershipRef=doc(db,"leaderboard_group_memberships",username);
-      const [inviteSnap,membershipSnap]=await Promise.all([tx.get(inviteRef),tx.get(membershipRef)]);
-      if(!inviteSnap.exists())throw new Error("That invite is invalid or has been revoked.");
-      const invite=inviteSnap.data(); // legacy expiresAt is intentionally ignored
-      const groupRef=doc(db,"leaderboard_groups",invite.groupId);
-      const groupSnap=await tx.get(groupRef);
-      if(!groupSnap.exists())throw new Error("That group no longer exists.");
-      const data=groupSnap.data(),members=Array.isArray(data.members)?data.members.map(canonUsername):[];
-      const groupIds=membershipSnap.exists()&&Array.isArray(membershipSnap.data().groupIds)?membershipSnap.data().groupIds:[];
-      if(members.includes(username))return {id:groupSnap.id,...data,members};
-      if(groupIds.length>=GROUP_MAX_PER_USER)throw new Error(`You can join up to ${GROUP_MAX_PER_USER} groups.`);
-      if(members.length>=GROUP_MAX_MEMBERS)throw new Error("That group is full.");
-      const next={...data,members:[...members,username],updatedAt:Date.now()};
-      tx.set(groupRef,next);
-      tx.set(membershipRef,{groupIds:[...new Set([...groupIds,groupSnap.id])],updatedAt:Date.now()});
-      return {id:groupSnap.id,...next};
-    });
-    return {ok:true,group};
-  }catch(e){return {ok:false,error:e.message||"Couldn't join the group."};}
-}
-
-async function fbLeaveGroup(usernameRaw,groupId){
-  const username=canonUsername(usernameRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const groupRef=doc(db,"leaderboard_groups",groupId),membershipRef=doc(db,"leaderboard_group_memberships",username);
-      const [groupSnap,membershipSnap]=await Promise.all([tx.get(groupRef),tx.get(membershipRef)]);
-      if(!groupSnap.exists())return;
-      const data=groupSnap.data();
-      if(canonUsername(data.owner)===username)throw new Error("Transfer ownership or delete the group before leaving.");
-      tx.set(groupRef,{...data,members:(data.members||[]).filter(x=>canonUsername(x)!==username),updatedAt:Date.now()});
-      tx.set(membershipRef,{groupIds:(membershipSnap.data()?.groupIds||[]).filter(id=>id!==groupId),updatedAt:Date.now()});
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't leave the group."};}
-}
-
-async function fbRemoveGroupMember(ownerRaw,groupId,memberRaw){
-  const owner=canonUsername(ownerRaw),member=canonUsername(memberRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const groupRef=doc(db,"leaderboard_groups",groupId),membershipRef=doc(db,"leaderboard_group_memberships",member);
-      const [groupSnap,membershipSnap]=await Promise.all([tx.get(groupRef),tx.get(membershipRef)]);
-      if(!groupSnap.exists())throw new Error("Group not found.");
-      const data=groupSnap.data();
-      if(canonUsername(data.owner)!==owner)throw new Error("Only the owner can remove members.");
-      if(member===owner)throw new Error("The owner can't be removed.");
-      tx.set(groupRef,{...data,members:(data.members||[]).filter(x=>canonUsername(x)!==member),updatedAt:Date.now()});
-      tx.set(membershipRef,{groupIds:(membershipSnap.data()?.groupIds||[]).filter(id=>id!==groupId),updatedAt:Date.now()});
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't remove that member."};}
-}
-
-async function fbTransferGroup(ownerRaw,groupId,nextOwnerRaw){
-  const owner=canonUsername(ownerRaw),nextOwner=canonUsername(nextOwnerRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const ref=doc(db,"leaderboard_groups",groupId),snap=await tx.get(ref);
-      if(!snap.exists())throw new Error("Group not found.");
-      const data=snap.data();
-      if(canonUsername(data.owner)!==owner)throw new Error("Only the owner can transfer the group.");
-      if(!(data.members||[]).some(x=>canonUsername(x)===nextOwner))throw new Error("Choose a current member.");
-      tx.set(ref,{...data,owner:nextOwner,updatedAt:Date.now()});
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't transfer ownership."};}
-}
-
-async function fbRefreshGroupInvite(ownerRaw,group){
-  const owner=canonUsername(ownerRaw),nextCode=newInviteCode(),now=Date.now();
-  try{
-    const updated=await runTransaction(db,async tx=>{
-      const groupRef=doc(db,"leaderboard_groups",group.id),nextInviteRef=doc(db,"leaderboard_group_invites",nextCode);
-      const [groupSnap,nextInviteSnap]=await Promise.all([tx.get(groupRef),tx.get(nextInviteRef)]);
-      if(!groupSnap.exists())throw new Error("Group not found.");
-      const data=groupSnap.data();
-      if(canonUsername(data.owner)!==owner)throw new Error("Only the owner can replace the invite.");
-      if(nextInviteSnap.exists())throw new Error("Please try again.");
-      if(data.inviteCode)tx.delete(doc(db,"leaderboard_group_invites",data.inviteCode));
-      const {inviteExpiresAt:_legacyExpiry,...withoutLegacyExpiry}=data;
-      const next={...withoutLegacyExpiry,inviteCode:nextCode,updatedAt:now};
-      tx.set(groupRef,next);
-      tx.set(nextInviteRef,{kind:"code",groupId:group.id,createdBy:owner,createdAt:now});
-      return {id:group.id,...next};
-    });
-    return {ok:true,group:updated};
-  }catch(e){return {ok:false,error:e.message||"Couldn't replace the invite."};}
-}
-
-async function fbDeleteGroup(ownerRaw,group){
-  const owner=canonUsername(ownerRaw);
-  try{
-    await runTransaction(db,async tx=>{
-      const groupRef=doc(db,"leaderboard_groups",group.id),groupSnap=await tx.get(groupRef);
-      if(!groupSnap.exists())return;
-      const data=groupSnap.data();
-      if(canonUsername(data.owner)!==owner)throw new Error("Only the owner can delete the group.");
-      const members=(data.members||[]).map(canonUsername);
-      const pendingInviteIds=Array.isArray(data.pendingInviteIds)?data.pendingInviteIds:[];
-      const membershipRefs=members.map(u=>doc(db,"leaderboard_group_memberships",u));
-      const pendingInviteRefs=pendingInviteIds.map(id=>doc(db,"leaderboard_group_invites",id));
-      const [membershipSnaps,pendingInviteSnaps]=await Promise.all([
-        Promise.all(membershipRefs.map(ref=>tx.get(ref))),
-        Promise.all(pendingInviteRefs.map(ref=>tx.get(ref))),
-      ]);
-      const inboxUsers=[...new Set(pendingInviteSnaps.filter(s=>s.exists()).map(s=>canonUsername(s.data().invitedUser)).filter(Boolean))];
-      const inboxRefs=inboxUsers.map(u=>doc(db,"leaderboard_group_invite_inboxes",u));
-      const inboxSnaps=await Promise.all(inboxRefs.map(ref=>tx.get(ref)));
-      membershipRefs.forEach((ref,i)=>tx.set(ref,{groupIds:(membershipSnaps[i].data()?.groupIds||[]).filter(id=>id!==group.id),updatedAt:Date.now()}));
-      inboxRefs.forEach((ref,i)=>tx.set(ref,{inviteIds:(inboxSnaps[i].data()?.inviteIds||[]).filter(id=>!pendingInviteIds.includes(id)),updatedAt:Date.now()}));
-      pendingInviteRefs.forEach(ref=>tx.delete(ref));
-      if(data.inviteCode)tx.delete(doc(db,"leaderboard_group_invites",data.inviteCode));
-      tx.delete(groupRef);
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't delete the group."};}
-}
-
-// Old leaderboard documents may still contain the same person under different
-// casing or Unicode compositions. Merge those rows before ranking or visiting
-// a garden so canonUsername remains the single identity choke point everywhere.
-function normalizeBoardEntries(data) {
-  const merged = {};
-  for(const [rawUsername, raw] of Object.entries(data||{})){
-    if(!raw || typeof raw!=="object") continue;
-    const username = canonUsername(rawUsername);
-    if(!username) continue;
-    const row = merged[username] || { username, totalSecs:0, sessions:0, subjects:{} };
-    row.totalSecs += Math.max(0, Number(raw.totalSecs)||0);
-    row.sessions += Math.max(0, Number(raw.sessions)||0);
-    for(const [sid,secs] of Object.entries(raw.subjects||{})){
-      row.subjects[sid] = (row.subjects[sid]||0) + Math.max(0, Number(secs)||0);
-    }
-    merged[username] = row;
-  }
-  return Object.values(merged).sort((a,b)=>b.totalSecs-a.totalSecs || a.username.localeCompare(b.username));
-}
-
-// Claim documents pre-date canonical usernames, so the same person can also
-// appear here under multiple casings/compositions. Collapse those keys before
-// deciding whether a prize was already paid; otherwise a renamed/canonicalized
-// account could receive the same weekly reward twice.
-function normalizeRewardClaims(data) {
-  const normalized = {};
-  for(const [rawUsername,claim] of Object.entries(data||{})){
-    const username = canonUsername(rawUsername);
-    if(!username) continue;
-    const current = normalized[username];
-    const hasPrize = value => value===true
-      || ["coins","skin","background","decoration"].includes(value?.rewardType)
-      || Number(value?.reward)>0 || !!value?.skinId || !!value?.backgroundId || !!value?.decorationId;
-    if(!current || (!hasPrize(current) && hasPrize(claim))) normalized[username]=claim;
-  }
-  return normalized;
-}
-
-// Claim the previous completed week's podium reward exactly once. The claim
-// ledger and coin update are committed in one Firestore transaction, so a
-// refresh, second device or second tab cannot double-award the same placement.
-async function fbClaimPreviousWeekReward(usernameRaw, now = new Date()) {
-  const username = canonUsername(usernameRaw);
-  const prev = getPreviousCompletedWeek(now);
-  const weekKey = getWeekKeyFor(prev);
-  const rewardMode = getWeeklyRewardMode(prev);
-  const boardRef = doc(db, "leaderboard_weekly", weekKey);
-  const claimRef = doc(db, "leaderboard_reward_claims", weekKey);
-  const prefsRef = doc(db, "prefs", username);
-  const membershipRef = doc(db, "leaderboard_group_memberships", username);
-  try {
-    return await runTransaction(db, async tx => {
-      const membershipSnap=await tx.get(membershipRef);
-      const groupIds=membershipSnap.exists()&&Array.isArray(membershipSnap.data().groupIds)
-        ? membershipSnap.data().groupIds.slice(0,GROUP_MAX_PER_USER):[];
-      const groupSnaps=await Promise.all(groupIds.map(groupId=>tx.get(doc(db,"leaderboard_groups",groupId))));
-      const [boardSnap, claimSnap, prefsSnap] = await Promise.all([
-        tx.get(boardRef), tx.get(claimRef), tx.get(prefsRef)
-      ]);
-      if(!boardSnap.exists()) return { ok:true, pending:true, reward:0, weekKey, rewardMode };
-      const entries = normalizeBoardEntries(boardSnap.data());
-      const groups=groupSnaps.filter(snap=>snap.exists()).map(snap=>({id:snap.id,...snap.data()}));
-      const rewardGroup=selectLargestEligibleRewardGroup(groups,entries,username);
-      if(!rewardGroup)return {
-        ok:true,reward:0,noPrize:true,weekKey,rewardMode,rank:0,
-        reason:"no-eligible-group",minimumParticipants:GROUP_REWARD_MIN_PARTICIPANTS,
-      };
-      const rank=rewardGroup.rank;
-      const claimed = normalizeRewardClaims(claimSnap.exists() ? claimSnap.data().claimed : {});
-      const prefs = prefsSnap.exists() ? prefsSnap.data() : {};
-      const ownedSkins = Array.isArray(prefs.ownedSkins) && prefs.ownedSkins.length ? prefs.ownedSkins : ["default"];
-      const ownedBackgrounds = normalizeOwnedBackgrounds(prefs.ownedBackgrounds);
-      const ownedDecorations = Array.isArray(prefs.decorations) ? [...new Set(prefs.decorations)] : [];
-
-      // There is no prize outside the podium. Do not write a zero-value claim:
-      // if an admin later repairs a stale weekly board, the rightful winner can
-      // still be settled automatically on their next check.
-      if(rank<0 || rank>=3) return { ok:true, reward:0, noPrize:true, weekKey, rank:rank+1, rewardMode };
-
-      const existing = claimed[username];
-      const alreadySettled = !!existing && (
-        existing===true || ["coins","skin","background","decoration"].includes(existing.rewardType) ||
-        Number(existing.reward)>0 || !!existing.skinId || !!existing.backgroundId || !!existing.decorationId
-      );
-      if(alreadySettled) return {
-        ok:true, reward:0, alreadyClaimed:true, weekKey, rank:rank+1, rewardMode,
-        coinBalance:typeof prefs.coins==="number"?prefs.coins:0,
-        ownedSkins,ownedBackgrounds,decorations:ownedDecorations,
-      };
-
-      let reward = rank>=0 && rank<3 ? WEEKLY_PODIUM_REWARDS[rank] : 0;
-      let skin = null;
-      let background = null;
-      let decoration = null;
-      let skinFallback = false;
-      let backgroundFallback = false;
-      let decorationFallback = false;
-
-      // On alternating skin weeks, first place receives one deterministic
-      // random unowned shop skin instead of 300 coins. Deterministic selection
-      // keeps Firestore transaction retries from changing the prize. Someone
-      // who already owns every shop skin receives the usual 300-coin fallback.
-      if(rewardMode==="skin" && rank===0){
-        skin = pickWeeklySkin(weekKey,username,ownedSkins);
-        if(skin) reward=0;
-        else skinFallback=true;
-      }
-
-      // The third rotation is the classroom collection week: first place gets
-      // a deterministic random unowned background, second place gets an
-      // unowned decor item and third place keeps the 100-coin podium prize.
-      // Fully completed catalogues fall back to the normal placement coins.
-      if(rewardMode==="classroom" && rank===0){
-        background = pickWeeklyBackground(weekKey,username,ownedBackgrounds);
-        if(background) reward=0;
-        else backgroundFallback=true;
-      }
-      if(rewardMode==="classroom" && rank===1){
-        decoration = pickWeeklyDecoration(weekKey,username,ownedDecorations);
-        if(decoration) reward=0;
-        else decorationFallback=true;
-      }
-
-      const claimData = {
-        ts:Date.now(), rank:rank+1, reward,
-        source:"group",groupId:rewardGroup.group.id,groupName:rewardGroup.group.name||"Group",
-        participantCount:rewardGroup.participantCount,
-        rewardType:background?"background":decoration?"decoration":skin?"skin":reward>0?"coins":"none",
-        skinId:skin?.id||null, skinName:skin?.name||null,
-        backgroundId:background?.id||null,backgroundName:background?.name||null,
-        decorationId:decoration?.id||null,decorationName:decoration?.name||null,
-        skinFallback,backgroundFallback,decorationFallback,
-      };
-      tx.set(claimRef, { claimed:{...claimed,[username]:claimData} });
-      if(skin){
-        const nextOwned=[...new Set([...ownedSkins,skin.id])];
-        tx.set(prefsRef, { ownedSkins:nextOwned }, { merge:true });
-      } else if(background){
-        const nextOwned=normalizeOwnedBackgrounds([...ownedBackgrounds,background.id]);
-        tx.set(prefsRef, { ownedBackgrounds:nextOwned }, { merge:true });
-      } else if(decoration){
-        const nextOwned=[...new Set([...ownedDecorations,decoration.id])];
-        tx.set(prefsRef, { decorations:nextOwned }, { merge:true });
-      } else if(reward>0){
-        const current = typeof prefs.coins==="number" ? prefs.coins : 0;
-        tx.set(prefsRef, { coins:current+reward }, { merge:true });
-      }
-      return { ok:true, reward, weekKey, rank:rank+1, rewardMode,
-        groupId:rewardGroup.group.id,groupName:rewardGroup.group.name||"Group",
-        participantCount:rewardGroup.participantCount,
-        skinId:skin?.id||null, skinName:skin?.name||null, skinFallback,
-        backgroundId:background?.id||null,backgroundName:background?.name||null,backgroundFallback,
-        decorationId:decoration?.id||null,decorationName:decoration?.name||null,decorationFallback,
-        repaired:!!existing,
-        coinBalance:(skin||background||decoration) ? (typeof prefs.coins==="number"?prefs.coins:0) : (typeof prefs.coins==="number"?prefs.coins:0)+reward,
-        ownedSkins:skin ? [...new Set([...ownedSkins,skin.id])] : ownedSkins,
-        ownedBackgrounds:background ? normalizeOwnedBackgrounds([...ownedBackgrounds,background.id]) : ownedBackgrounds,
-        decorations:decoration ? [...new Set([...ownedDecorations,decoration.id])] : ownedDecorations,
-      };
-    });
-  } catch(e) { console.error("Weekly reward claim error:", e); return {ok:false,reward:0,error:e.message}; }
-}
-
-// ── Friend presence ────────────────────────────────────────────────────────────
-// Signed-in users publish a small online heartbeat. Active focus replaces the
-// status with "studying" or "paused" plus the selected subject. Presence reads
-// are limited to accepted friends and people who share a study group.
-const PRESENCE_TTL = 120 * 1000;
-async function fbHeartbeat(username, status="online", subjLabel="", subjEmoji="", subjColor="") {
+async function fbHeartbeat(username, status="online") {
   try {
     const activeStatus=status==="studying"||status==="paused";
     await setDoc(doc(db, "presence", username), {
       username,status:activeStatus?status:"online",
-      subjLabel:activeStatus?subjLabel:"",
-      subjEmoji:activeStatus?subjEmoji:"",
-      subjColor:activeStatus?subjColor:"",
       ts:Date.now()
     });
   } catch(e) {}
@@ -3192,17 +2598,6 @@ async function fbHeartbeat(username, status="online", subjLabel="", subjEmoji=""
 async function fbClearPresence(username) {
   try { await deleteDoc(doc(db, "presence", username)); } catch(e) {}
 }
-async function fbLoadFriendPresence(friends) {
-  try {
-    const usernames=[...new Set((Array.isArray(friends)?friends:[]).map(friend=>normalizeFriendUsername(friend?.username||friend)).filter(Boolean))];
-    const snaps=await Promise.all(usernames.map(username=>getDoc(doc(db,"presence",username))));
-    const now = Date.now();
-    const out=snaps.filter(snap=>snap.exists()).map(snap=>normalizePresenceRecord(snap.data()))
-      .filter(record=>record.username&&now-record.ts<PRESENCE_TTL);
-    return out.sort((a,b)=>a.username.localeCompare(b.username));
-  } catch(e) { console.error("Presence load error:", e); return []; }
-}
-
 // Simple hash — not cryptographic but fine for a study app
 async function simpleHash(str) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -3234,77 +2629,6 @@ const directAuthError = error => {
 };
 
 // The LUMORA Firebase project currently uses the Spark plan, so Cloud
-// Functions are unavailable. Authenticate directly with Firebase Auth while
-// retaining the same username-first StudyGrove UI and Lumora username mapping.
-async function authenticateUsernameDirect(username,password){
-  const displayName=String(username||"").trim();
-  const key=canonUsername(displayName);
-  if(key.length<2)return {ok:false,error:"Username needs at least 2 characters."};
-  if(key.length>20)return {ok:false,error:"Username can be at most 20 characters."};
-  if(!/^[a-z0-9_]+$/.test(key))return {ok:false,error:"Username can use letters, numbers, and underscores only."};
-  const usernameRef=doc(db,"usernames",key);
-  let usernameSnap;
-  try{
-    usernameSnap=await getDoc(usernameRef);
-  }catch(error){
-    return {ok:false,error:"Couldn't read the LUMORA username directory. Check Firestore permissions."};
-  }
-
-  if(usernameSnap.exists()){
-    const account=usernameSnap.data()||{};
-    const email=String(account.email||usernameAuthEmail(key));
-    try{
-      const credential=await signInWithEmailAndPassword(auth,email,password);
-      if(account.uid&&account.uid!==credential.user.uid){
-        await firebaseSignOut(auth);
-        return {ok:false,error:"That username belongs to a different Lumora account."};
-      }
-      if(!account.uid||!account.email||!account.displayName){
-        await setDoc(usernameRef,{
-          uid:credential.user.uid,email,
-          displayName:account.displayName||displayName,
-        },{merge:true});
-      }
-      return {ok:true,created:false,username:account.displayName||displayName};
-    }catch(error){
-      return {ok:false,error:directAuthError(error)};
-    }
-  }
-
-  const email=usernameAuthEmail(key);
-  let credential;
-  let created=false;
-  try{
-    credential=await createUserWithEmailAndPassword(auth,email,password);
-    created=true;
-  }catch(error){
-    if(!String(error?.code||"").includes("email-already-in-use")){
-      return {ok:false,error:directAuthError(error)};
-    }
-    try{
-      credential=await signInWithEmailAndPassword(auth,email,password);
-    }catch(signInError){
-      return {ok:false,error:directAuthError(signInError)};
-    }
-  }
-
-  try{
-    const latest=await getDoc(usernameRef);
-    if(latest.exists()&&latest.data()?.uid!==credential.user.uid){
-      if(created)await deleteUser(credential.user).catch(()=>{});
-      else await firebaseSignOut(auth).catch(()=>{});
-      return {ok:false,error:"That username is already taken."};
-    }
-    await setDoc(usernameRef,{
-      uid:credential.user.uid,email,displayName,createdAt:Date.now(),authVersion:2,
-    },{merge:true});
-    return {ok:true,created,username:displayName};
-  }catch(error){
-    if(created)await deleteUser(credential.user).catch(()=>{});
-    return {ok:false,error:"Firebase created the login but couldn't connect its Lumora data. Please try again."};
-  }
-}
-
 async function authenticateEmailDirect(email,password){
   const normalizedEmail=String(email||"").trim().toLowerCase();
   if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
@@ -3323,10 +2647,7 @@ async function authenticateEmailDirect(email,password){
   }
   try{
     const username=await usernameForUid(credential.user.uid);
-    if(!username){
-      await firebaseSignOut(auth).catch(()=>{});
-      return {ok:false,error:"That Firebase account isn't connected to a Lumora username yet."};
-    }
+    if(!username)return {ok:true,needsUsername:true,user:credential.user};
     return {ok:true,created:false,username};
   }catch(error){
     await firebaseSignOut(auth).catch(()=>{});
@@ -3334,9 +2655,24 @@ async function authenticateEmailDirect(email,password){
   }
 }
 
+async function fbSendEmailPasswordReset(email){
+  const normalizedEmail=String(email||"").trim().toLowerCase();
+  if(!normalizedEmail||normalizedEmail.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)){
+    return {ok:false,error:"Enter the email address used for this account."};
+  }
+  try{
+    await sendPasswordResetEmail(auth,normalizedEmail);
+    return {ok:true};
+  }catch(error){
+    const code=String(error?.code||"");
+    if(code.includes("user-not-found"))return {ok:true};
+    if(code.includes("operation-not-allowed"))return {ok:false,error:"Email/password sign-in is not enabled for this Firebase project."};
+    return {ok:false,error:directAuthError(error)};
+  }
+}
+
 async function fbSavePassword(usernameOrEmail, password, recovery) {
   if(isEmailLogin(usernameOrEmail))return authenticateEmailDirect(usernameOrEmail,password);
-  if(!AUTH_FUNCTIONS_ENABLED)return authenticateUsernameDirect(usernameOrEmail,password);
   try{
     const response=await authenticateUsername({
       username:canonUsername(usernameOrEmail),password,recovery,
@@ -3345,38 +2681,10 @@ async function fbSavePassword(usernameOrEmail, password, recovery) {
     const result=response.data||{};
     if(!result.ok||!result.customToken)return {ok:false,error:result.error||"Couldn't sign in."};
     await signInWithCustomToken(auth,result.customToken);
-    return {ok:true,created:result.created===true};
+    return {ok:true,username:result.username};
   }catch(error){
     return {ok:false,error:callableError(error,"Couldn't sign in. Try again.")};
   }
-}
-
-// Each user refreshes the two small access grants needed for their own group
-// peers. The rules also verify current membership on every read, so a stale
-// grant cannot reveal presence after somebody leaves a group.
-async function fbEnsureGroupPresenceAccess(usernameRaw, groups) {
-  const username=canonUsername(usernameRaw),myUid=auth.currentUser?.uid;
-  if(!username||!myUid)return [];
-  const peers=new Map();
-  (Array.isArray(groups)?groups:[]).forEach(group=>{
-    (Array.isArray(group?.members)?group.members:[]).map(canonUsername).filter(peer=>peer&&peer!==username)
-      .forEach(peer=>{if(!peers.has(peer))peers.set(peer,group.id);});
-  });
-  const details=await Promise.all([...peers.entries()].map(async([peer,groupId])=>{
-    try{
-      const snap=await getDoc(doc(db,"usernames",peer));
-      const peerUid=String(snap.data()?.uid||"");
-      if(!peerUid)return null;
-      const mine={groupId,ownerUsername:username,viewerUid:peerUid,viewerUsername:peer,updatedAt:Date.now()};
-      const theirs={groupId,ownerUsername:peer,viewerUid:myUid,viewerUsername:username,updatedAt:Date.now()};
-      await Promise.all([
-        setDoc(doc(db,"group_presence_access",username,"viewers",peerUid),mine),
-        setDoc(doc(db,"group_presence_access",peer,"viewers",myUid),theirs),
-      ]);
-      return {username:peer,uid:peerUid};
-    }catch{return null;}
-  }));
-  return details.filter(Boolean);
 }
 
 async function fbCreateEmailAccount(email,password){
@@ -3454,7 +2762,7 @@ async function fbLinkSocialProvider(kind) {
   const providerId=kind==="google"?"google.com":"apple.com";
   const providerName=kind==="google"?"Google":"Apple";
   if(!currentUser)return {ok:false,error:`Sign in again before linking ${providerName}.`};
-  if(currentUser.providerData?.some(provider=>provider.providerId===providerId)){
+  if(isAuthProviderLinked(currentUser.providerData,providerId)){
     return {ok:true,alreadyLinked:true};
   }
   try{
@@ -3467,9 +2775,8 @@ async function fbLinkSocialProvider(kind) {
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
-    if(code.includes("credential-already-in-use")||code.includes("account-exists-with-different-credential")){
-      return {ok:false,error:`That ${providerName} account is already attached to another Lumora sign-in. Contact support to merge the accounts.`};
-    }
+    const collision=providerLinkCollisionMessage(providerName,code);
+    if(collision)return {ok:false,error:collision};
     return {ok:false,error:socialAuthError(error)};
   }
 }
@@ -3478,48 +2785,37 @@ async function fbLinkEmailProvider(email,password) {
   const currentUser=auth.currentUser;
   const normalizedEmail=String(email||"").trim().toLowerCase();
   if(!currentUser)return {ok:false,error:"Sign in again before adding email sign-in."};
-  if(currentUser.providerData?.some(provider=>provider.providerId==="password"))return {ok:true,alreadyLinked:true};
+  if(isAuthProviderLinked(currentUser.providerData,"password"))return {ok:true,alreadyLinked:true};
   if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
   if(String(password||"").length<6)return {ok:false,error:"Password must be at least 6 characters."};
   try{
     await linkWithCredential(currentUser,EmailAuthProvider.credential(normalizedEmail,password));
+    await currentUser.getIdToken(true);
+    const username=canonUsername(localStorage.getItem(LS_USER));
+    if(username){
+      try{
+        await updateDoc(doc(db,"usernames",username),{email:normalizedEmail});
+        return {ok:true};
+      }catch(error){
+        console.error("Email provider linked, but the username mapping could not be refreshed:",error);
+        return {ok:true,mappingWarning:true};
+      }
+    }
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
-    if(code.includes("email-already-in-use")||code.includes("credential-already-in-use")||code.includes("account-exists-with-different-credential")){
-      return {ok:false,error:"That email is already attached to another Lumora account. Sign in to that account instead or contact support to merge the accounts."};
-    }
+    const collision=providerLinkCollisionMessage("email",code);
+    if(collision)return {ok:false,error:collision};
     if(code.includes("requires-recent-login"))return {ok:false,error:"For security, sign out and sign back in before adding email sign-in."};
     return {ok:false,error:directAuthError(error)};
   }
 }
 
 async function fbClaimSocialUsername(firebaseUser, usernameRaw) {
-  const displayName=String(usernameRaw||"").trim().normalize("NFC");
-  const username=canonUsername(displayName);
-  if(username.length<2)return {ok:false,error:"Username needs at least 2 characters."};
-  if(username.length>20)return {ok:false,error:"Username can be at most 20 characters."};
-  if(!/^[a-z0-9_]+$/.test(username))return {ok:false,error:"Username can use letters, numbers, and underscores only."};
-  try{
-    const usernameRef=doc(db,"usernames",username);
-    await runTransaction(db,async transaction=>{
-      const existing=await transaction.get(usernameRef);
-      if(existing.exists()&&existing.data()?.uid!==firebaseUser.uid)throw new Error("username-taken");
-      transaction.set(usernameRef,{
-        uid:firebaseUser.uid,
-        email:firebaseUser.email||null,
-        displayName,
-        createdAt:Date.now(),
-        authVersion:3,
-      },{merge:true});
-    });
-    return {ok:true,username:displayName};
-  }catch(error){
-    if(error?.message==="username-taken")return {ok:false,error:"That username is already taken."};
-    return {ok:false,error:"Signed in, but Lumora couldn't save your username. Please try again."};
-  }
+  if(auth.currentUser?.uid!==firebaseUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
+  return launchCall("claimLaunchUsername",{username:canonUsername(usernameRaw)});
 }
 
 // Fetch the recovery question for a username (for the forgot-password flow)
@@ -3593,7 +2889,12 @@ async function fbLoadHistory(usernameRaw) {
   try {
     const snap = await getDoc(doc(db, "history", username));
     return snap.exists() ? (snap.data().sessions || []) : [];
-  } catch(e) { console.error("Firebase history error:", e); return []; }
+  } catch(e) {
+    console.error("Firebase history error:", e);
+    const error=new Error("Could not load study history. The data was left unchanged.");
+    error.code=e?.code||"firebase/history-read-failed";
+    throw error;
+  }
 }
 
 // User preferences (subjects, exams, etc.) — synced across devices
@@ -3602,42 +2903,33 @@ async function fbLoadPrefs(usernameRaw) {
   try {
     const snap = await getDoc(doc(db, "prefs", username));
     return snap.exists() ? snap.data() : null;
-  } catch(e) { console.error("Firebase prefs load error:", e); return null; }
+  } catch(e) {
+    console.error("Firebase prefs load error:", e);
+    const error=new Error("Could not load account preferences. Existing local and cloud settings were left unchanged.");
+    error.code=e?.code||"firebase/prefs-read-failed";
+    throw error;
+  }
 }
 
 async function fbSavePrefs(usernameRaw, patch) {
   const username = canonUsername(usernameRaw);
   try {
     const ref = doc(db, "prefs", username);
-    const snap = await getDoc(ref);
     const ownedPatch={...patch,...(auth.currentUser?.uid?{ownerUid:auth.currentUser.uid}:{})};
-    if (snap.exists()) await updateDoc(ref, ownedPatch);
-    else await setDoc(ref, ownedPatch);
+    // Avatar Studio sends a complete draft. Replace its map so removed layers
+    // do not reappear when the account reopens the editor.
+    const mergeOptions=Object.hasOwn(patch,"avatarStudio")?{mergeFields:Object.keys(ownedPatch)}:{merge:true};
+    await setDoc(ref, ownedPatch,mergeOptions);
     return true;
-  } catch(e) { console.error("Firebase prefs save error:", e); return false; }
+  } catch(e) {
+    console.error("Firebase prefs save error:", e);
+    if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent("lumora-cloud-save-failed"));
+    return false;
+  }
 }
 
-async function fbClaimMilestoneReward(usernameRaw, stageIndex) {
-  const username=canonUsername(usernameRaw);
-  const index=Math.max(0,Math.min(MILESTONE_STAGES.length-1,Math.trunc(Number(stageIndex)||0)));
-  const stage=MILESTONE_STAGES[index];
-  const reward=getMilestoneReward(stage);
-  try{
-    return await runTransaction(db,async tx=>{
-      const prefsRef=doc(db,"prefs",username),historyRef=doc(db,"history",username);
-      const [prefsSnap,historySnap]=await Promise.all([tx.get(prefsRef),tx.get(historyRef)]);
-      const prefs=prefsSnap.exists()?prefsSnap.data():{};
-      const claimed=Array.isArray(prefs.claimedMilestoneRewards)?prefs.claimedMilestoneRewards:[];
-      const currentCoins=typeof prefs.coins==="number"?prefs.coins:0;
-      if(claimed.includes(index))return {ok:true,alreadyClaimed:true,claimed,coinBalance:currentCoins,reward};
-      const sessions=historySnap.exists()&&Array.isArray(historySnap.data().sessions)?historySnap.data().sessions:[];
-      const totalHours=sessions.reduce((sum,session)=>sum+(Number(session.secs)||0),0)/3600;
-      if(totalHours<stage.max)return {ok:false,reason:"locked",claimed,coinBalance:currentCoins,reward};
-      const nextClaimed=[...claimed,index].sort((a,b)=>a-b),coinBalance=currentCoins+reward;
-      tx.set(prefsRef,{coins:coinBalance,claimedMilestoneRewards:nextClaimed},{merge:true});
-      return {ok:true,claimed:nextClaimed,coinBalance,reward};
-    });
-  }catch(e){console.error("Milestone reward claim error:",e);return {ok:false,reason:"network",error:e.message};}
+async function fbClaimMilestoneReward(usernameRaw,index) {
+  return launchCall("updateLaunchWallet",{action:"milestone",index});
 }
 
 // ── Private checklist ────────────────────────────────────────────────────────
@@ -3937,204 +3229,26 @@ async function fbLoadAnnouncementArchive(cursor=null,batchSize=5){
 function fbWatchAnnouncement(id,onValue,onError){
   return onSnapshot(announcementRef(id),snap=>onValue(announcementData(snap)),onError);
 }
-function fbWatchAnnouncementReplies(id,replyLimit,onValue,onError){
-  const q=query(
-    collection(db,"announcements",id,"replies"),
-    orderBy("createdAtMs","desc"),
-    limit(replyLimit)
-  );
-  return onSnapshot(q,snap=>{
-    const replies=snap.docs.map(item=>({id:item.id,...item.data()}))
-      .sort((a,b)=>(Number(a.createdAtMs)||0)-(Number(b.createdAtMs)||0));
-    onValue(replies);
-  },onError);
-}
-async function fbAddAnnouncementReply(usernameRaw,password,announcementId,rawMessage){
-  const message=cleanReplyMessage(rawMessage);
-  const {username,passwordHash}=await verifiedSessionHash(usernameRaw,password);
-  const now=Date.now();
-  const fingerprint=(await simpleHash(message)).slice(0,14);
-  const replyId=`reply_${safeIdentityDocId(username)}_${Math.floor(now/10000)}_${fingerprint}`;
-  const parentRef=announcementRef(announcementId);
-  const replyRef=announcementReplyRef(announcementId,replyId);
-  return runTransaction(db,async tx=>{
-    await assertVerifiedSessionTx(tx,username,passwordHash);
-    const [parentSnap,existingSnap]=await Promise.all([tx.get(parentRef),tx.get(replyRef)]);
-    if(!parentSnap.exists()||parentSnap.data().status==="deleted")throw new Error("That announcement is no longer available.");
-    if(existingSnap.exists())return {id:replyId,duplicate:true};
-    tx.set(replyRef,{
-      username,message,createdAt:serverTimestamp(),createdAtMs:now,
-      reactionCounts:{},deleted:false,
-    });
-    tx.set(parentRef,{replyCount:Math.max(0,Number(parentSnap.data().replyCount)||0)+1},{merge:true});
-    return {id:replyId,duplicate:false};
-  });
-}
-async function fbDeleteAnnouncementReply(usernameRaw,password,announcementId,replyId){
-  const {username,passwordHash}=await verifiedSessionHash(usernameRaw,password);
-  const parentRef=announcementRef(announcementId);
-  const replyRef=announcementReplyRef(announcementId,replyId);
-  const now=Date.now();
-  return runTransaction(db,async tx=>{
-    await assertVerifiedSessionTx(tx,username,passwordHash);
-    const [parentSnap,replySnap]=await Promise.all([tx.get(parentRef),tx.get(replyRef)]);
-    if(!replySnap.exists()||replySnap.data().deleted)return;
-    const owner=canonUsername(replySnap.data().username);
-    if(owner!==username&&username!==ANNOUNCEMENT_ADMIN)throw new Error("You can only delete your own replies.");
-    tx.set(replyRef,{
-      deleted:true,message:"",deletedAt:serverTimestamp(),deletedAtMs:now,deletedBy:username,
-    },{merge:true});
-    if(parentSnap.exists()){
-      tx.set(parentRef,{replyCount:Math.max(0,(Number(parentSnap.data().replyCount)||0)-1)},{merge:true});
-    }
-  });
-}
-async function fbLoadMyAnnouncementReactions(usernameRaw,announcementId,replyId=null){
-  const username=canonUsername(usernameRaw);
-  try{
-    const snap=await getDoc(announcementReactionRef(announcementId,replyId,username));
-    return snap.exists()&&snap.data().reactions&&typeof snap.data().reactions==="object"
-      ? snap.data().reactions:{};
-  }catch{return {};}
-}
-async function fbToggleAnnouncementReaction(usernameRaw,password,announcementId,replyId,emoji){
-  if(!ANNOUNCEMENT_REACTIONS.includes(emoji))throw new Error("That reaction isn't available.");
-  const {username,passwordHash}=await verifiedSessionHash(usernameRaw,password);
-  const targetRef=replyId?announcementReplyRef(announcementId,replyId):announcementRef(announcementId);
-  const reactionRef=announcementReactionRef(announcementId,replyId,username);
-  const now=Date.now();
-  return runTransaction(db,async tx=>{
-    await assertVerifiedSessionTx(tx,username,passwordHash);
-    const [targetSnap,reactionSnap]=await Promise.all([tx.get(targetRef),tx.get(reactionRef)]);
-    if(!targetSnap.exists()||targetSnap.data().deleted||targetSnap.data().status==="deleted")
-      throw new Error("That post is no longer available.");
-    const reactions=reactionSnap.exists()&&reactionSnap.data().reactions
-      ? {...reactionSnap.data().reactions}:{};
-    const adding=!reactions[emoji];
-    if(adding)reactions[emoji]=true;else delete reactions[emoji];
-    const counts={...(targetSnap.data().reactionCounts||{})};
-    counts[emoji]=Math.max(0,(Number(counts[emoji])||0)+(adding?1:-1));
-    if(!counts[emoji])delete counts[emoji];
-    tx.set(targetRef,{reactionCounts:counts},{merge:true});
-    if(Object.keys(reactions).length){
-      tx.set(reactionRef,{username,reactions,updatedAt:serverTimestamp(),updatedAtMs:now});
-    }else tx.delete(reactionRef);
-    return {adding,reactions};
-  });
+async function fbPurchaseSkin(usernameRaw,id){
+  const result=await launchCall("updateLaunchWallet",{action:"purchase",type:"skin",id});
+  return result.ok?{...result,skin:TREE_SHOP_CATALOGUE.find(item=>item.id===id)}:result;
 }
 
-async function fbPurchaseSkin(usernameRaw,skinId){
-  const username=canonUsername(usernameRaw);
-  const skin=TREE_SHOP_CATALOGUE.find(s=>s.id===skinId);
-  if(!skin)return {ok:false,reason:"missing"};
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const owned=Array.isArray(prefs.ownedSkins)&&prefs.ownedSkins.length?prefs.ownedSkins:["default"];
-      const coins=typeof prefs.coins==="number"?prefs.coins:0;
-      if(owned.includes(skinId))return {ok:false,reason:"owned",coinBalance:coins,ownedSkins:owned};
-      if(!DEV_UNLIMITED_COINS&&coins<skin.cost)return {ok:false,reason:"coins",coinBalance:coins,ownedSkins:owned};
-      const ownedSkins=[...new Set([...owned,skinId])];
-      const coinBalance=DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:coins-skin.cost;
-      tx.set(prefsRef,DEV_UNLIMITED_COINS?{ownedSkins,activeSkin:skinId}:{coins:coinBalance,ownedSkins,activeSkin:skinId},{merge:true});
-      return {ok:true,coinBalance,ownedSkins,activeSkin:skinId,skin};
-    });
-  }catch(e){console.error("Skin purchase error:",e);return {ok:false,reason:"network",error:e.message};}
+async function fbUpgradeSkin(usernameRaw,id,expectedTier=null){
+  const result=await launchCall("updateLaunchWallet",{action:"upgrade",id,expectedTier});
+  return result.ok?{...result,skin:TREE_SKINS.find(item=>item.id===id)}:result;
 }
 
-async function fbUpgradeSkin(usernameRaw,skinId,expectedTier=null){
-  const username=canonUsername(usernameRaw);
-  const skin=TREE_SKINS.find(s=>s.id===skinId);
-  if(!skin)return {ok:false,reason:"missing"};
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const owned=Array.isArray(prefs.ownedSkins)&&prefs.ownedSkins.length?prefs.ownedSkins:["default"];
-      const enhancements=prefs.enhancements&&typeof prefs.enhancements==="object"&&!Array.isArray(prefs.enhancements)?prefs.enhancements:{};
-      const tier=Math.max(0,Math.min(3,Number(enhancements[skinId])||0));
-      const coins=typeof prefs.coins==="number"?prefs.coins:0;
-      if(!owned.includes(skinId))return {ok:false,reason:"locked",coinBalance:coins,enhancements};
-      if(tier>=3)return {ok:false,reason:"max",coinBalance:coins,enhancements};
-      if(expectedTier!==null && tier!==expectedTier)return {ok:false,reason:"stale",coinBalance:coins,enhancements};
-      const nextTier=tier+1;
-      const cost=enhanceCost(skin,nextTier);
-      if(!DEV_UNLIMITED_COINS&&coins<cost)return {ok:false,reason:"coins",coinBalance:coins,enhancements};
-      const nextEnhancements={...enhancements,[skinId]:nextTier};
-      const coinBalance=DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:coins-cost;
-      tx.set(prefsRef,DEV_UNLIMITED_COINS?{enhancements:nextEnhancements}:{coins:coinBalance,enhancements:nextEnhancements},{merge:true});
-      return {ok:true,coinBalance,enhancements:nextEnhancements,tier:nextTier,cost,skin};
-    });
-  }catch(e){console.error("Skin enhancement error:",e);return {ok:false,reason:"network",error:e.message};}
+async function fbPurchaseDecoration(usernameRaw,id){
+  return launchCall("updateLaunchWallet",{action:"purchase",type:"decoration",id});
 }
 
-async function fbPurchaseDecoration(usernameRaw,decorId){
-  const username=canonUsername(usernameRaw);
-  const decor=DECORATIONS.find(d=>d.id===decorId);
-  if(!decor)return {ok:false,reason:"missing"};
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const decorations=Array.isArray(prefs.decorations)?prefs.decorations:[];
-      const coins=typeof prefs.coins==="number"?prefs.coins:0;
-      if(decorations.includes(decorId))return {ok:false,reason:"owned",coinBalance:coins,decorations};
-      if(!DEV_UNLIMITED_COINS&&coins<decor.cost)return {ok:false,reason:"coins",coinBalance:coins,decorations};
-      const nextDecorations=[...new Set([...decorations,decorId])];
-      const coinBalance=DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:coins-decor.cost;
-      tx.set(prefsRef,DEV_UNLIMITED_COINS?{decorations:nextDecorations}:{coins:coinBalance,decorations:nextDecorations},{merge:true});
-      return {ok:true,coinBalance,decorations:nextDecorations,decor};
-    });
-  }catch(e){console.error("Decoration purchase error:",e);return {ok:false,reason:"network",error:e.message};}
-}
-
-async function fbPurchaseBackground(usernameRaw,backgroundId){
-  const username=canonUsername(usernameRaw);
-  const background=BACKGROUND_CATALOGUE.find(item=>item.id===backgroundId);
-  if(!background)return {ok:false,reason:"missing"};
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const coins=typeof prefs.coins==="number"?prefs.coins:0;
-      // The cost is resolved exclusively from the trusted local catalogue.
-      // No UI-supplied price enters this transaction.
-      const result=evaluateBackgroundPurchase(backgroundId,prefs.ownedBackgrounds,DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:coins);
-      if(!result.ok)return result;
-      const coinBalance=DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:result.coinBalance;
-      tx.set(prefsRef,DEV_UNLIMITED_COINS?{ownedBackgrounds:result.ownedBackgrounds}:{coins:coinBalance,ownedBackgrounds:result.ownedBackgrounds},{merge:true});
-      return {...result,coinBalance};
-    });
-  }catch(e){
-    console.error("Background purchase error:",e);
-    return {ok:false,reason:"network",error:e.message};
-  }
+async function fbPurchaseBackground(usernameRaw,id){
+  return launchCall("updateLaunchWallet",{action:"purchase",type:"background",id});
 }
 
 async function fbGrantTestCoins(usernameRaw,amount=1000){
-  const username=canonUsername(usernameRaw);
-  if(!TEST_COIN_USERS.includes(username))return {ok:false,reason:"forbidden"};
-  const change=Math.max(0,Math.min(10_000,Math.floor(Number(amount)||0)));
-  if(!change)return {ok:false,reason:"invalid"};
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const current=typeof prefs.coins==="number"?Math.max(0,prefs.coins):0;
-      const coinBalance=Math.min(99_999_999,current+change);
-      tx.set(prefsRef,{coins:coinBalance},{merge:true});
-      return {ok:true,coinBalance,added:coinBalance-current};
-    });
-  }catch(error){
-    console.error("Test coin grant error:",error);
-    return {ok:false,reason:"network",error:error?.message};
-  }
+  return launchCall("updateLaunchWallet",{action:"test-grant",amount});
 }
 
 async function fbEquipBackground(usernameRaw,backgroundId){
@@ -4159,26 +3273,9 @@ async function fbEquipBackground(usernameRaw,backgroundId){
   }
 }
 
-async function fbAwardBadges(usernameRaw,eligibleIds){
-  const username=canonUsername(usernameRaw);
-  const eligible=new Set(Array.isArray(eligibleIds)?eligibleIds:[]);
-  const prefsRef=doc(db,"prefs",username);
-  try{
-    return await runTransaction(db,async tx=>{
-      const snap=await tx.get(prefsRef);
-      const prefs=snap.exists()?snap.data():{};
-      const currentBadges=Array.isArray(prefs.badges)?prefs.badges:[];
-      const currentSet=new Set(currentBadges);
-      const newlyEarned=BADGES.filter(b=>eligible.has(b.id)&&!currentSet.has(b.id));
-      const reward=newlyEarned.reduce((sum,b)=>sum+BADGE_REWARDS[b.tier],0);
-      const currentCoins=typeof prefs.coins==="number"?prefs.coins:0;
-      if(!newlyEarned.length)return {ok:true,newlyEarned:[],reward:0,badges:currentBadges,coinBalance:currentCoins};
-      const badges=[...new Set([...currentBadges,...newlyEarned.map(b=>b.id)])];
-      const coinBalance=currentCoins+reward;
-      tx.set(prefsRef,{badges,coins:coinBalance},{merge:true});
-      return {ok:true,newlyEarned,reward,badges,coinBalance};
-    });
-  }catch(e){console.error("Badge award error:",e);return {ok:false,error:e.message};}
+async function fbAwardBadges(){
+  const result=await launchCall("updateLaunchWallet",{action:"badges",timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+  return result.ok?{...result,newlyEarned:BADGES.filter(badge=>result.newlyEarned.includes(badge.id))}:result;
 }
 
 // ── Admin operations ──────────────────────────────────────────────────────────
@@ -4200,7 +3297,7 @@ async function fbAdminInspect(username) {
   try {
     const uname = canonUsername(username);
     const [uSnap, prefs, hist] = await Promise.all([
-      getDoc(doc(db, "users", uname)),
+      getDoc(doc(db, "usernames", uname)),
       fbLoadPrefs(uname),
       fbLoadHistory(uname),
     ]);
@@ -4210,7 +3307,7 @@ async function fbAdminInspect(username) {
     return { ok:true, username:uname,
       coins: (prefs && typeof prefs.coins==="number") ? prefs.coins : 0,
       sessions: sessions.length, totalSecs,
-      hasRecovery: !!(uSnap.data().recoveryQuestion),
+      hasRecovery: null,
     };
   } catch(e) { return { ok:false, error:"Lookup failed" }; }
 }
@@ -4218,9 +3315,10 @@ async function fbAdminInspect(username) {
 // Set a user's coin balance directly (syncs their prefs).
 async function fbAdminSetUserCoins(admin, username, coins) {
   const uname = canonUsername(username);
-  const uSnap = await getDoc(doc(db, "users", uname));
+  const uSnap = await getDoc(doc(db, "usernames", uname));
   if (!uSnap.exists()) return { ok:false, error:"No such user" };
-  await fbSavePrefs(uname, { coins });
+  const saved=await fbSavePrefs(uname, { coins });
+  if(!saved)return {ok:false,error:"Coin balance could not be saved. No success was recorded."};
   fbAdminLog(admin, "setCoins", uname, String(coins));
   return { ok:true };
 }
@@ -4283,50 +3381,8 @@ function boardWithHistoryRow(data, username, sessions) {
 // keeps this on the exact same leaderboard-sync path the admin tools use.
 const SESSION_EDIT_WINDOW_DAYS = 7;
 
-async function fbUserEditSession(usernameRaw, sessionTs, requestedSecs) {
-  const username = canonUsername(usernameRaw);
-  const newSecs = Math.max(0, Math.round(requestedSecs));
-  const hRef = doc(db, "history", username);
-  if (newSecs > 0 && newSecs < 60) return { ok:false, error:"Reduce to at least 1 minute, or remove the session entirely" };
-  try{
-    return await runTransaction(db,async tx=>{
-      // The session decides which weekly document participates, so read
-      // history first, then perform every remaining read before any write.
-      const hSnap=await tx.get(hRef);
-      if(!hSnap.exists())return {ok:false,error:"No session history found"};
-      const sessions=hSnap.data().sessions||[];
-      const idx=sessions.findIndex(s=>s.ts===sessionTs);
-      if(idx===-1)return {ok:false,error:"Session not found — it may have already been edited"};
-      const s=sessions[idx];
-      if(s.admin)return {ok:false,error:"This session was set by an admin correction and can't be self-edited"};
-      if(Date.now()-s.ts>SESSION_EDIT_WINDOW_DAYS*24*3600*1000)return {ok:false,error:`Sessions can only be edited within ${SESSION_EDIT_WINDOW_DAYS} days`};
-      // Ceiling is the CURRENT value, not the original — prevents creeping
-      // back up across repeated edits.
-      if(newSecs>=s.secs)return {ok:false,error:newSecs===s.secs?"No change":"You can only reduce a session's time, not increase it"};
-
-      const wk=getWeekKeyFor(s.ts);
-      const wRef=doc(db,"leaderboard_weekly",wk);
-      const aRef=doc(db,"leaderboard_alltime","data");
-      const prefsRef=doc(db,"prefs",username);
-      const [wSnap,aSnap,prefsSnap]=await Promise.all([tx.get(wRef),tx.get(aRef),tx.get(prefsRef)]);
-      const next=[...sessions];
-      if(newSecs===0)next.splice(idx,1);
-      else next[idx]={...s,secs:newSecs,originalSecs:s.originalSecs??s.secs,edited:true,editedAt:Date.now()};
-      const weekSessions=next.filter(x=>getWeekKeyFor(x.ts)===wk);
-      const coinsDelta=(Math.floor(newSecs/60)-Math.floor(s.secs/60))*COINS_PER_MIN;
-      const prefs=prefsSnap.exists()?prefsSnap.data():{};
-      const currentCoins=typeof prefs.coins==="number"?prefs.coins:0;
-      const newCoinBalance=Math.max(0,currentCoins+coinsDelta);
-
-      // History, both derived boards and the proportional clawback settle as
-      // one unit, so a network interruption cannot leave any surface drifting.
-      tx.set(hRef,{sessions:next});
-      tx.set(wRef,boardWithHistoryRow(wSnap.exists()?wSnap.data():{},username,weekSessions));
-      tx.set(aRef,boardWithHistoryRow(aSnap.exists()?aSnap.data():{},username,next));
-      tx.set(prefsRef,{coins:newCoinBalance},{merge:true});
-      return {ok:true,removed:newSecs===0,newSecs,coinsDelta,newCoinBalance};
-    });
-  }catch(e){console.error("Session edit error:",e);return {ok:false,error:"Couldn't save that edit — try again"};}
+async function fbUserEditSession(usernameRaw,ts,requestedSecs) {
+  return launchCall("editLaunchSession",{ts,secs:Math.max(0,Math.round(requestedSecs))});
 }
 
 // Grant or remove study time by writing/removing a synthetic history session,
@@ -4430,7 +3486,7 @@ async function fbFindStrayVariants(target) {
 
 async function fbAdminMergeIdentity(admin, sourceRaw, targetRaw) {
   const target = canonUsername(targetRaw);
-  const tSnap = await getDoc(doc(db, "users", target));
+  const tSnap = await getDoc(doc(db, "usernames", target));
   if (!tSnap.exists()) return { ok:false, error:`No canonical account "${target}" exists` };
 
   let source = (sourceRaw||"").trim();
@@ -4641,6 +3697,7 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
   // Weeks that currently have ANY row for this user — including phantom ones
   // from a wrong-week write that history says shouldn't exist at all
   const wSnap = await getDocs(collection(db, "leaderboard_weekly"));
+  const weeklySnapshots = new Map(wSnap.docs.map(snap=>[snap.id,snap]));
   const existingWeeksWithRow = [];
   wSnap.forEach(d => { if (d.data()[username]) existingWeeksWithRow.push(d.id); });
 
@@ -4648,14 +3705,17 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
   let fixed = 0, removed = 0;
   for (const wk of weeksToFix) {
     const ref = doc(db, "leaderboard_weekly", wk);
-    const snap = await getDoc(ref);
-    const data = snap.exists() ? { ...snap.data() } : {};
+    const snap = weeklySnapshots.get(wk);
+    const data = snap ? { ...snap.data() } : {};
     const correct = correctWeeks[wk];
     const before = JSON.stringify(data[username]||null);
     const hadRow = !!data[username];
     if (correct) { data[username] = correct; fixed++; }
     else { delete data[username]; if (hadRow) removed++; }
-    if (JSON.stringify(data[username]||null) !== before) await setDoc(ref, data);
+    if (JSON.stringify(data[username]||null) !== before) {
+      if(correct)await setDoc(ref,{[username]:correct},{mergeFields:[new FieldPath(username)]});
+      else if(snap)await updateDoc(ref,new FieldPath(username),deleteField());
+    }
   }
 
   // All-time: same principle, one document
@@ -4664,7 +3724,8 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
   const aData = aSnap.exists() ? { ...aSnap.data() } : {};
   const correctAllTime = sumFor(sessions);
   if (correctAllTime.totalSecs > 0) aData[username] = correctAllTime; else delete aData[username];
-  await setDoc(aRef, aData);
+  if(correctAllTime.totalSecs>0)await setDoc(aRef,{[username]:correctAllTime},{mergeFields:[new FieldPath(username)]});
+  else if(aSnap.exists())await updateDoc(aRef,new FieldPath(username),deleteField());
 
   fbAdminLog(admin, "resyncLeaderboard", username, `${fixed} weeks corrected, ${removed} phantom rows removed`);
   return { ok:true, weeksChecked: weeksToFix.length, weeksFixed: fixed, phantomRowsRemoved: removed, trueTotalSecs: correctAllTime.totalSecs };
@@ -4672,7 +3733,7 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
 
 async function fbAdminResetHistory(admin, username) {
   const uname = canonUsername(username);
-  const uSnap = await getDoc(doc(db, "users", uname));
+  const uSnap = await getDoc(doc(db, "usernames", uname));
   if (!uSnap.exists()) return { ok:false, error:"No such user" };
   const hSnap = await getDoc(doc(db, "history", uname));
   const sessions = hSnap.exists() ? (hSnap.data().sessions||[]) : [];
@@ -6345,7 +5406,7 @@ function SubjectSessionAmbience({ subject, paused=false }) {
   </div>;
 }
 
-export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elapsed, duration, paused, onPause, onEnd, coins, skin, enhance=0,
+export function FocusScreen({ avatar, subject, subjects=[], onChangeSubject, mode, elapsed, duration, paused, onPause, onEnd, coins, skin, enhance=0,
   presence, currentUser, timerStyle="standard", pomodoro=null, task=null, onSkipBreak, onStartNext,
   sessionId, animationMode="device", animationsDisabled=false }) {
   const isPomodoro=timerStyle==="pomodoro"&&pomodoro;
@@ -6444,7 +5505,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
         {!isBreak&&<FocusStageBadge stage={stageIndex} event={stageEvent} disabled={stageMotionDisabled} color={subject.color}
           outgoingImage={outgoingProgressionImage} incomingImage={progressionImage}
           imageScale={equippedSkin.characterImageScale||1} onPlaybackChange={onStagePlaybackChange}/>}
-        {showProgression
+        {skin===STUDIO&&!isBreak?<div style={fs.finalEvolutionWrap}><AvatarArt appearance={avatar} stage={stageIndex} style={{height:"100%",maxWidth:"100%"}}/><span>{avatarStages[stageIndex]}</span></div>:showProgression
           ? <div style={fs.finalEvolutionWrap}>
               <ImageAsset src={progressionImage} alt={`${equippedSkin.name} stage ${stageIndex+1}: ${progressionName}`} fetchPriority="high" style={{...fs.progressionImage,opacity:stageTransitionPlaying?0:paused?.5:1,transform:`scale(${equippedSkin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>
             </div>
@@ -7018,7 +6079,6 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           onBackgrounds={onOpenBackgrounds}
         />
 
-        {/* Search */}
         <div style={sh.searchWrap}>
           <span style={sh.searchIcon}>🔍</span>
           <input style={sh.searchInput} className="sg-focus-ring" type="text" value={query} placeholder="Search skins…"
@@ -7563,7 +6623,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
             <div style={{marginTop:12,padding:"12px 14px",background:"#FAFCF9",borderRadius:12,border:"1px solid #EEF2EC",fontSize:13,lineHeight:1.7}}>
               <b style={{color:"#1a1a2e"}}>{info.username}</b><br/>
               🪙 {info.coins} coins · ⏳ {fmtHrs(info.totalSecs)} · {info.sessions} sessions<br/>
-              <span style={{color:"#999"}}>Recovery Q: {info.hasRecovery?"set":"none"}</span>
+              <span style={{color:"#999"}}>Recovery Q: {info.hasRecovery===null?"not checked":info.hasRecovery?"set":"none"}</span>
             </div>
           )}
         </div>
@@ -8174,6 +7234,9 @@ function AccountPanel({ user, admin, onClose, onBack }) {
             <p style={{fontSize:11,color:"#B79FD0",marginTop:10,marginBottom:0,lineHeight:1.4}}>User tools (edit others, moderate) live in the menu → Admin Console.</p>
           </div>
         )}
+        <div style={ap.section}>
+          <a href={deletionPath()} style={{color:"var(--sg-theme-text,#891F45)",textDecoration:"underline",fontWeight:700}}>Delete account</a>
+        </div>
         <button style={ap.doneBtn} onClick={onClose}>Done</button>
       </div>
     </div>
@@ -8212,40 +7275,6 @@ const formatAnnouncementDate = ms => {
   try{return new Intl.DateTimeFormat(undefined,{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(ms));}
   catch{return new Date(ms).toLocaleString();}
 };
-
-function AnnouncementReactionBar({user,password,announcementId,replyId=null,counts={},onError}){
-  const [active,setActive]=useState({});
-  const [busy,setBusy]=useState("");
-  useEffect(()=>{
-    let alive=true;
-    setActive({});
-    fbLoadMyAnnouncementReactions(user,announcementId,replyId).then(value=>{if(alive)setActive(value);});
-    return ()=>{alive=false;};
-  },[user,announcementId,replyId]);
-  const toggle=async emoji=>{
-    if(busy)return;
-    setBusy(emoji);
-    try{
-      const result=await fbToggleAnnouncementReaction(user,password,announcementId,replyId,emoji);
-      setActive(result.reactions||{});
-    }catch(e){onError?.(e.message||"Couldn't update that reaction.");}
-    finally{setBusy("");}
-  };
-  return (
-    <div style={announceStyles.reactions} aria-label="Emoji reactions">
-      {ANNOUNCEMENT_REACTIONS.map(emoji=>{
-        const count=Number(counts?.[emoji])||0,selected=!!active[emoji];
-        return (
-          <button key={emoji} type="button" onClick={()=>toggle(emoji)} disabled={!!busy}
-            aria-pressed={selected} aria-label={`${selected?"Remove":"Add"} ${emoji} reaction`}
-            style={{...announceStyles.reaction,...(selected?announceStyles.reactionActive:{}),opacity:busy===emoji?.65:1}}>
-            <span>{emoji}</span>{count>0&&<span style={announceStyles.reactionCount}>{count}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function AnnouncementComposer({initial=null,busy,onCancel,onSubmit}){
   const [draft,setDraft]=useState(()=>({
@@ -8295,118 +7324,6 @@ function AnnouncementComposer({initial=null,busy,onCancel,onSubmit}){
           {busy?"Saving…":initial?"Save changes":"Publish"}
         </button>
       </div>
-    </section>
-  );
-}
-
-function AnnouncementDiscussion({announcement,user,password,isAdmin,onFeedback}){
-  const [replies,setReplies]=useState([]);
-  const [replyLimit,setReplyLimit]=useState(30);
-  const [loading,setLoading]=useState(true);
-  const [error,setError]=useState("");
-  const [message,setMessage]=useState("");
-  const [submitting,setSubmitting]=useState(false);
-  const [deleting,setDeleting]=useState("");
-  const lastSubmitRef=useRef({message:"",at:0});
-  useEffect(()=>{
-    setReplies([]);setReplyLimit(30);setLoading(true);setError("");setMessage("");
-  },[announcement?.id]);
-  useEffect(()=>{
-    if(!announcement?.id)return;
-    setLoading(true);
-    return fbWatchAnnouncementReplies(announcement.id,replyLimit,value=>{
-      setReplies(value);setLoading(false);setError("");
-    },()=>{setLoading(false);setError("Replies couldn't be loaded. Check your connection and try again.");});
-  },[announcement?.id,replyLimit]);
-  const liveReplies=replies.filter(reply=>!reply.deleted);
-  const hasEarlier=(Number(announcement?.replyCount)||0)>liveReplies.length;
-  const submit=async()=>{
-    const clean=(message||"").trim();
-    if(!clean||submitting)return;
-    const now=Date.now();
-    if(lastSubmitRef.current.message===clean&&now-lastSubmitRef.current.at<10000){
-      setError("That reply was already sent.");return;
-    }
-    setSubmitting(true);setError("");
-    try{
-      const result=await fbAddAnnouncementReply(user,password,announcement.id,clean);
-      lastSubmitRef.current={message:clean,at:now};
-      setMessage("");
-      onFeedback?.(result.duplicate?"That reply was already sent.":"Reply added.");
-    }catch(e){setError(e.message||"Couldn't add your reply.");}
-    finally{setSubmitting(false);}
-  };
-  const remove=async reply=>{
-    if(deleting)return;
-    setDeleting(reply.id);setError("");
-    try{
-      await fbDeleteAnnouncementReply(user,password,announcement.id,reply.id);
-      onFeedback?.(canonUsername(reply.username)===canonUsername(user)?"Reply deleted.":"Reply removed.");
-    }catch(e){setError(e.message||"Couldn't delete that reply.");}
-    finally{setDeleting("");}
-  };
-  return (
-    <section style={announceStyles.discussion} aria-labelledby="announcement-discussion-heading">
-      <div style={announceStyles.discussionHead}>
-        <h3 id="announcement-discussion-heading" style={announceStyles.discussionTitle}>Discussion</h3>
-        <span style={announceStyles.replyTotal}>{Number(announcement?.replyCount)||0} repl{Number(announcement?.replyCount)===1?"y":"ies"}</span>
-      </div>
-      <div style={announceStyles.replyComposer}>
-        <textarea value={message} maxLength={800} rows={3} style={announceStyles.replyInput}
-          onChange={e=>setMessage(e.target.value)}
-          onKeyDown={e=>{if((e.metaKey||e.ctrlKey)&&e.key==="Enter")submit();}}
-          placeholder="Write a reply…" aria-label="Reply message"/>
-        <div style={announceStyles.replyComposerFoot}>
-          <span style={announceStyles.charCount}>{message.length}/800</span>
-          <button type="button" style={{...announceStyles.replyBtn,...(submitting||!message.trim()?announceStyles.disabled:{})}}
-            onClick={submit} disabled={submitting||!message.trim()}>
-            {submitting?"Sending…":"Reply"}
-          </button>
-        </div>
-      </div>
-      {error&&<div style={announceStyles.error} role="alert">{error}</div>}
-      {hasEarlier&&(
-        <button type="button" style={announceStyles.loadMoreBtn} onClick={()=>setReplyLimit(value=>value+30)}>
-          Show earlier replies
-        </button>
-      )}
-      {loading ? (
-        <div style={announceStyles.replyLoading} aria-live="polite">
-          <div className="sg-skeleton" style={{height:58,marginBottom:8}}/>
-          <div className="sg-skeleton" style={{height:58}}/>
-        </div>
-      ) : !replies.length ? (
-        <div style={announceStyles.emptyReplies}>No replies yet. Start the conversation gently 🌱</div>
-      ) : (
-        <div style={announceStyles.replyList}>
-          {replies.map(reply=>reply.deleted?(
-            <div key={reply.id} style={announceStyles.deletedReply}>Reply removed</div>
-          ):(
-            <article key={reply.id} style={announceStyles.reply}>
-              <div style={announceStyles.replyAvatar} aria-hidden="true">{(reply.username||"?").slice(0,1).toUpperCase()}</div>
-              <div style={announceStyles.replyBody}>
-                <div style={announceStyles.replyMeta}>
-                  <strong className="sg-announcement-reply-user" style={announceStyles.replyUser}>{reply.username}</strong>
-                  <time style={announceStyles.replyTime} dateTime={new Date(Number(reply.createdAtMs)||0).toISOString()}>
-                    {formatAnnouncementDate(reply.createdAtMs)}
-                  </time>
-                </div>
-                <div className="sg-announcement-copy" style={announceStyles.replyMessage}>{reply.message}</div>
-                <div style={announceStyles.replyActions}>
-                  <AnnouncementReactionBar user={user} password={password} announcementId={announcement.id}
-                    replyId={reply.id} counts={reply.reactionCounts} onError={setError}/>
-                  {(canonUsername(reply.username)===canonUsername(user)||isAdmin)&&(
-                    <button type="button" style={announceStyles.deleteReplyBtn} onClick={()=>remove(reply)}
-                      disabled={!!deleting} aria-label={`Delete reply by ${reply.username}`}>
-                      {deleting===reply.id?"Removing…":canonUsername(reply.username)===canonUsername(user)?"Delete":"Remove"}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
     </section>
   );
 }
@@ -8616,8 +7533,6 @@ function Announcements({user,isAdmin,theme,lastReadAt,onRead}){
                         {expanded?"Show less":"Read more"}
                       </button>
                     )}
-                    <AnnouncementReactionBar user={user} password={password} announcementId={activePost.id}
-                      counts={activePost.reactionCounts} onError={setFeedback}/>
                     {isAdmin&&(
                       <div style={announceStyles.adminActions}>
                         <button type="button" style={announceStyles.adminAction} onClick={()=>setComposer({mode:"edit",id:activePost.id})} disabled={adminBusy}>Edit</button>
@@ -8626,8 +7541,6 @@ function Announcements({user,isAdmin,theme,lastReadAt,onRead}){
                       </div>
                     )}
                   </article>
-                  <AnnouncementDiscussion announcement={activePost} user={user} password={password}
-                    isAdmin={isAdmin} onFeedback={setFeedback}/>
                   <section style={announceStyles.archiveSection}>
                     <button type="button" style={announceStyles.archiveToggle} onClick={toggleArchive} aria-expanded={archiveOpen}>
                       <span>Previous announcements</span>
@@ -8742,7 +7655,7 @@ const announceStyles = {
   preview:{border:"1px solid #E3E9E1",borderRadius:11,background:"#FAFCF9",padding:11},
 };
 
-function PrivacyDataPanel({onClose,onBack}){
+function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
     <div style={pd.sheet} className="sg-sheet-anim" onClick={event=>event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="privacy-data-title">
       <div style={pd.header} className="sg-sheet-theme-header">
@@ -8752,6 +7665,7 @@ function PrivacyDataPanel({onClose,onBack}){
         </div>
         <button style={ap.x} onClick={onClose} aria-label="Close">✕</button>
       </div>
+      <label className="launch-controls"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </div>
   </div>;
@@ -8791,9 +7705,12 @@ function HeaderMenu({ user, coins, streak, badgeCount, plannerNotificationCount,
         <div style={hm.grabber}/>
         <button style={hm.profile} className="sg-tap-card" onClick={onProfile}>
           <ProfileAvatar username={user} allow size={42}/>
-          <div style={{flex:1,textAlign:"left"}}>
+          <div style={{flex:1,minWidth:0,textAlign:"center"}}>
             <div style={hm.name}>{user}</div>
-            <div style={hm.meta}><AnimatedNumber value={coins} prefix="🪙 "/> · 🔥 {streak} day{streak!==1?"s":""}</div>
+            <div style={hm.meta}>
+              <span style={hm.profileStat} aria-label={`${coins} coins`}><span aria-hidden="true">🪙</span><AnimatedNumber value={coins}/></span>
+              <span style={hm.profileStat} aria-label={`${streak} day streak`}><span aria-hidden="true">🔥</span><span>{streak} day{streak!==1?"s":""}</span></span>
+            </div>
           </div>
           <span style={hm.chev}>›</span>
         </button>
@@ -8892,8 +7809,9 @@ const hm = {
   profile:{display:"flex",alignItems:"center",gap:12,padding:"8px 8px",width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,cursor:"pointer",marginBottom:10},
   testCoins:{display:"flex",alignItems:"center",justifyContent:"center",gap:7,width:"100%",minHeight:40,margin:"-2px 0 10px",border:"1px solid #E8D28A",borderRadius:13,background:"#FFF8E7",color:"#8B6815",fontSize:12,fontWeight:750,cursor:"pointer"},
   avatar:{width:42,height:42,borderRadius:"50%",background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",fontSize:18,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"},
-  name:{fontSize:16,fontWeight:700,color:"#1a1a2e"},
-  meta:{fontSize:12,color:"#999",marginTop:2},
+  name:{fontSize:22,fontWeight:800,lineHeight:1.2,color:"#1a1a2e",overflowWrap:"anywhere"},
+  meta:{display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",gap:"5px 14px",fontSize:11,color:"var(--sg-theme-muted,#6B6470)",marginTop:5},
+  profileStat:{display:"inline-flex",alignItems:"center",gap:5,fontWeight:600,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"},
   sectionLabel:{fontSize:10,fontWeight:800,letterSpacing:"1.2px",color:"var(--sg-theme-muted,#888)",padding:"2px 6px 7px"},
   list:{display:"flex",flexDirection:"column",gap:4},
   item:{display:"flex",alignItems:"center",gap:12,width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,padding:"12px 14px",cursor:"pointer",transition:"background 0.15s"},
@@ -10122,7 +9040,7 @@ const RECOVERY_QUESTIONS = [
   "What's your mother's maiden name?",
 ];
 
-function OnboardingWelcome({ onNext }) {
+function OnboardingWelcome({ onNext, onSignIn }) {
   return (
     <main style={S.onboardingWelcome}>
       <section style={S.onboardingWelcomeInner} aria-labelledby="onboarding-welcome-title">
@@ -10142,6 +9060,7 @@ function OnboardingWelcome({ onNext }) {
           <span>Next</span>
           <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
         </button>
+        {onSignIn&&<button type="button" style={{...S.linkBtn,marginTop:10}} onClick={onSignIn}>I already have an account</button>}
       </section>
     </main>
   );
@@ -10389,7 +9308,7 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
   );
 }
 
-function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", onBack, onDone, onSwitchAccount }) {
+function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onBack, onDone, onSwitchAccount }) {
   const isLinkFlow=flow==="link";
   const [name,setName]=useState(()=>isLinkFlow?auth.currentUser?.email||"":"");
   const [pass,setPass]=useState("");
@@ -10409,9 +9328,15 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [fpAnswer,setFpAnswer]=useState("");
   const [fpNewPass,setFpNewPass]=useState("");
   const [socialUser,setSocialUser]=useState(initialSocialUser);
-  const [socialUsername,setSocialUsername]=useState(()=>(initialSocialUser?.displayName||initialSocialUser?.email?.split("@")[0]||"").replace(/\s+/g,"_").slice(0,20));
-  const [emailSignup,setEmailSignup]=useState(true);
-  const providerLinked=providerId=>isLinkFlow&&linkedProviders.includes(providerId);
+  const [socialUsername,setSocialUsername]=useState("");
+  const [emailSignup,setEmailSignup]=useState(initialSignup);
+  const [birthDate,setBirthDate]=useState("");
+  const checkAge=()=>{
+    if(eligibleBirthDate(birthDate))return true;
+    setBirthDate("");setErr("Lumora could not confirm your eligibility. Check your date of birth or contact support.");
+    return false;
+  };
+  const providerLinked=providerId=>isLinkFlow&&isAuthProviderLinked(linkedProviders.map(id=>({providerId:id})),providerId);
 
   // Firebase's redirect result and its auth-state notification can resolve in
   // either order. If the notification finishes second, this screen is already
@@ -10421,7 +9346,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   useEffect(()=>{
     if(!initialSocialUser)return;
     setSocialUser(initialSocialUser);
-    setSocialUsername((initialSocialUser.displayName||initialSocialUser.email?.split("@")[0]||"").replace(/\s+/g,"_").slice(0,20));
+    setSocialUsername("");
   },[initialSocialUser]);
 
   useEffect(()=>{
@@ -10437,9 +9362,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       if(!result.ok){setErr(result.error);return;}
       setLinkedProviders(current=>[...new Set([...current,...(auth.currentUser?.providerData?.map(provider=>provider.providerId)||[]),"password"])]);
       setPass("");
-      setLinkMessage(result.alreadyLinked?"Email sign-in is already linked.":"Email sign-in linked. You can now use it to sign in.");
+      setLinkMessage(result.alreadyLinked?"Email sign-in is already linked.":result.mappingWarning
+        ? "Email sign-in linked, but the account lookup could not be refreshed. Try again after reconnecting."
+        : "Email sign-in linked. You can now use it to sign in.");
       return;
     }
+    if(emailSignup&&!checkAge())return;
     const t=name.trim();
     const emailLogin=isEmailLogin(t);
     if(!t){setErr(emailSignup?"Enter an email address":"Enter a username or email");return;}
@@ -10458,18 +9386,24 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     if(!result.ok){setErr(result.error);return;}
     if(result.needsUsername){
       setSocialUser(result.user);
-      setSocialUsername((result.user.displayName||result.user.email?.split("@")[0]||"").replace(/\s+/g,"_").slice(0,20));
+      setSocialUsername("");
       return;
     }
-    onLogin(result.username||t, pass);
+
   };
 
   // Step 1 of forgot: look up the user's recovery question
   const fpLookup=async()=>{
     if(isLinkFlow)return;
     const t=name.trim();
-    if(!t){setErr("Enter your username");return;}
+    if(!t){setErr("Enter your username or email address");return;}
     setLoading(true); setErr("");
+    if(isEmailLogin(t)){
+      const result=await fbSendEmailPasswordReset(t);
+      setLoading(false);
+      if(!result.ok){setErr(result.error);return;}
+      setFpStep(3);return;
+    }
     const res=await fbGetRecoveryQuestion(t);
     setLoading(false);
     if(!res.ok){setErr(res.error);return;}
@@ -10504,17 +9438,18 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       setLinkMessage(result.alreadyLinked?`${providerName} sign-in is already linked.`:`${providerName} sign-in linked. You can now use it to sign in.`);
       return;
     }
+    if(!checkAge())return;
     setLoading(true);setErr("");
+    setBirthDate("");
     const result=await fbSignInWithSocialProvider(kind);
     setLoading(false);
     if(!result.ok){setErr(result.error);return;}
     if(result.redirecting)return;
     if(result.needsUsername){
       setSocialUser(result.user);
-      setSocialUsername((result.user.displayName||result.user.email?.split("@")[0]||"").replace(/\s+/g,"_").slice(0,20));
+      setSocialUsername("");
       return;
     }
-    onLogin(result.username,"");
   };
 
   const finishSocialSignIn=async()=>{
@@ -10538,7 +9473,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         <div style={S.loginCard}>
           <div style={{fontSize:48,marginBottom:6}}>✨</div>
           <h1 style={S.loginTitle}>Choose your username</h1>
-          <p style={S.loginSub}>This will be your name in Lumora{socialUser.email?` for ${socialUser.email}`:""}.</p>
+          <p style={S.loginSub}>Use a nickname that does not reveal your real name, school, or contact details.</p>
           <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Username" autoCapitalize="none"
             value={socialUsername} onChange={e=>{setSocialUsername(e.target.value);setErr("");}}
             onKeyDown={e=>e.key==="Enter"&&finishSocialSignIn()} maxLength={20} autoFocus/>
@@ -10547,6 +9482,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             {loading?"Saving...":"Continue to Lumora"}
           </button>
           <button style={S.linkBtn} onClick={cancelSocialSignIn} disabled={loading}>← Use a different sign-in method</button>
+          <a href={deletionPath()} style={{...S.linkBtn,display:"block",textAlign:"center"}}>Delete account</a>
         </div>
       </div>
     );
@@ -10560,15 +9496,17 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           <h1 style={S.loginTitle}>Reset password</h1>
           {fpStep===1 ? (
             <>
-              <p style={S.loginSub}>Enter your username to find your recovery question.</p>
-              <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Username"
+              <p style={S.loginSub}>Enter your account email to receive a reset link. Username-only accounts need their recovery question.</p>
+              <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Email address or username"
                 value={name} onChange={e=>{setName(e.target.value);setErr("");}}
-                onKeyDown={e=>e.key==="Enter"&&fpLookup()} maxLength={21} autoFocus/>
+                onKeyDown={e=>e.key==="Enter"&&fpLookup()} maxLength={254} autoCapitalize="none" autoFocus/>
               {err&&<p style={S.errText}>{err}</p>}
               <button style={{...S.primaryBtn,opacity:loading?0.6:1}} onClick={fpLookup} disabled={loading}>
-                {loading?"Looking up...":"Continue"}
+                {loading?"Sending...":isEmailLogin(name.trim())?"Send reset email":"Continue"}
               </button>
             </>
+          ) : fpStep===3 ? (
+            <p role="status" style={S.loginSub}>If an account uses that email, Firebase has sent a password-reset link. Check your inbox and spam folder.</p>
           ) : (
             <>
               <p style={S.loginSub}>{fpQuestion}</p>
@@ -10592,7 +9530,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   return (
     <main className="lumora-auth-stage">
       <ImageAsset className="lumora-auth-art" src={ONBOARDING_ACCOUNT_IMAGE} alt="" fetchPriority="high" aria-hidden="true"/>
-      {isLinkFlow&&onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
+      {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
       <section className="lumora-auth-panel" aria-labelledby="lumora-auth-title">
         <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
         <p className="lumora-auth-eyebrow">{isLinkFlow?"MORE WAYS TO SIGN IN":emailSignup?"ONE LAST STEP":"WELCOME BACK"}</p>
@@ -10601,6 +9539,8 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           ? <p className="lumora-auth-link-notice">You’re signed in. Methods marked as linked are ready; choose an unlinked method below.</p>
           : <p className="lumora-auth-subtitle">{emailSignup?"Save your progress and start learning.":"Continue your focus journey."}</p>}
 
+        {!isLinkFlow&&<AgeField value={birthDate} onChange={setBirthDate}/>}
+        <div className="launch-legal"><a href={privacyPath()}>Privacy policy</a><a href={deletionPath()}>Delete account</a></div>
         <div className="lumora-auth-fields">
           <input className="lumora-auth-input" type={isLinkFlow||emailSignup?"email":"text"}
             placeholder={isLinkFlow||emailSignup?"Email address":"Username or email"}
@@ -10654,7 +9594,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
           {emailSignup?"← I already have an account":"New with email? Create an account"}
         </button>}
-        {!isLinkFlow&&!emailSignup&&AUTH_FUNCTIONS_ENABLED&&<button type="button" className="lumora-auth-footer-link"
+        {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setMode("forgot");setErr("");}}>Forgot password?</button>}
         {isLinkFlow&&onDone&&<button type="button" className="lumora-auth-footer-link is-auth-primary-link"
           onClick={onDone} disabled={loading}>Done — continue to Lumora</button>}
@@ -11322,6 +10262,8 @@ function ForestGarden({ sessions, subjects, range, decorations = [], enhancement
           // Each occupied classroom tile now holds the exact character stage
           // reached on completion. There are deliberately no labels, tooltips
           // or legacy tree fallbacks in this scene.
+          if(completedSession.skin===STUDIO)return <AvatarArt key={`character-${r}-${c}`} data-classroom-character="true" appearance={completedSession.avatar} stage={completedStage}
+            x={isoX(c,r)-characterHeight*.34} y={isoY(c,r)+CELL*.28-characterHeight+2} width={characterHeight*.68} height={characterHeight}/>;
           return completedImage ? <g key={`character-${r}-${c}`} data-classroom-character="true">
             <ellipse cx={isoX(c,r)} cy={isoY(c,r)+CELL*0.28+1} rx={characterHeight*.27} ry={characterHeight*.075} fill="#000" opacity={0.15}/>
             <image href={completedImage} x={isoX(c,r)-characterHeight*.34} y={isoY(c,r)+CELL*0.28-characterHeight+2}
@@ -12100,11 +11042,11 @@ function GardenEditor({ sessions, subjects, decorations, layout, range, enhancem
             onDrop={e=>drop(e,key)}
             onClick={()=>selected&&moveItem(selected,key)}>
             {tree&&<div draggable style={ge.item} onDragStart={e=>dragStart(e,item)} onClick={e=>chooseOrMove(e,item,key)}
-              title={`${skinDef.name} — drag or tap to move`} role="button" tabIndex={0}
-              aria-label={`Move ${skinDef.name} growth marker`}
+              title={`${tree.skin===STUDIO?"Custom avatar":skinDef.name} — drag or tap to move`} role="button" tabIndex={0}
+              aria-label={`Move ${tree.skin===STUDIO?"custom avatar":skinDef.name} growth marker`}
               onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();chooseOrMove(e,item,key);}}}>
               <span style={{...ge.treeThumb,background:`linear-gradient(160deg,${subj.color}20,#F7FBF5)`}}>
-                {characterImage&&<ImageAsset src={characterImage} alt="" loading="lazy" fetchPriority="low" style={{width:"100%",height:"100%",objectFit:"contain",objectPosition:"center bottom"}}/>}
+                {tree.skin===STUDIO?<AvatarArt appearance={tree.avatar} stage={stageIndex} style={{width:"100%",height:"100%"}}/>:characterImage&&<ImageAsset src={characterImage} alt="" loading="lazy" fetchPriority="low" style={{width:"100%",height:"100%",objectFit:"contain",objectPosition:"center bottom"}}/>}
               </span>
               <span style={ge.itemSub}>{subj.emoji}</span>
             </div>}
@@ -12159,12 +11101,21 @@ const ge={
 function AnalyticsPanel({ user, subjects, decorations, targets, enhancements={}, gardenLayout={}, onSaveGardenLayout }) {
   const [range,setRange]=useState("week");
   const [history,setHistory]=useState(null);
+  const [historyError,setHistoryError]=useState("");
+  const [historyAttempt,setHistoryAttempt]=useState(0);
   const [editingGarden,setEditingGarden]=useState(false);
 
   useEffect(()=>{
-    fbLoadHistory(user).then(setHistory);
-  },[user]);
+    let live=true;
+    setHistory(null);setHistoryError("");
+    fbLoadHistory(user).then(value=>{if(live)setHistory(value);}).catch(error=>{
+      console.error("Analytics history load error:",error);
+      if(live)setHistoryError("Study history couldn’t be loaded. Your saved records haven’t been changed.");
+    });
+    return()=>{live=false;};
+  },[user,historyAttempt]);
 
+  if(historyError) return <div role="alert" style={{...S.empty,display:"grid",gap:10,justifyItems:"center"}}><span>{historyError}</span><button onClick={()=>setHistoryAttempt(value=>value+1)} style={S.arrangeGardenBtn}>Try again</button></div>;
   if(history===null) return <p style={S.empty}>Loading analytics...</p>;
 
   const now=new Date();
@@ -12461,7 +11412,7 @@ function LeaderboardRows({entries,currentUser,subjects,onVisit,loading=false,emp
     return <div key={entry.username} style={{...gl.boardRow,...(i<3?podiumStyles[i]:{}),...(isMe?gl.boardRowMe:{}),cursor:"pointer"}}
       className="sg-tap-card" onClick={()=>onVisit?.(entry.username)} title={`Visit ${entry.username}'s classroom`}>
       <div style={{...gl.rankBadge,...(i<3?gl.rankBadgePodium:{})}}>{i<3?["🥇","🥈","🥉"][i]:i+1}</div>
-      <ProfileAvatar username={entry.username} allow size={34}/>
+      <span aria-hidden="true">🌱</span>
       <div style={gl.boardIdentity}>
         <div style={{...gl.boardUsername,color:isMe?"var(--sg-theme-accent-strong,#2D6A4F)":"#1A2E22"}}>{entry.username}{isMe&&<span style={gl.youTag}>you</span>}</div>
         <div style={gl.boardMeta}>{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&<span> · {topSubj.emoji} {topSubj.label}</span>}</div>
@@ -12500,6 +11451,7 @@ function WeeklyGroupRewardCard({group,weeklyEntries,rewardDate=new Date(),histor
       <span style={S.rewardMedal}>{prize.medal}</span><span style={S.rewardPlace}>{prize.place}</span>
       <span style={prize.type!=="coins"?S.rewardSkin:S.rewardCoins}>{prize.type==="skin"?"🎁 Random style":prize.type==="background"?"🌙 Background":prize.type==="decoration"?"🏫 Classroom décor":`+${prize.coins} 🪙`}</span>
     </div>)}</div>
+    {rewardMode==="skin"&&<p>First place earns an unowned character. A complete collection earns 300 coins.</p>}
     <div style={{...gl.rewardEligibility,...(eligibility.eligible?gl.rewardEligible:{})}}>
       {eligibility.eligible?(historical?"✓ Eligibility reached":"✓ Reward eligible"):`${eligibility.participantCount}/${eligibility.minimum} participating members`}
       <span>{eligibility.eligible
@@ -12509,151 +11461,48 @@ function WeeklyGroupRewardCard({group,weeklyEntries,rewardDate=new Date(),histor
   </div>;
 }
 
-function FriendsLeaderboardPanel({ data, currentUser, loading, subjects, onVisit, network, currentWeekKey, onRetryNetwork }) {
-  const [view,setView]=useState("weekly");
-  const [weekOffset,setWeekOffset]=useState(1);
-  const [pastEntries,setPastEntries]=useState([]);
-  const [pastLoading,setPastLoading]=useState(false);
-  const [managing,setManaging]=useState(false);
-  const [friendUsername,setFriendUsername]=useState("");
-  const [chosenSuggestion,setChosenSuggestion]=useState("");
-  const [usernameSuggestions,setUsernameSuggestions]=useState([]);
-  const [suggestionsLoading,setSuggestionsLoading]=useState(false);
-  const [suggestionsError,setSuggestionsError]=useState("");
+function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode }) {
+  const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
-  useEffect(()=>{
-    const prefix=normalizeFriendUsername(friendUsername);
-    let live=true;
-    if(!managing||prefix.length<2||prefix===chosenSuggestion){
-      setUsernameSuggestions([]);
-      setSuggestionsLoading(false);
-      setSuggestionsError("");
-      return()=>{live=false;};
-    }
-    setUsernameSuggestions([]);
-    setSuggestionsError("");
-    setSuggestionsLoading(true);
-    const timer=setTimeout(async()=>{
-      const result=await fbSearchFriendUsernames(prefix);
-      if(!live)return;
-      setSuggestionsLoading(false);
-      if(result.ok){setUsernameSuggestions(result.usernames);setSuggestionsError("");}
-      else{
-        setUsernameSuggestions([]);
-        setSuggestionsError(result.error?.code?.includes("permission-denied")
-          ? "Username search is blocked by Firebase rules. Publish the current firestore.rules file."
-          : "Username suggestions could not be loaded. You can still enter a username directly.");
-      }
-    },180);
-    return()=>{live=false;clearTimeout(timer);};
-  },[friendUsername,managing,chosenSuggestion]);
-  useEffect(()=>{
-    if(view!=="past")return;
-    let live=true;
-    setPastLoading(true);
-    fbLoadWeekBoard(weekKeyForOffset(weekOffset).key).then(rows=>{
-      if(live){setPastEntries(rows);setPastLoading(false);}
-    });
-    return()=>{live=false;};
-  },[view,weekOffset,currentWeekKey]);
-  const sourceEntries=view==="past"?pastEntries:(data[view]||[]);
-  const entries=useMemo(()=>filterBoardForFriends(sourceEntries,currentUser,network.friends),[sourceEntries,currentUser,network.friends]);
-  const visibleSuggestions=useMemo(()=>filterFriendUsernameSuggestions(usernameSuggestions,friendUsername,currentUser,network),[usernameSuggestions,friendUsername,currentUser,network]);
-  const showLoading=view==="past"?pastLoading:loading;
-  const run=async action=>{
-    if(busy)return false;
-    setBusy(true);setError("");
-    try{const result=await action();if(!result?.ok){setError(result?.error||"Something went wrong.");return false;}return true;}
-    finally{setBusy(false);}
-  };
-  const send=async()=>{
-    if(await run(()=>fbSendFriendRequest(currentUser,friendUsername))){setFriendUsername("");setChosenSuggestion("");setUsernameSuggestions([]);}
-  };
-  const respond=async(request,accept)=>{await run(()=>fbRespondFriendRequest(currentUser,request.id,accept));};
-  const cancel=async request=>{await run(()=>fbCancelFriendRequest(request.id));};
-  const remove=async friend=>{
-    if(!window.confirm(`Remove ${friend.username} from your friends?`))return;
-    await run(()=>fbRemoveFriend(currentUser,friend));
-  };
-  return (
-    <div>
-      <div style={fr.hero}>
-        <div><div style={fr.kicker}>YOUR STUDY CIRCLE</div><div style={fr.title}>Friends</div><div style={fr.subtitle}>Only accepted friends can see your status, subject and rankings.</div></div>
-        <button style={gl.manageBtn} onClick={()=>setManaging(value=>!value)}>{managing?"Done":"Friend settings"}</button>
-      </div>
-      {managing&&<div style={gl.manageCard}>
-        <div style={fr.addRow}>
-          <input style={gl.input} value={friendUsername} maxLength={20} onChange={event=>{setFriendUsername(event.target.value);setChosenSuggestion("");setError("");}}
-            onKeyDown={event=>event.key==="Enter"&&friendUsername.trim()&&send()} placeholder="Add by username" aria-label="Friend username" autoComplete="off"/>
-          <button style={fr.addBtn} onClick={send} disabled={busy||!friendUsername.trim()}>{busy?"…":"Add"}</button>
-        </div>
-        {suggestionsLoading&&<div style={fr.suggestionStatus} role="status">Searching usernames…</div>}
-        {visibleSuggestions.length>0&&<div style={fr.suggestions} aria-label="Matching usernames">
-          {visibleSuggestions.map(username=><div key={username} style={fr.suggestionRow}>
-            <span style={fr.suggestionName}>{username}</span>
-            <button type="button" style={fr.suggestionAdd} onClick={()=>{setFriendUsername(username);setChosenSuggestion(username);setUsernameSuggestions([]);setSuggestionsError("");}}
-              aria-label={`Put ${username} in the friend username field`} title={`Choose ${username}`}>+</button>
-          </div>)}
-        </div>}
-        {suggestionsError&&<div style={fr.suggestionStatus} role="status">{suggestionsError}</div>}
-        {error&&<div style={/permission/i.test(error)?fr.notice:gl.error} role="status">
-          {/permission/i.test(error)?"Friend requests are blocked by Firebase rules. Publish the current firestore.rules file.":error}
-        </div>}
-        {network.friends.length>0&&<div style={fr.friendList}>
-          {network.friends.map(friend=><div key={friend.id} style={fr.friendChip}>
-            <button style={fr.friendVisit} onClick={()=>onVisit?.(friend.username)} title={`Visit ${friend.username}'s classroom`}><ProfileAvatar username={friend.username} allow size={22}/>{friend.username}</button>
-            <button style={fr.removeFriend} onClick={()=>remove(friend)} aria-label={`Remove ${friend.username}`}>×</button>
-          </div>)}
-        </div>}
-      </div>}
-
-      <section style={fr.reviewCard} aria-label="Friend request review">
-        <div style={fr.reviewHeader}>
-          <strong style={fr.reviewTitle}>Review</strong>
-          {network.incoming.length>0&&<span className="sg-notification-count" aria-label={`${network.incoming.length} incoming friend requests`}>
-            {network.incoming.length>9?"9+":network.incoming.length}
-          </span>}
-        </div>
-        <div style={fr.reviewGroup}>
-          <div style={fr.reviewLabel}>Incoming</div>
-          {network.incoming.length>0?network.incoming.map(request=><div key={request.id} style={fr.requestRow}>
-            <span style={fr.avatar}>{request.username.slice(0,1).toUpperCase()}</span>
-            <strong style={fr.requestName}>{request.username}</strong>
-            <button style={gl.acceptBtn} disabled={busy} onClick={()=>respond(request,true)}>Accept</button>
-            <button style={fr.rejectRequest} disabled={busy} onClick={()=>respond(request,false)} aria-label={`Reject ${request.username}`}>Reject</button>
-          </div>):<div style={fr.reviewEmpty}>No incoming requests.</div>}
-        </div>
-        <div style={fr.reviewGroup}>
-          <div style={fr.reviewLabel}>Outgoing</div>
-          {network.outgoing.length>0?network.outgoing.map(request=><div key={request.id} style={fr.outgoingRow}>
-            <span>Request sent to <b>{request.username}</b></span>
-            <button type="button" style={fr.cancelRequest} onClick={()=>cancel(request)} disabled={busy}>Cancel</button>
-          </div>):<div style={fr.reviewEmpty}>No outgoing requests.</div>}
-        </div>
-      </section>
-
-      {error&&!managing&&<div style={/permission/i.test(error)?fr.networkError:gl.error} role="status">
-        {/permission/i.test(error)?"Friend request changes are blocked by Firebase rules. Publish the current firestore.rules file.":error}
-      </div>}
-      {network.error&&<div style={fr.networkError} role="status">
-        <span>{friendNetworkErrorMessage(network.error)}</span>
-        <button type="button" style={fr.retryNetwork} onClick={onRetryNetwork}>Retry</button>
-      </div>}
-
-      <div style={S.toggleRow}>
-        {[["weekly","This Week"],["allTime","All Time"],["past","History"]].map(([id,lbl])=>(
-          <button key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}}
-            onClick={()=>setView(id)}>{lbl}</button>
-        ))}
-      </div>
-      {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
-      <div style={fr.periodNote}>{view==="allTime"?"All-time rankings are private to your accepted friends.":weekKeyForOffset(view==="past"?weekOffset:0).rangeLabel}</div>
-      <LeaderboardRows entries={entries} currentUser={currentUser} subjects={subjects} onVisit={onVisit} loading={showLoading}
-        emptyTitle={network.friends.length?"No study time here yet":"Add a friend to build your leaderboard"}
-        emptyBody={network.friends.length?(view==="past"?"No accepted friends recorded study time in this week.":"Complete a session to appear in this ranking."):"Open Friend settings to send a username request."}/>
-    </div>
-  );
+  const [status,setStatus]=useState("");
+  async function run(action, success=""){
+    setBusy(true);setStatus("");
+    const result=await action();
+    setBusy(false);setStatus(result.ok?success:result.error);
+    return result.ok;
+  }
+  async function addFriend(event){
+    event.preventDefault();
+    if(await run(()=>fbSendFriendRequest(code),"Friend request sent."))setCode("");
+  }
+  return <section className="launch-controls" aria-labelledby="launch-friends">
+    <h2 id="launch-friends">Friends</h2>
+    <p>Share your code with someone you know.</p>
+    <div className="launch-user-safety"><code>{friendCode}</code>
+      <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(friendCode);setStatus("Friend code copied.");}catch{setStatus("Select and copy your friend code above.");}}}>Copy code</button></div>
+    <form className="launch-user-safety" onSubmit={addFriend}>
+      <input style={gl.input} value={code} maxLength={20} autoComplete="off" autoCapitalize="characters"
+        onChange={event=>setCode(event.target.value)} aria-label="Friend code" placeholder="20-character friend code"/>
+      <button type="submit" disabled={busy||code.trim().length!==20}>Send request</button>
+    </form>
+    {status&&<p role="status">{status}</p>}
+    {network.error&&<p role="alert">Your friends could not be loaded. <button type="button" onClick={onRetryNetwork}>Retry</button></p>}
+    {network.incoming.map(request=><div key={request.id} style={fr.requestRow}>
+      <strong>{request.username}</strong>
+      <button type="button" disabled={busy} onClick={()=>run(()=>fbRespondFriendRequest(currentUser,request.id,true))}>Accept</button>
+      <button type="button" disabled={busy} onClick={()=>run(()=>fbRespondFriendRequest(currentUser,request.id,false))}>Decline</button>
+      <UserSafety username={request.username}/>
+    </div>)}
+    {network.outgoing.map(request=><div key={request.id} style={fr.outgoingRow}>
+      <span>Request sent to {request.username}</span>
+      <button type="button" disabled={busy} onClick={()=>run(()=>fbCancelFriendRequest(request.id))}>Cancel</button>
+    </div>)}
+    {network.friends.map(friend=><div key={friend.id} style={gl.memberRow}>
+      <span>🌱 {friend.username}</span>
+      <UserSafety username={friend.username}/>
+      <button type="button" disabled={busy} onClick={()=>run(()=>fbRemoveFriend(currentUser,friend))}>Remove friend</button>
+    </div>)}
+  </section>;
 }
 
 const fr={
@@ -12679,297 +11528,118 @@ const fr={
   notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
 };
 
-function GroupLeaderboardPanel({ currentUser, subjects, onVisit, currentWeekKey }){
-  const inviteFromUrl=()=>new URLSearchParams(window.location.search).get("group")?.toUpperCase()||"";
-  const [groups,setGroups]=useState(null);
-  const [groupsError,setGroupsError]=useState("");
-  const [activeId,setActiveId]=useState(null);
+function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey }) {
+  const initialCode=()=>new URLSearchParams(location.search).get("groupInvite")||new URLSearchParams(location.search).get("group")||"";
+  const [groups,setGroups]=useState([]);
+  const [activeId,setActiveId]=useState("");
+  const [rows,setRows]=useState([]);
   const [view,setView]=useState("weekly");
-  const [weekOffset,setWeekOffset]=useState(1);
-  const [boards,setBoards]=useState({weekly:[],allTime:[]});
-  const [boardLoading,setBoardLoading]=useState(false);
-  const [boardError,setBoardError]=useState("");
-  const [pastBoard,setPastBoard]=useState([]);
-  const [pastLoading,setPastLoading]=useState(false);
-  const [pastError,setPastError]=useState("");
-  const [pastAttempt,setPastAttempt]=useState(0);
-  const [incomingInvites,setIncomingInvites]=useState([]);
-  const [invitesLoading,setInvitesLoading]=useState(true);
-  const [inviteLoadError,setInviteLoadError]=useState("");
-  const [pendingInvites,setPendingInvites]=useState([]);
-  const [form,setForm]=useState(inviteFromUrl()?"join":null);
-  const [groupName,setGroupName]=useState("");
-  const [inviteCode,setInviteCode]=useState(inviteFromUrl);
-  const [busy,setBusy]=useState(false);
+  const [weekOffset,setWeekOffset]=useState(0);
+  const [label,setLabel]=useState(GROUP_LABELS[0]);
+  const [code,setCode]=useState(initialCode);
   const [error,setError]=useState("");
-  const [copied,setCopied]=useState(false);
-  const [managing,setManaging]=useState(false);
-  const [editingGroup,setEditingGroup]=useState(false);
-  const [transferPickerOpen,setTransferPickerOpen]=useState(false);
-
-  const reload=useCallback(async preferredId=>{
-    const [groupResult,inbox]=await Promise.all([fbLoadGroups(currentUser),fbLoadGroupInvites(currentUser)]);
-    const next=groupResult.groups||[];
-    setGroups(next);
-    setGroupsError(groupResult.ok?"":groupResult.error);
-    setIncomingInvites(inbox.invites||[]);
-    setInviteLoadError(inbox.ok?"":inbox.error);
-    setInvitesLoading(false);
-    setActiveId(current=>{
-      const wanted=preferredId||current;
-      return next.some(g=>g.id===wanted)?wanted:(next[0]?.id||null);
-    });
-  },[currentUser]);
-  useEffect(()=>{reload();},[reload]);
-  const active=groups?.find(g=>g.id===activeId)||null;
+  const [boardError,setBoardError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [boardLoading,setBoardLoading]=useState(false);
+  const [status,setStatus]=useState("");
+  const active=groups.find(group=>group.id===activeId);
+  const week=weekKeyForOffset(view==="past"?weekOffset:0);
+  const refresh=useCallback(async preferred=>{
+    const result=await fbLoadGroups();
+    setLoading(false);
+    if(!result.ok){setError(result.error);return;}
+    setGroups(result.groups);
+    setActiveId(current=>result.groups.some(group=>group.id===(preferred||current))?(preferred||current):result.groups[0]?.id||"");
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
   useEffect(()=>{
     let live=true;
-    if(!active){setBoards({weekly:[],allTime:[]});setBoardError("");setPendingInvites([]);return;}
-    setBoardLoading(true);setBoardError("");
-    Promise.all([fbLoadGroupBoard(active,"weekly"),fbLoadGroupBoard(active,"allTime"),fbLoadPendingGroupInvites(active)]).then(([weekly,allTime,pending])=>{
-      if(live){
-        setBoards({weekly:weekly.rows||[],allTime:allTime.rows||[]});
-        setBoardError(weekly.ok&&allTime.ok?"":weekly.error||allTime.error);
-        setPendingInvites(pending);setBoardLoading(false);
-      }
+    setRows([]);setBoardError("");
+    if(!active?.id){setBoardLoading(false);return;}
+    setBoardLoading(true);
+    fbLoadGroupBoard(active,view,week.key).then(result=>{
+      if(!live)return;
+      setBoardLoading(false);
+      if(result.ok)setRows(result.rows);else setBoardError(result.error);
     });
     return()=>{live=false;};
-  },[active,currentWeekKey]);
-  useEffect(()=>{
-    let live=true;
-    if(view!=="past"||!active){setPastBoard([]);setPastError("");return;}
-    setPastLoading(true);setPastError("");
-    const selectedWeek=weekKeyForOffset(weekOffset);
-    fbLoadGroupBoard(active,"weekly",selectedWeek.key).then(result=>{
-      if(live){setPastBoard(result.rows||[]);setPastError(result.ok?"":result.error);setPastLoading(false);}
-    });
-    return()=>{live=false;};
-  },[active,view,weekOffset,currentWeekKey,pastAttempt]);
+  },[active,view,week.key,currentWeekKey]);
 
-  const run=async action=>{
-    if(busy)return null;
-    setBusy(true);setError("");
-    try{
-      const result=await action();
-      if(!result?.ok){setError(result?.error||"Something went wrong.");return null;}
-      return result;
-    }finally{setBusy(false);}
-  };
-  const create=async()=>{
-    const result=await run(()=>fbCreateGroup(currentUser,groupName));
-    if(!result)return;
-    setGroupName("");setForm(null);await reload(result.group.id);
-  };
-  const join=async()=>{
-    const result=await run(()=>fbJoinGroup(currentUser,inviteCode));
-    if(!result)return;
-    setInviteCode("");setForm(null);
-    const url=new URL(window.location.href);url.searchParams.delete("group");window.history.replaceState({},"",url);
-    await reload(result.group.id);
-  };
-  const acceptInvite=async invite=>{
-    const result=await run(()=>fbAcceptGroupInvite(currentUser,invite.id));
-    if(result)await reload(result.group.id);
-  };
-  const declineInvite=async invite=>{
-    const result=await run(()=>fbDeclineGroupInvite(currentUser,invite.id));
-    if(result)await reload(active?.id);
-  };
-  const cancelTargetedInvite=async invite=>{
-    const result=await run(()=>fbCancelGroupInvite(currentUser,active.id,invite.id));
-    if(result)await reload(active.id);
-  };
-  const shareInvite=async()=>{
-    if(!active?.inviteCode)return;
-    try{await navigator.clipboard.writeText(active.inviteCode);setCopied(true);setTimeout(()=>setCopied(false),1600);}
-    catch{setError(`Copy this code: ${active.inviteCode}`);}
-  };
-  const refreshInvite=async()=>{
-    const result=await run(()=>fbRefreshGroupInvite(currentUser,active));
-    if(result)await reload(active.id);
-  };
-  const leave=async()=>{
-    if(!window.confirm(`Leave ${active.name}?`))return;
-    const result=await run(()=>fbLeaveGroup(currentUser,active.id));
-    if(result)await reload();
-  };
-  const removeMember=async member=>{
-    if(!window.confirm(`Remove ${member} from this group?`))return;
-    const result=await run(()=>fbRemoveGroupMember(currentUser,active.id,member));
-    if(result)await reload(active.id);
-  };
-  const transfer=async nextOwner=>{
-    if(!nextOwner)return;
-    if(!window.confirm(`Make ${nextOwner} the owner?`))return;
-    const result=await run(()=>fbTransferGroup(currentUser,active.id,nextOwner));
-    if(result){setTransferPickerOpen(false);setManaging(false);await reload(active.id);}
-  };
-  const removeGroup=async()=>{
-    if(!window.confirm(`Delete ${active.name}? This removes the group for every member.`))return;
-    const result=await run(()=>fbDeleteGroup(currentUser,active));
-    if(result)await reload();
-  };
-  const owner=active&&canonUsername(active.owner)===canonUsername(currentUser);
-  const board=view==="past"?pastBoard:(boards[view]||[]);
-  const showBoardLoading=view==="past"?pastLoading:boardLoading;
-  const showBoardError=view==="past"?pastError:boardError;
-  const weeklyEligibility=groupRewardEligibility(active,boards.weekly);
-  const displayedWeek=view==="past"?weekKeyForOffset(weekOffset):weekKeyForOffset(0);
-  const displayedEligibility=groupRewardEligibility(active,view==="past"?pastBoard:boards.weekly);
-
-  if(groups===null)return <div style={{padding:"24px 0"}}><div className="sg-skeleton" style={{height:120}}/></div>;
-  return <div>
-    {groupsError&&<div style={gl.errorState} role="alert"><strong>Couldn't load groups</strong><span>{groupsError}</span><button style={gl.retryBtn} onClick={()=>reload()}>Try again</button></div>}
-
-    {!groupsError&&groups.length>1&&<div style={gl.groupTabs}>
-      {groups.map(g=><button key={g.id} style={{...gl.groupTab,...(g.id===activeId?gl.groupTabOn:{})}} onClick={()=>{setActiveId(g.id);setManaging(false);setEditingGroup(false);setError("");}}>{g.name}</button>)}
+  async function change(action,data={}){
+    setBusy(true);setError("");setStatus("");
+    const result=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
+    if(result.ok){if(action==="join")setCode("");await refresh(result.group?.id);}
+    else setError(result.error);
+    setBusy(false);
+  }
+  return <section className="launch-controls" aria-labelledby="launch-groups">
+    <h2 id="launch-groups">Private study groups</h2>
+    {error&&<p role="alert">{error}</p>}
+    {status&&<p role="status">{status}</p>}
+    {loading&&<p role="status">Loading groups…</p>}
+    {groups.length>0&&<div className="launch-user-safety" aria-label="Your groups">
+      {groups.map(group=><button type="button" aria-pressed={group.id===activeId} key={group.id}
+        onClick={()=>setActiveId(group.id)}>{group.name}</button>)}
     </div>}
-
     {active&&<>
-      <div style={gl.headCard}>
-        <div style={gl.name}>{active.name}</div>
-        <button style={gl.detailsBtn} onClick={()=>{setManaging(v=>!v);setEditingGroup(false);}} aria-expanded={managing}>
-          {managing?"Hide details":"Group details"} <span style={gl.detailsIcon} aria-hidden="true">i</span>
-        </button>
-      </div>
-
-      {managing&&<div style={gl.manageCard}>
-        <div style={gl.groupSummary}>
-          <div style={gl.summaryLabel}>GROUP OVERVIEW</div>
-          <div style={gl.summaryStats}>
-            <span style={gl.summaryStat}><b>{active.members?.length||0}</b> members</span>
-            <span style={{...gl.summaryStat,...gl.summaryStatSeparated}}><b>{weeklyEligibility.participantCount}</b> participating this week</span>
-          </div>
-        </div>
-        <div style={gl.inviteCard}>
-          <div>
-            <div style={gl.inviteLabel}>PERMANENT GROUP CODE</div>
-            <div style={gl.inviteCode}>{active.inviteCode||"—"}</div>
-            <div style={gl.inviteHint}>Share this code with people you want in this leaderboard.</div>
-          </div>
-          <button style={gl.copyBtn} onClick={shareInvite} disabled={!active.inviteCode}>{copied?"Copied ✓":"Copy code"}</button>
-        </div>
-        {pendingInvites.length>0&&<div style={gl.pendingList}>
-          <div style={gl.sectionLabel}>EARLIER USERNAME INVITES</div>
-          {pendingInvites.map(invite=><div key={invite.id} style={gl.pendingRow}>
-            <span style={gl.pendingName}>{invite.invitedUser}</span>
-            <span style={gl.pendingSender}>by {invite.createdBy}</span>
-            {(owner||canonUsername(invite.createdBy)===canonUsername(currentUser))&&<button style={gl.cancelInviteBtn} onClick={()=>cancelTargetedInvite(invite)} disabled={busy}>Cancel</button>}
-          </div>)}
-        </div>}
-        <div style={gl.manageTitle}>Members</div>
-        <div style={gl.memberList}>
-          {(active.members||[]).map(member=><div key={member} style={gl.memberRow}>
-            <span>{member}{canonUsername(member)===canonUsername(active.owner)&&<span style={gl.ownerTag}>owner</span>}</span>
-            {owner&&editingGroup&&canonUsername(member)!==canonUsername(currentUser)&&<button style={gl.removeBtn} onClick={()=>removeMember(member)} disabled={busy}>Remove</button>}
-          </div>)}
-        </div>
-        {owner ? <>
-          <button style={gl.editGroupBtn} onClick={()=>setEditingGroup(v=>!v)} aria-expanded={editingGroup}>
-            {editingGroup?"Finish editing":"Edit group"} <span aria-hidden="true">{editingGroup?"⌃":"⌄"}</span>
-          </button>
-          {editingGroup&&<div style={gl.ownerEditArea}>
-            {active.members?.length>1&&<div style={gl.transferSection}>
-              <button style={gl.transferPicker} onClick={()=>setTransferPickerOpen(value=>!value)} aria-expanded={transferPickerOpen}>
-                <span>Transfer ownership</span><span aria-hidden="true">{transferPickerOpen?"×":"+"}</span>
-              </button>
-              {transferPickerOpen&&<div style={gl.transferChoices}>
-                <div style={gl.transferHint}>Choose a member to become owner.</div>
-                {active.members.filter(m=>canonUsername(m)!==canonUsername(currentUser)).map(member=><button key={member} style={gl.transferChoice} onClick={()=>transfer(member)} disabled={busy}>
-                  <span>{member}</span><span>Make owner</span>
-                </button>)}
-              </div>}
-            </div>}
-            <div style={gl.dangerRow}>
-              <button style={gl.mutedBtn} onClick={refreshInvite} disabled={busy}>Replace invite</button>
-              <button style={gl.dangerBtn} onClick={removeGroup} disabled={busy}>Delete group</button>
-            </div>
+      <h3>{active.name}</h3>
+      {active.inviteCode&&<div className="launch-user-safety"><span>Invite code</span> <code>{active.inviteCode}</code>
+        <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(active.inviteCode);setStatus("Group code copied.");}catch{setStatus("Select and copy the group code above.");}}}>Copy code</button></div>}
+      <details>
+        <summary>Members and group settings</summary>
+        {active.members.map(member=><div style={gl.memberRow} key={member}>
+          <span>🌱 {member}{member===active.owner?" · Owner":""}</span>
+          {member!==currentUser&&<UserSafety username={member} groupId={active.id} onBlock={()=>refresh(active.id)}/>}
+          {active.owner===currentUser&&member!==currentUser&&<div className="launch-user-safety">
+            <button type="button" disabled={busy} onClick={()=>window.confirm(`Remove ${member} from this group?`)&&change("remove",{username:member})}>Remove</button>
+            <button type="button" disabled={busy} onClick={()=>window.confirm(`Make ${member} the group owner?`)&&change("transfer",{username:member})}>Make owner</button>
           </div>}
-        </> : <div style={gl.dangerRow}><button style={gl.leaveBtn} onClick={leave} disabled={busy}>Leave group</button></div>}
-      </div>}
-
-
+        </div>)}
+        <div className="launch-user-safety">
+          {active.owner===currentUser?<><button type="button" disabled={busy} onClick={()=>change("refresh")}>Replace invite</button>
+            <button type="button" disabled={busy} onClick={()=>window.confirm("Delete this group for all members?")&&change("delete")}>Delete group</button></>
+            : <button type="button" disabled={busy} onClick={()=>change("leave")}>Leave group</button>}
+        </div>
+      </details>
       <div style={S.toggleRow}>
-        {[["weekly","This Week"],["allTime","All Time"],["past","History"]].map(([id,label])=><button key={id}
-          style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}} onClick={()=>setView(id)}>{label}</button>)}
+        {[["weekly","This week"],["allTime","All time"],["past","Past weeks"]].map(([id,title])=>
+          <button type="button" key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}} aria-pressed={view===id}
+            onClick={()=>{setView(id);if(id==="past")setWeekOffset(1);}}>{title}</button>)}
       </div>
       {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
-      {view!=="allTime"&&(view!=="past"||!pastLoading)&&<WeeklyGroupRewardCard group={active} weeklyEntries={view==="past"?pastBoard:boards.weekly}
-        rewardDate={displayedWeek.weekStart} historical={view==="past"}/>
-      }
-      <div style={gl.boardBar}>
-        <span>{view==="allTime"?"All-time standings":view==="past"?"Past standings":"Weekly standings"}</span>
-        <span>{view==="allTime"?"Since joining Lumora":displayedWeek.rangeLabel}</span>
-      </div>
-      {!showBoardLoading&&showBoardError&&<div style={gl.errorState} role="alert"><strong>Couldn't load standings</strong><span>{showBoardError}</span><button style={gl.retryBtn} onClick={()=>view==="past"?setPastAttempt(attempt=>attempt+1):reload(active.id)}>Try again</button></div>}
-      {!showBoardError&&<LeaderboardRows entries={board} currentUser={currentUser} subjects={subjects} onVisit={onVisit} loading={showBoardLoading}
-        emptyTitle={view==="weekly"?"No focus time this week":view==="past"?"No focus time that week":"No all-time focus time yet"}
-        emptyBody={view==="weekly"?"Complete a session to enter this week's ranking.":view==="past"?"No group members recorded focus time during this week.":"Group members appear here after completing a session."}/>
-      }
-      {!showBoardLoading&&!showBoardError&&(view==="allTime"||displayedEligibility.eligible)&&<div style={{...gl.badgeNote,...(view!=="allTime"?gl.rewardEligibleNote:{})}}>
-        {view==="allTime"
-          ? "📚 All-time totals show this group's full study history and do not affect weekly rewards."
-          : view==="past"
-            ? "🏆 This group reached reward eligibility for this week. The podium used that week's rotating prize plan."
-            : "🏆 This group is reward eligible. The top three receive this week's rotating prizes after Monday's 4:00 am reset. Each user can receive one group prize, from their biggest eligible group."}
-      </div>}
-
-
+      {boardError&&<p role="alert">{boardError}</p>}
+      {!boardError&&!boardLoading&&view!=="allTime"&&<WeeklyGroupRewardCard group={active} weeklyEntries={rows} rewardDate={week.weekStart} historical={view==="past"}/>}
+      {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}/>}
     </>}
-
-    {invitesLoading&&<div style={gl.inviteInbox}><div className="sg-skeleton" style={{height:54}}/></div>}
-    {!invitesLoading&&incomingInvites.length>0&&<div style={gl.inviteInbox}>
-      <div style={gl.sectionLabel}>PENDING INVITATIONS</div>
-      {incomingInvites.map(invite=><div key={invite.id} style={gl.incomingRow}>
-        <div style={gl.incomingIcon}>🏫</div>
-        <div style={gl.incomingText}>
-          <div style={gl.incomingName}>{invite.groupName||"Private group"}</div>
-          <div style={gl.incomingMeta}>Invited by {invite.createdBy}</div>
-        </div>
-        <button style={gl.acceptBtn} onClick={()=>acceptInvite(invite)} disabled={busy}>Accept</button>
-        <button style={gl.declineBtn} onClick={()=>declineInvite(invite)} disabled={busy} aria-label={`Decline invitation to ${invite.groupName||"group"}`}>×</button>
-      </div>)}
-    </div>}
-    {inviteLoadError&&<div style={gl.error} role="alert">{inviteLoadError}</div>}
-
-    {!groupsError&&!active&&<div style={gl.emptyCard}><div style={{fontSize:30}}>🌱</div><div style={gl.emptyTitle}>Start a private group</div><div style={gl.emptyBody}>Create one for classmates or enter an invite from someone you know.</div></div>}
-
-    {error&&<div style={gl.error} role="alert">{error}</div>}
-    {form==="create"&&<div style={gl.formCard}>
-      <div style={gl.manageTitle}>Create a group leaderboard</div>
-      <div style={gl.formHint}>Choose a name. Lumora will create the permanent eight-character code for you.</div>
-      <input style={gl.input} value={groupName} maxLength={24} onChange={e=>setGroupName(e.target.value)} placeholder="Group name" autoFocus/>
-      <div style={gl.formActions}><button style={gl.mutedBtn} onClick={()=>{setForm(null);setError("");}}>Cancel</button><button style={gl.primaryBtn} onClick={create} disabled={busy}>{busy?"Creating…":"Create"}</button></div>
-    </div>}
-    {form==="join"&&<div style={gl.formCard}>
-      <div style={gl.manageTitle}>Join a group leaderboard</div>
-      <div style={gl.formHint}>Enter the code shared by the group owner.</div>
-      <input style={{...gl.input,textTransform:"uppercase",letterSpacing:2,fontWeight:800}} value={inviteCode} maxLength={8} onChange={e=>setInviteCode(e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g,""))} placeholder="8-character code" autoFocus/>
-      <div style={gl.formActions}><button style={gl.mutedBtn} onClick={()=>{setForm(null);setError("");}}>Cancel</button><button style={gl.primaryBtn} onClick={join} disabled={busy}>{busy?"Joining…":"Join"}</button></div>
-    </div>}
-    {!groupsError&&!form&&groups.length<GROUP_MAX_PER_USER&&<div style={gl.actionRow}>
-      <button style={gl.secondaryBtn} onClick={()=>{setForm("create");setError("");}}>＋ Create group</button>
-      <button style={gl.secondaryBtn} onClick={()=>{setForm("join");setError("");}}>⌁ Enter invite</button>
-    </div>}
-  </div>;
+    {groups.length<GROUP_MAX_PER_USER&&<>
+      <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
+        <label>Group label <select value={label} onChange={event=>setLabel(event.target.value)}>
+          {GROUP_LABELS.map(name=><option key={name}>{name}</option>)}
+        </select></label>
+        <button type="submit" disabled={busy}>Create group</button>
+      </form>
+      <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("join",{code});}}>
+        <input style={gl.input} aria-label="Private group invite code" placeholder="8-character group code"
+          value={code} maxLength={8} onChange={event=>setCode(event.target.value.toUpperCase())}/>
+        <button type="submit" disabled={busy||code.trim().length!==8}>Join group</button>
+      </form>
+    </>}
+  </section>;
 }
 
-function LeaderboardHub({data,currentUser,loading,subjects,onVisit,currentWeekKey,network,onRetryNetwork}){
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork}){
   const [section,setSection]=useState("groups");
-  return <div>
-    <div style={{...S.toggleRow,marginBottom:12}}>
-      <button style={{...S.toggleBtn,...(section==="groups"?S.toggleBtnActive:{})}} onClick={()=>setSection("groups")}>🔐 Groups</button>
-      <button style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}} onClick={()=>setSection("friends")}>
-        <span style={fr.friendTabLabel}>👥 Friends</span>
-        {network.incoming.length>0&&<span className="sg-notification-count" aria-label={`${network.incoming.length} incoming friend requests`}>
-          {network.incoming.length>9?"9+":network.incoming.length}
-        </span>}
-      </button>
+  return <><CommunityAccess>{account=><>
+    <div style={S.toggleRow}>
+      <button type="button" style={{...S.toggleBtn,...(section==="groups"?S.toggleBtnActive:{})}}
+        aria-pressed={section==="groups"} onClick={()=>setSection("groups")}>Groups</button>
+      <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
+        aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
     </div>
-    {section==="groups"
-      ? <GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} onVisit={onVisit} currentWeekKey={currentWeekKey}/>
-      : <FriendsLeaderboardPanel data={data} currentUser={currentUser} loading={loading} subjects={subjects} onVisit={onVisit} network={network} currentWeekKey={currentWeekKey} onRetryNetwork={onRetryNetwork}/>}
-  </div>;
+    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}/>
+      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode}/>}
+  </>}</CommunityAccess><ModerationQueue/></>;
 }
 
 const MemoLeaderboardHub=memo(LeaderboardHub);
@@ -12997,8 +11667,8 @@ const gl={
 // small tab with the stage name and the hour range that unlocks it.
 const MILESTONE_STAGES = [
   { name:"Infant",              min:0,    max:5, image:"/Images/Infant - No Backgorund.png", displayScale:1.62 },
-  { name:"Primary School Student", min:5, max:15, image:"/Images/Primary school student - No Background.png", displayScale:1.74, displayOffsetX:4 },
-  { name:"High School Student", min:15,   max:40, image:"/Images/High School Student - No Background.png", displayScale:2, displayOffsetY:-18 },
+  { name:"Independent Learner", min:5, max:15, image:ONBOARDING_PROGRESS_IMAGE, displayScale:1.74, displayOffsetX:4 },
+  { name:"Focused Learner", min:15,   max:40, image:ONBOARDING_EDUCATION_IMAGE, displayScale:2, displayOffsetY:-18 },
   { name:"University Student",  min:40,   max:100, image:"/Images/University student - No background.png", displayScale:2, displayOffsetY:-18 },
   { name:"School Teacher",      min:100,  max:200, image:"/Images/School Teacher - No background.png", displayScale:2, displayOffsetY:-18 },
   { name:"Researcher",          min:200,  max:500, image:"/Images/Researcher - No Background.png", displayScale:2, displayOffsetY:-18 },
@@ -13211,12 +11881,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [authReady,setAuthReady]=useState(false);
   const [redirectSocialUser,setRedirectSocialUser]=useState(null);
   const [redirectAuthError,setRedirectAuthError]=useState("");
+  const [accountHydrationError,setAccountHydrationError]=useState("");
+  const [authHydrationAttempt,setAuthHydrationAttempt]=useState(0);
   const onboardingReplayRef=useRef(false);
+  const onboardingAnswersPendingRef=useRef(false);
   const [onboardingStep,setOnboardingStep]=useState(()=>
     !lsRaw(LS_USER,lsRaw("ascendu_username",""))&&lsRaw(LS_ONBOARDING_COMPLETE,"")!=="1"?1:0
   );
+  const onboardingStepRef=useRef(onboardingStep);
+  onboardingStepRef.current=onboardingStep;
   const [onboardingDirection,setOnboardingDirection]=useState(1);
-  const [onboardingAnswers,setOnboardingAnswers]=useState({educationStage:"",referralSource:"",studyHours:"",studyGoals:[]});
+  const [onboardingAnswers,setOnboardingAnswers]=useState(()=>{
+    const saved=lsGet(LS_ONBOARDING_ANSWERS,{});
+    return {
+      educationStage:typeof saved?.educationStage==="string"?saved.educationStage:"",
+      referralSource:typeof saved?.referralSource==="string"?saved.referralSource:"",
+      studyHours:typeof saved?.studyHours==="string"?saved.studyHours:"",
+      studyGoals:Array.isArray(saved?.studyGoals)?saved.studyGoals:[],
+    };
+  });
+  useEffect(()=>{lsSet(LS_ONBOARDING_ANSWERS,onboardingAnswers);},[onboardingAnswers]);
   const [subjects,setSubjects]=useState(()=>lsGet(LS_SUBJECTS,DEFAULT_SUBJECTS).map(item=>({...item,label:capitalizeSubjectLabel(item.label)})));
   const [subject,setSubject]=useState(()=>lsRaw(LS_SUBJECT,"math"));
   const [mode,setMode]=useState(()=>lsRaw(LS_MODE,"stopwatch"));
@@ -13228,22 +11912,25 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [elapsed,setElapsed]=useState(0);
   const [tab,setTab]=useState("timer");
   const studyWeekKey=weekRolloverToken;
-  const [lb,setLb]=useState({weekly:[],allTime:[]});
   const [loading,setLoading]=useState(false);
   const [toast,setToast]=useState(null);
+  const showToastRef=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
   const [editMode,setEditMode]=useState(false);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
   const [subjScrollRef] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
-  const walletCoins=DEV_UNLIMITED_COINS?DEV_COIN_BALANCE:coins;
+  const walletCoins=coins;
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
   const [showShop,setShowShop]=useState(false);
   const [showExamModal,setShowExamModal]=useState(false);
   const [editingAssessmentIndex,setEditingAssessmentIndex]=useState(null);
   const [assessmentError,setAssessmentError]=useState("");
   const [exams,setExams]=useState(()=>lsGet(LS_EXAMS,[]));
+  const [studioData,setStudioData]=useState(null);
+  const [wardrobe,setWardrobe]=useState([]);
+  const sessionLook=useRef({});
   const [activeSkin,setActiveSkin]=useState(()=>{
     const savedSkin=lsRaw(LS_SKIN,"default");
     return savedSkin!=="default"&&TREE_SKINS.some(skin=>skin.id===savedSkin)?savedSkin:DEFAULT_STARTER_SKIN;
@@ -13271,7 +11958,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [presence,setPresence]=useState([]);                        // accepted friends online now
   const [friendNetwork,setFriendNetwork]=useState({friends:[],incoming:[],outgoing:[],loading:true,error:""});
   const [friendNetworkAttempt,setFriendNetworkAttempt]=useState(0);
-  const [groupPresencePeers,setGroupPresencePeers]=useState([]);
   const [showTargets,setShowTargets]=useState(false);
   const [decorations,setDecorations]=useState(()=>lsGet(LS_DECOR,[]));   // owned decoration ids
   const [gardenLayout,setGardenLayout]=useState(()=>lsGet(LS_GARDEN_LAYOUT,{}));
@@ -13319,7 +12005,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [profileAchievementGallery,setProfileAchievementGallery]=useState(false);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
-  const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:true});
+  const [ageGate,setAgeGate]=useState(false);
+  const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
   const [visiting,setVisiting]=useState(null);        // username whose garden we're viewing
   const [accountFromMenu,setAccountFromMenu]=useState(false);
   const [sessionsFromMenu,setSessionsFromMenu]=useState(false);
@@ -13375,13 +12062,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
         if(localStorage.getItem("lumora_social_redirect_pending"))return;
-        setUser(null);setAuthReady(true);return;
+        setUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       try{
         // A Firestore read can remain pending indefinitely in embedded
-        // browsers. Never let profile hydration hold the entire app on its
-        // splash screen: either resolve the username promptly or continue to
-        // the username-completion screen for this authenticated account.
+        // browsers. Bound account lookup so it cannot hold the splash screen
+        // forever; on failure, pause account setup rather than treating a
+        // returning user as a new account.
+        const eligibility=await withTimeout(getDocFromServer(doc(db,"launch_accounts",firebaseUser.uid)),8000,"Account eligibility lookup timed out.");
+        if(!active||auth.currentUser?.uid!==firebaseUser.uid)return;
+        if(!eligibility.data()?.eligible){
+          setUser(null);setAgeGate(true);setAccountHydrationError("");return;
+        }
+        setAgeGate(false);
         let cachedPrefsPromise=null;
         const username=await withTimeout((async()=>{
           const cached=canonUsername(lsRaw(LS_USER,lsRaw("ascendu_username","")));
@@ -13391,9 +12084,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             // them sequentially made the branded startup wait for two network
             // round trips even when the cached username was correct.
             cachedPrefsPromise=withTimeout(fbLoadPrefs(cached),8000,"Account preferences lookup timed out.")
-              .catch(error=>{console.error("Lumora preferences hydration error:",error);return null;});
-            const mapping=await getDoc(doc(db,"usernames",cached));
-            if(mapping.exists()&&mapping.data().uid===firebaseUser.uid){
+              .catch(error=>{console.error("Lumora preferences hydration error:",error);return PREFS_READ_FAILED;});
+            const mapping=await getDoc(doc(db,"usernames",cached)).catch(error=>{
+              if(error.code==="permission-denied")return null;
+              throw error;
+            });
+            if(mapping?.exists()&&mapping.data().uid===firebaseUser.uid){
               return mapping.data().displayName||cached;
             }
           }
@@ -13407,21 +12103,25 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             ? {username:canonical,promise:cachedPrefsPromise}
             : null;
           lsSetR(LS_USER,canonical);setUser(canonical);
+          void fbEnsureUsernameDirectory(canonical);
+          setAccountHydrationError("");
           // A previously authenticated account has already passed first-run
           // onboarding, even when this browser has no local completion flag.
           lsSetR(LS_ONBOARDING_COMPLETE,"1");
           if(!onboardingReplayRef.current)setOnboardingStep(0);
         }else{
           setUser(null);
+          setAccountHydrationError("");
           setRedirectSocialUser(firebaseUser);
-          setOnboardingStep(0);
+          if(!onboardingStepRef.current)setOnboardingStep(0);
         }
       }catch(error){
         console.error("Lumora account hydration error:",error);
         if(active){
           setUser(null);
-          setRedirectSocialUser(firebaseUser);
-          setRedirectAuthError("You're signed in. Please choose a username to finish setting up your account.");
+          setRedirectSocialUser(null);
+          setRedirectAuthError("");
+          setAccountHydrationError("Your Firebase sign-in is still active, but Lumora could not verify the account mapping. Retry before creating or changing any account details.");
           setOnboardingStep(0);
         }
       }finally{
@@ -13429,7 +12129,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       }
     });
     return ()=>{active=false;unsubscribe();};
-  },[]);
+  },[authHydrationAttempt]);
 
   // Lumora uses a single light appearance across the app and backgrounds.
   useEffect(()=>{
@@ -13521,7 +12221,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   useEffect(()=>{
     const currentUid=auth.currentUser?.uid;
     if(!user||!prefsReady||!currentUid){setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:!!user,error:""});return;}
-    const connections=query(collection(db,"friend_connections"),where("userUids","array-contains",currentUid));
+    const connections=query(collection(db,"friend_connections"),
+      or(where("requesterUid","==",currentUid),where("recipientUid","==",currentUid)));
     return onSnapshot(connections,snapshot=>{
       const next=friendNetworkFromConnections(snapshot.docs.map(item=>({id:item.id,...item.data()})),currentUid);
       setFriendNetwork({...next,loading:false,error:""});
@@ -13537,12 +12238,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     // Otherwise a fast login switch can briefly advertise the previous
     // account's cached subject under the newly logged-in username.
     if(!user || !prefsReady) return;
-    if(privacyPrefs.sharePresence===false){fbClearPresence(user);return;}
+    if(privacyPrefs.sharePresence!==true){fbClearPresence(user);return;}
     const earningFocus=timerStyle!=="pomodoro"||pomodoroRef.current.phase==="focus";
     const publish=()=>{
       const status=running&&paused?"paused":running&&!paused&&earningFocus?"studying":"online";
-      const subj = subjects.find(s=>s.id===subject) || subjects[0];
-      fbHeartbeat(user,status,subj?.label,subj?.emoji,subj?.color);
+      fbHeartbeat(user,status);
     };
     publish();
     const hb=setInterval(publish,45*1000);
@@ -13558,31 +12258,21 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return ()=>window.removeEventListener("pagehide", onUnload);
   },[user]);
 
-  // A group member is allowed to see presence only from people who currently
-  // share that group. These grants are refreshed here for existing groups as
-  // well as newly joined groups.
+  const presenceSubscriptions=useRef(null);
   useEffect(()=>{
-    if(!user||!prefsReady)return;
-    let active=true;
-    (async()=>{
-      const result=await fbLoadGroups(user);
-      const peers=await fbEnsureGroupPresenceAccess(user,result.groups||[]);
-      if(active)setGroupPresencePeers(peers);
-    })();
-    return()=>{active=false;};
-  },[user,prefsReady,tab]);
-
-  // Poll only friends and current group peers' small presence documents.
+    if(!user||!prefsReady){setPresence([]);return;}
+    const manager=createPresenceSubscriptions({
+      subscribe:(username,onRecord,onError)=>onSnapshot(doc(db,"presence",username),
+        snap=>onRecord(snap.exists()?normalizePresenceRecord(snap.data()):null),onError),
+      onValue:setPresence,ttl:PRESENCE_TTL,
+    });
+    presenceSubscriptions.current=manager;
+    return()=>{manager.dispose();presenceSubscriptions.current=null;};
+  },[user,prefsReady]);
   useEffect(()=>{
-    if(!user || !prefsReady) return;
-    const contacts=[...friendNetwork.friends,...groupPresencePeers].filter((contact,index,list)=>
-      list.findIndex(item=>normalizeFriendUsername(item?.username||item)===normalizeFriendUsername(contact?.username||contact))===index);
-    let active = true;
-    const load = async ()=>{ const p = await fbLoadFriendPresence(contacts); if(active) setPresence(p); };
-    load();
-    const iv = setInterval(load, 30*1000);
-    return ()=>{ active=false; clearInterval(iv); };
-  },[user,prefsReady,tab,running,friendNetwork.friends,groupPresencePeers]);
+    presenceSubscriptions.current?.setContacts(friendNetwork.friends
+      .map(contact=>normalizeFriendUsername(contact?.username||contact)).filter(Boolean));
+  },[user,prefsReady,friendNetwork.friends]);
   const intervalRef  = useRef(null);
   const startTimeRef = useRef(null);
   const baseElapsed  = useRef(0);
@@ -13709,17 +12399,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setElapsed(0);baseElapsed.current=0;
   };
 
-  const loadLB=useCallback(async()=>{
-    setLoading(true);
-    const data = await fbLoadLeaderboard();
-    setLb(data);
-    setLoading(false);
-  },[]);
-
-  useEffect(()=>{
-    if(user&&prefsReady&&tab==="leaderboard")loadLB();
-  },[studyWeekKey,user,prefsReady,tab,loadLB]);
-
   // Wall-clock elapsed — immune to browser tab throttling
   const getTrueElapsed = useCallback(() => {
     if (!startTimeRef.current) return baseElapsed.current;
@@ -13730,7 +12409,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const task=activeTaskRef.current;
     return {
       subject,mode,duration,startTs:startTimeRef.current,sessionStartTs:sessionStartRef.current,
-      base:baseElapsed.current,paused:!!paused,skin:activeSkin,
+      base:baseElapsed.current,paused:!!paused,...sessionLook.current,
       subjectSegmentMarkers:subjectSegmentMarkersRef.current,
       sessionId:sessionIdRef.current,username:canonUsername(user),tabId:tabIdRef.current,hb:Date.now(),
       timerMode:timerStyle,
@@ -13901,7 +12580,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const startedToday=startOfDay(new Date(completedStartTs)).getTime()===startOfDay(new Date()).getTime();
     const firstToday = startedToday&&todaySecs===0; // don't call a pre-midnight session today's first
     setLoading(true);
-    const saveResult=await fbSaveSession(user,subject,secs,activeSkin,{
+    const saveResult=await fbSaveSession(user,subject,secs,sessionLook.current.skin,{
+      avatar:sessionLook.current.avatar,
       sessionId:sessionIdRef.current,
       startTs: completedStartTs,
       endTs: Date.now(),
@@ -13909,7 +12589,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       goalSecs: completedTimerMode==="pomodoro" ? completedPomo.focusLengthMinutes*60 : mode==="timer" ? duration : 0,
       mode:completedTimerMode==="pomodoro"?"timer":mode,
       timerMode:completedTimerMode,
-      ...getCompletedCharacterStageMeta(activeSkin,secs),
+      ...getCompletedCharacterStageMeta(sessionLook.current.skin,secs),
       subjectSegments:completedSubjectSegments(secs),
       ...(completedTimerMode==="pomodoro"?{
         completedRounds:completedPomo.completedRounds,
@@ -13922,7 +12602,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(!saveResult?.ok){
       // A different tab/device may have changed the wallet while this save was
       // in flight. Restore from Firestore, not from an older render snapshot.
-      const prefs=await fbLoadPrefs(user);
+      const prefs=await fbLoadPrefs(user).catch(()=>null);
       const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
       setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);setLoading(false);
       showToast("Couldn't save yet — your session is kept safely for recovery");
@@ -13934,14 +12614,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionStartRef.current=null;
     activeTaskRef.current=null;
     setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-    await loadLB();
     const fresh = await loadTodaySecs();
     setLoading(false);
     setShowComplete({secs,coinsEarned,subjectObj:subj,streak:fresh.streak,streakExtended:firstToday&&fresh.streak>0,
       timerMode:completedTimerMode,pomodoro:completedTimerMode==="pomodoro"?completedPomo:null,task:completedTask||null});
     }catch(e){
       console.error("Session finalization failed:",e);
-      const prefs=await fbLoadPrefs(user);
+      const prefs=await fbLoadPrefs(user).catch(()=>null);
       const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
       setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);
       showToast("Couldn't save yet — your session is kept safely for recovery");
@@ -14026,6 +12705,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       if(isLiveElsewhere(a, tabIdRef.current)) return;
       recoveredRef.current=true;
       try{
+        sessionLook.current={skin:a.skin,...(a.skin===STUDIO?{avatar:snapshotOf(a.avatar)}:{})};
         if(a.timerMode==="pomodoro"||a.pomodoro){
           const restored=sanitizePomodoroState(a.pomodoro||{});
           const fullPlanSeconds=(restored.focusLengthMinutes*restored.plannedRounds+
@@ -14046,7 +12726,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               timerMode:"pomodoro",pomodoro:advanced.state,finalizing:true,finalFocusSeconds:secs,
               sessionId:recoverySessionId,tabId:recoveryOwner,hb:Date.now(),
             }));
-            const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{
+            const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
               sessionId:recoverySessionId,startTs:a.sessionStartTs||Date.now()-secs*1000,endTs:Date.now(),
               goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",
               ...getCompletedCharacterStageMeta(a.skin,secs),
@@ -14056,7 +12736,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               ...(recoveredTask?{taskId:recoveredTask.id,taskTitle:recoveredTask.title}:{}),
             },coinsEarned);
             if(!saveResult?.ok){
-              const prefs=await fbLoadPrefs(user),restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
+              const prefs=await fbLoadPrefs(user).catch(()=>null),restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
               if(!cancelled){setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);showToast("Pomodoro recovery is saved — we’ll retry next time");}
               return;
             }
@@ -14064,7 +12744,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
             if(cancelled)return;
             setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-            await Promise.all([loadLB(),loadTodaySecs()]);
+            await loadTodaySecs();
             showToast(`🌱 Recovered ${fmtMins(secs)} of Pomodoro focus (+${coinsEarned} 🪙)`);
             return;
           }
@@ -14072,7 +12752,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           pomodoroRef.current=advanced.state;setPomodoro(advanced.state);
           setTimerStyle("pomodoro");lsSetR(LS_TIMER_STYLE,"pomodoro");
           if(subjects.some(item=>item.id===a.subject)){setSubject(a.subject);lsSetR(LS_SUBJECT,a.subject);}
-          if(TREE_SKINS.some(item=>item.id===a.skin)){setActiveSkin(a.skin);lsSetR(LS_SKIN,a.skin);}
+          // Use the recovered session appearance independently of the equipped skin.
           sessionStartRef.current=a.sessionStartTs||Date.now();
           sessionIdRef.current=recoverySessionId;
           activeTaskRef.current=recoveredTask;
@@ -14102,7 +12782,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             sessionStartTs:a.sessionStartTs,
             sessionId:recoverySessionId,tabId:recoveryOwner,hb:Date.now(),
           }));
-          const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{
+          const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
             sessionId:recoverySessionId,
             startTs:a.sessionStartTs||Date.now()-secs*1000,
             endTs:Date.now(),
@@ -14112,7 +12792,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
           },coinsEarned);
           if(!saveResult?.ok){
-            const prefs=await fbLoadPrefs(user);
+            const prefs=await fbLoadPrefs(user).catch(()=>null);
             const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
             if(!cancelled){setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);showToast("Recovery is still saved — we'll retry next time");}
             return;
@@ -14121,7 +12801,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
           if(cancelled) return;
           setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-          await Promise.all([loadLB(),loadTodaySecs()]);
+          await loadTodaySecs();
           if(!cancelled) showToast(`🌱 Recovered ${fmtMins(secs)} from your last session (+${coinsEarned} 🪙)`);
         } else localStorage.removeItem(LS_ACTIVE);
       }catch(e){ console.error("Session recovery failed:", e); }
@@ -14169,6 +12849,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     baseElapsed.current=0;
     startTimeRef.current=null;
     goalChimedRef.current=false;
+    sessionLook.current={skin:activeSkin,...(activeSkin===STUDIO?{avatar:snapshotOf(studioData?.look)}:{})};
     sessionStartRef.current=Date.now();   // wall-clock start, for analytics
     sessionIdRef.current=`session_${genTabId()}`;
     pauseCountRef.current=0;
@@ -14233,6 +12914,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if((running||paused)&&!allowDuringFocus){queuedToastRef.current=msg;return;}
     setToast(msg);setTimeout(()=>setToast(null),3000);
   };
+  showToastRef.current=showToast;
+  useEffect(()=>{
+    const reportSaveFailure=()=>showToastRef.current?.("This change could not be saved to your account. Check your connection and try again.",true);
+    window.addEventListener("lumora-cloud-save-failed",reportSaveFailure);
+    return()=>window.removeEventListener("lumora-cloud-save-failed",reportSaveFailure);
+  },[]);
   useEffect(()=>{
     if(!running&&!paused&&queuedToastRef.current){
       const next=queuedToastRef.current;queuedToastRef.current="";
@@ -14247,6 +12934,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // "Daisy" and "daisy" silently become two different people to Firestore.
   const handleLogin=(u,p)=>{
     const uname=canonUsername(u);
+    setAccountHydrationError("");setStudioData(null);setWardrobe([]);
+    if(onboardingStep>0&&!onboardingReplayRef.current)onboardingAnswersPendingRef.current=true;
+    void fbEnsureUsernameDirectory(uname);
     prefsLoadedRef.current=false;
     recoveredRef.current=false;
     rewardCheckedWeekRef.current="";
@@ -14291,7 +12981,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         setAuthReady(true);
         return;
       }
-      handleLogin(result.username,"");
     });
     return()=>{active=false;};
   // The redirect is consumed once per full page load; caching in
@@ -14319,13 +13008,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setPrefsReady(false);setUser(null);setRunning(false);setPaused(false);setElapsed(0);setDuration(25*60);
     setTimerStyle("standard");const freshPomo=createPomodoroState({});setPomodoro(freshPomo);pomodoroRef.current=freshPomo;
     setSubjects(DEFAULT_SUBJECTS);setSubject("math");setCoins(0);setClaimedMilestoneRewards([]);setExams([]);setTargets({});
-    setOwnedSkins(["default",...STARTER_SKIN_IDS]);setActiveSkin(DEFAULT_STARTER_SKIN);setEnhancements({});
+    setOwnedSkins(["default",...STARTER_SKIN_IDS]);setActiveSkin(DEFAULT_STARTER_SKIN);setStudioData(null);setWardrobe([]);setEnhancements({});
     setAnimationMode("device");setAdminRoleVerified(false);
-    setPrivacyPrefs({sharePresence:true});
+    setPrivacyPrefs({sharePresence:false});
     setOwnedBackgrounds([DEFAULT_BACKGROUND_ID]);setActiveBackground(DEFAULT_BACKGROUND_ID);setPreviewBackgroundId(null);
     setDecorations([]);setGardenLayout({});setTasks([]);setTasksError("");setTasksLoading(false);setSelectedTaskId("");
     setBadges([]);setHistory(null);setTodaySecs(0);setStreak(0);
-    setLb({weekly:[],allTime:[]});setPresence([]);setGroupPresencePeers([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
+    setPresence([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
     setShowComplete(null);setShowShop(false);setShowGardenShop(false);setShowBackgroundShop(false);setShowBadges(false);setShowRecap(false);
     setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setVisiting(null);setProfileUser(null);setProfileAchievementGallery(false);setShowMenu(false);
   };
@@ -14387,7 +13076,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // The lightweight test grant is separate and can only update the two named
   // testing accounts' own authenticated preference document.
   const isAdmin = isAdminConsoleUsername(user,ADMIN_USERS)&&adminRoleVerified;
-  const canAddTestCoins=TEST_COIN_USERS.includes(canonUsername(user));
+  const canAddTestCoins=adminRoleVerified&&TEST_COIN_USERS.includes(canonUsername(user));
   const addTestCoins=async()=>{
     const result=await fbGrantTestCoins(user,1000);
     if(!result.ok){showToast(result.reason==="forbidden"?"Test coins aren’t enabled for this account":"Couldn’t add test coins");return false;}
@@ -14499,6 +13188,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   useEffect(()=>{
     if(!user || prefsLoadedRef.current) return;
     prefsLoadedRef.current = true;
+    const owner=auth.currentUser?.uid;
     setPrefsReady(false);
     (async()=>{
       try{
@@ -14508,7 +13198,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         ? prefetched.promise
         : withTimeout(fbLoadPrefs(user),8000,"Account preferences lookup timed out.");
       const prefs = await prefsPromise;
+      if(auth.currentUser?.uid!==owner)return;
+      if(prefs===PREFS_READ_FAILED)throw new Error("Account settings are temporarily unavailable; keeping the on-device copy and skipping first-time sync.");
+      setStudioData(prefs?.avatarStudio||null);
+      setWardrobe(Array.isArray(prefs?.wardrobe)?prefs.wardrobe:[]);
       if(prefs){
+        if(prefs.activeSkin===STUDIO){setActiveSkin(DEFAULT_STARTER_SKIN);lsSetR(LS_SKIN,DEFAULT_STARTER_SKIN);}
         if(Array.isArray(prefs.subjects) && prefs.subjects.length){
           const normalizedSubjects=prefs.subjects.map(item=>({...item,label:capitalizeSubjectLabel(item.label)}));
           setSubjects(normalizedSubjects); lsSet(LS_SUBJECTS,normalizedSubjects);
@@ -14546,7 +13241,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(typeof prefs.activeSkin==="string" && TREE_SKINS.find(s=>s.id===prefs.activeSkin)){
           const migratedSkin=prefs.activeSkin==="default"?DEFAULT_STARTER_SKIN:prefs.activeSkin;
           setActiveSkin(migratedSkin); lsSetR(LS_SKIN, migratedSkin);
-          if(migratedSkin!==prefs.activeSkin) await fbSavePrefs(user,{activeSkin:migratedSkin,ownedSkins:[...new Set(["default",...STARTER_SKIN_IDS,...(Array.isArray(prefs.ownedSkins)?prefs.ownedSkins:[])])]});
+          if(migratedSkin!==prefs.activeSkin) await fbSavePrefs(user,{activeSkin:migratedSkin});
         }
         if(prefs.enhancements && typeof prefs.enhancements==="object" && !Array.isArray(prefs.enhancements)){
           setEnhancements(prefs.enhancements); lsSet("studygrove_enhancements", prefs.enhancements);
@@ -14574,15 +13269,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setAnimationMode(nextMode);lsSetR(LS_ANIMATION_MODE,nextMode);
         }
         if(prefs.privacy&&typeof prefs.privacy==="object"){
-          setPrivacyPrefs({sharePresence:prefs.privacy.sharePresence!==false});
+          setPrivacyPrefs({sharePresence:prefs.privacy.presenceOptIn===true});
         }
       } else {
-        // No cloud prefs yet — seed from whatever this device has
-        await withTimeout(fbSavePrefs(user, { subjects, exams, targets, decorations, gardenLayout, badges, coins, claimedMilestoneRewards, ownedSkins, activeSkin, enhancements,
-          ownedBackgrounds:normalizeOwnedBackgrounds(ownedBackgrounds),
+        setActiveSkin(DEFAULT_STARTER_SKIN);
+        await withTimeout(fbSavePrefs(user, { subjects, exams, targets, gardenLayout, activeSkin:DEFAULT_STARTER_SKIN,
           activeBackground:canEquipBackground(activeBackground,ownedBackgrounds)?activeBackground:DEFAULT_BACKGROUND_ID,
           timerStyle,pomodoroSettings:sanitizePomodoroConfig(pomodoroRef.current),selectedTaskId,animationMode,
-          privacy:{sharePresence:true} }),8000,"Initial account preferences sync timed out.");
+          privacy:{presenceOptIn:false} }),8000,"Initial account preferences sync timed out.");
       }
       }catch(error){
         // Cloud preferences improve cross-device continuity, but they must not
@@ -14591,11 +13285,22 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // reload to retry synchronization.
         console.error("Lumora preferences hydration error:",error);
       }finally{
-        setPrefsReady(true);
+        if(auth.currentUser?.uid===owner)setPrefsReady(true);
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user]);
+
+  useEffect(()=>{
+    if(!user||!prefsReady||!onboardingAnswersPendingRef.current)return;
+    let current=true;
+    fbSavePrefs(user,{onboardingAnswers}).then(saved=>{
+      if(!saved||!current)return;
+      onboardingAnswersPendingRef.current=false;
+      try{localStorage.removeItem(LS_ONBOARDING_ANSWERS);}catch{}
+    });
+    return()=>{current=false;};
+  },[user,prefsReady,onboardingAnswers]);
 
   useEffect(()=>{
     if(!user || !prefsReady) return;
@@ -14616,6 +13321,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(typeof r.coinBalance==="number"){
           setCoins(r.coinBalance);lsSet(LS_COINS,r.coinBalance);
         }
+        if(Array.isArray(r.wardrobe))setWardrobe(r.wardrobe);
+        if(r.wardrobeItem)showToast("Weekly wardrobe prize: "+r.wardrobeItem);
         if(Array.isArray(r.ownedSkins)){
           setOwnedSkins(r.ownedSkins);lsSet("studygrove_owned_skins",r.ownedSkins);
         }
@@ -14659,25 +13366,28 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [todaySecs, setTodaySecs] = useState(0);
   const [history, setHistory] = useState(null);   // full session history (for targets + badges)
   const [streak, setStreak] = useState(0);        // current consecutive-day study streak
+  const [notificationDayKey,setNotificationDayKey]=useState(()=>assessmentDateKey(new Date()));
+  useEffect(()=>{
+    const now=new Date();
+    const nextMidnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,2);
+    const timer=setTimeout(()=>setNotificationDayKey(assessmentDateKey(new Date())),Math.max(1000,nextMidnight.getTime()-now.getTime()));
+    return()=>clearTimeout(timer);
+  },[notificationDayKey]);
 
   // Compute the current daily streak from history (counts back from today/yesterday)
-  const computeStreak = useCallback((hist) => {
-    if(!Array.isArray(hist) || !hist.length) return 0;
-    const days = new Set(hist.map(s=>startOfDay(new Date(s.ts)).getTime()));
-    const DAY = 86400000;
-    let cursor = startOfDay(new Date()).getTime();
-    // Allow the streak to be "alive" if you studied today OR yesterday
-    if(!days.has(cursor)) cursor -= DAY;
-    let count = 0;
-    while(days.has(cursor)){ count++; cursor -= DAY; }
-    return count;
-  }, []);
+  const computeStreak = useCallback(hist => getStudyDayStreak(hist), []);
 
   // Load full history once on login, derive today + streak from it.
   // Returns the fresh values so callers (e.g. finishSession) can use them
   // immediately without waiting for state updates.
   const loadHistory = useCallback(async () => {
-    const hist = await fbLoadHistory(user);
+    let hist;
+    try{hist=await fbLoadHistory(user);}
+    catch(error){
+      console.error("Could not refresh study history:",error);
+      showToastRef.current?.("Study history could not be refreshed. Your saved data was left unchanged.",true);
+      return {streak:0,todaySecs:0};
+    }
     setHistory(hist);
     const todayStart = startOfDay(new Date());
     const tSecs = hist.filter(s=>new Date(s.ts)>=todayStart).reduce((a,s)=>a+s.secs,0);
@@ -14706,7 +13416,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const planner=openTasks+upcomingExams;
     const friendRequests=friendNetwork.incoming.length;
     return {tasks:openTasks,exams:upcomingExams,rewards:unclaimedRewards,planner,achievements:unclaimedRewards,friendRequests,total:planner+unclaimedRewards+friendRequests};
-  },[prefsReady,tasksLoading,tasks,exams,history,claimedMilestoneRewards,friendNetwork.incoming]);
+  },[prefsReady,tasksLoading,tasks,exams,history,claimedMilestoneRewards,friendNetwork.incoming,notificationDayKey]);
 
   // This-week focus seconds per subject (for weekly targets)
   const weekSubjSecs = (()=>{
@@ -14748,6 +13458,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user, history, studyWeekKey]);
 
+  if(ageGate)return <AccountAgeGate onVerified={()=>setAuthHydrationAttempt(attempt=>attempt+1)}
+    onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
   if(!authReady)return (
     <div className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
@@ -14763,7 +13475,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <div key={onboardingStep} className={`lumora-onboarding-slide${onboardingDirection<0?" is-back":""}`}>
         {onboardingStep===1
-        ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)}/>
+        ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>setOnboardingStep(0)}/>
         : onboardingStep===2
         ? <OnboardingEducation initialValue={onboardingAnswers.educationStage} onBack={()=>navigateOnboarding(1)} onNext={educationStage=>{
             setOnboardingAnswers(current=>({...current,educationStage}));
@@ -14782,15 +13494,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         : onboardingStep===5
         ? <OnboardingStudyGoals initialValue={onboardingAnswers.studyGoals} onBack={()=>navigateOnboarding(4)} onNext={studyGoals=>{
             setOnboardingAnswers(current=>({...current,studyGoals}));
-            if(onboardingReplayRef.current){navigateOnboarding(6);return;}
-            lsSetR(LS_ONBOARDING_COMPLETE,"1");
-            onboardingReplayRef.current=false;
-            setOnboardingStep(0);
+            navigateOnboarding(6);
           }}/>
         : onboardingStep===6
         ? <OnboardingFinish isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(5)} onNext={()=>navigateOnboarding(7)}/>
-        : <LoginScreen flow="link" onBack={()=>navigateOnboarding(6)}
-            onDone={()=>{
+        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(6)}
+            onDone={async()=>{
+              if(onboardingReplayRef.current){
+                const saved=await fbSavePrefs(user,{onboardingAnswers});
+                if(saved)try{localStorage.removeItem(LS_ONBOARDING_ANSWERS);}catch{}
+              }
               onboardingReplayRef.current=false;
               lsSetR(LS_ONBOARDING_COMPLETE,"1");
               setOnboardingStep(0);
@@ -14805,11 +13518,27 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     </>
   );
 
+  if(!user&&accountHydrationError)return (
+    <div className="sg-shell" style={appBackgroundStyle}>
+      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
+      <main className="lumora-auth-stage">
+        <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
+          <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
+          <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
+          <p className="lumora-auth-message is-error">{accountHydrationError}</p>
+          <button type="button" className="lumora-auth-action" onClick={()=>{setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
+          <button type="button" className="lumora-auth-footer-link" onClick={()=>firebaseSignOut(auth).catch(()=>{})}>Sign out</button>
+        </section>
+      </main>
+    </div>
+  );
+
   if(!user)return (
     <div className="sg-shell" style={{margin:"0 auto"}}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
-      <LoginScreen flow="create" onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
+      <LoginScreen flow="create" initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
     </div>
   );
 
@@ -14866,7 +13595,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onClose={()=>{setShowRecap(false);setRecapFromMenu(false);}}
         onBack={recapFromMenu?()=>{setShowRecap(false);setRecapFromMenu(false);setShowMenu(true);}:null}/>}
       {visiting&&<VisitGarden username={visiting} viewerSubjects={subjects} onClose={()=>setVisiting(null)} onProfile={()=>{setProfileAchievementGallery(false);setProfileUser(visiting);}}/>}
-      {profileUser&&<StudyProfile username={profileUser} currentUser={user} badges={badges} badgeCatalog={BADGES} history={history||[]} openAchievementGallery={profileAchievementGallery} onClose={()=>{setProfileUser(null);setProfileAchievementGallery(false);}}/>}
+      {profileUser&&<Suspense fallback={<div role="status" aria-live="polite" style={{position:"fixed",inset:0,zIndex:390,display:"grid",placeItems:"center",background:"rgba(19,9,31,.35)",color:"#fff",fontWeight:700}}>Loading study profile…</div>}><StudyProfile username={profileUser} currentUser={user} badges={badges} badgeCatalog={BADGES} history={history||[]} openAchievementGallery={profileAchievementGallery} onClose={()=>{setProfileUser(null);setProfileAchievementGallery(false);}}/></Suspense>}
       {showSessions&&<MySessionsPanel user={user} history={history} subjects={subjects} onEdit={handleSessionEdited}
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
@@ -14874,7 +13603,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         admin={isAdmin?{ user, coins, setCoins:adminSetCoins, grantAllSkins:adminUnlockAll }:null}
         onClose={()=>{setShowAccount(false);setAccountFromMenu(false);}}
         onBack={accountFromMenu?()=>{setShowAccount(false);setAccountFromMenu(false);setShowMenu(true);}:null}/>}
-      {showPrivacyData&&<PrivacyDataPanel
+      {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
+        onPresenceChange={async sharePresence=>{
+          const previous=privacyPrefs.sharePresence;
+          if(!sharePresence)setPrivacyPrefs({sharePresence:false});
+          const saved=await fbSavePrefs(user,{privacy:{presenceOptIn:sharePresence}});
+          if(saved)setPrivacyPrefs({sharePresence});
+          else {setPrivacyPrefs({sharePresence:previous});showToast("Couldn’t save your privacy setting. Try again.",true);}
+        }}
         onClose={()=>{setShowPrivacyData(false);setPrivacyFromMenu(false);}}
         onBack={privacyFromMenu?()=>{setShowPrivacyData(false);setPrivacyFromMenu(false);setShowMenu(true);}:null}/>}
       {showAdmin&&isAdmin&&<AdminPanel admin={{ user }}
@@ -14889,7 +13625,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {running||paused ? (
         <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
           sessionId={sessionIdRef.current} animationMode={animationMode} animationsDisabled={animationsDisabled}
-          paused={paused} onPause={pauseSession} onEnd={endSession} coins={walletCoins} skin={activeSkin} enhance={enhancements[activeSkin]||0}
+          paused={paused} onPause={pauseSession} onEnd={endSession} coins={walletCoins} avatar={sessionLook.current.avatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
           subjects={subjects} onChangeSubject={changeFocusSubject}
           presence={pomodoro.phase==="break"&&timerStyle==="pomodoro"?null:presence} currentUser={user}
           timerStyle={timerStyle} pomodoro={pomodoro} task={activeTaskRef.current}
@@ -14913,7 +13649,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           <header className="sg-main-header" style={S.header}>
             <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</span>
             <div style={{display:"flex",alignItems:"center",gap:8}}>
-              <button onClick={()=>{setCameFromMenu(false);setShowShop(true);}} style={{...S.coinChip,cursor:"pointer"}} title="Open shop"><AnimatedNumber value={walletCoins} prefix="🪙 "/></button>
               <button
                 className="sg-main-menu-button"
                 onClick={()=>setShowMenu(true)}
@@ -14942,7 +13677,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               onNavigate={id=>{
                 setShowMenu(false);
                 setTab(id);
-                if(id==="leaderboard")loadLB();
               }}
               themeStyle={appBackgroundStyle}
               backgroundId={renderedBackgroundId}
@@ -15103,7 +13837,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div style={S.plantStage} className="lumora-learner-stage">
                   <div style={{...S.plantHalo,background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
                   <div style={S.treeWrap} className="lumora-learner-art">
-                    {loginStageImage
+                    {activeSkin===STUDIO?<AvatarArt appearance={studioData?.look} style={S.loginStageImage}/>:loginStageImage
                       ? <ImageAsset src={loginStageImage} alt={`${loginSkin.name} stage 1`} fetchPriority="high" style={S.loginStageImage}/>
                       : <TreeSVG progress={0.85} color={subjectObj.color} paused={false} large skin={activeSkin} enhance={enhancements[activeSkin]||0}/>
                     }
@@ -15161,7 +13895,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           {tab==="leaderboard"&&(
             <div style={S.boardView} className="sg-view-anim" key="view-board">
               <StudyingNow presence={presence} currentUser={user}/>
-              <MemoLeaderboardHub data={lb} currentUser={user} loading={loading||friendNetwork.loading} subjects={subjects} onVisit={setVisiting} currentWeekKey={studyWeekKey} network={friendNetwork}
+              <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}/>
             </div>
           )}

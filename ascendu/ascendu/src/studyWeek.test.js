@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
-import {STUDY_WEEK_TIME_ZONE,STUDY_WEEK_RESET_HOUR,getPreviousStudyWeekKey,getStudyDayOfWeek,getStudyWeek,getStudyWeekDistance,getStudyWeekKey,shiftStudyWeek,splitStudySessionByWeek} from "./studyWeek.js";
+import {STUDY_WEEK_TIME_ZONE,STUDY_WEEK_RESET_HOUR,getPreviousStudyWeekKey,getStudyDateKey,getStudyDayOfWeek,getStudyDayStreak,getStudyWeek,getStudyWeekDistance,getStudyWeekKey,shiftStudyDateKey,shiftStudyWeek,splitStudySessionByWeek} from "./studyWeek.js";
 const require=createRequire(import.meta.url);
 const serverWeek=require("../functions/studyWeek.js");
 
@@ -38,6 +38,13 @@ test("splits time but counts a boundary-spanning session once",()=>{
 });
 
 test("day-of-week is evaluated in Melbourne",()=>assert.equal(getStudyDayOfWeek("2026-08-02T18:00:00.000Z"),1));
+test("consecutive-day streaks remain continuous across the Melbourne DST jump",()=>{
+  const history=[{ts:Date.parse("2026-10-03T10:00:00.000Z")},{ts:Date.parse("2026-10-04T10:00:00.000Z")}];
+  assert.equal(getStudyDateKey(history[0].ts),"2026-10-03");
+  assert.equal(getStudyDateKey(history[1].ts),"2026-10-04");
+  assert.equal(getStudyDayStreak(history,"2026-10-04T12:00:00.000Z"),2);
+  assert.equal(shiftStudyDateKey("2026-10-04",-1),"2026-10-03");
+});
 test("client and Cloud Functions use identical week keys and splits",()=>{
   ["2026-08-02T17:59:59.999Z","2026-08-02T18:00:00.000Z","2026-12-06T17:00:00.000Z","2026-01-01T13:00:00.000Z"].forEach(value=>assert.equal(serverWeek.getStudyWeekKey(value),getStudyWeekKey(value)));
   assert.deepEqual(serverWeek.splitStudySessionByWeek("2026-08-02T17:59:00.000Z","2026-08-02T18:01:00.000Z",120),splitStudySessionByWeek("2026-08-02T17:59:00.000Z","2026-08-02T18:01:00.000Z",120));

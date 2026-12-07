@@ -15,11 +15,19 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
+const { getStorage } = require("firebase-admin/storage");
+const { createAccountDeletion, assertAccountActive } = require("./accountDeletion");
+const { createLaunchAccess } = require("./launchAccess");
+const { createLaunchSessions } = require("./launchSessions");
+const { createLaunchEconomy } = require("./launchEconomy");
 const crypto = require("node:crypto");
-const { getStudyWeekKey, splitStudySessionByWeek } = require("./studyWeek.js");
 
 initializeApp();
 const db = getFirestore();
+Object.assign(exports, createAccountDeletion(db, getAuth(), getStorage()));
+Object.assign(exports, createLaunchAccess(db));
+Object.assign(exports, createLaunchSessions(db));
+Object.assign(exports, createLaunchEconomy(db));
 
 const RECOVERY_QUESTIONS = new Set([
   "What was the name of your first pet?",
@@ -67,7 +75,10 @@ async function verifyFirebasePassword(email, password, apiKey) {
   if (!apiKey || typeof apiKey !== "string" || apiKey.length > 256) {
     throw new HttpsError("failed-precondition", "Lumora's Firebase API key is not configured.");
   }
-  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`, {
+  const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  const base = /^(127\.0\.0\.1|localhost):\d+$/.test(emulator || "")
+    ? `http://${emulator}/identitytoolkit.googleapis.com` : "https://identitytoolkit.googleapis.com";
+  const response = await fetch(`${base}/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email, password, returnSecureToken: true }),
@@ -83,81 +94,38 @@ async function verifyFirebasePassword(email, password, apiKey) {
  * Username-first authentication bridge.
  *
  * StudyGrove's screen doubles as sign-in and account creation. Lumora keeps
- * that UX, but credentials live exclusively in Firebase Authentication. This
- * callable verifies existing email-backed Lumora accounts, creates independent
- * username-only Lumora accounts when needed, and returns a short-lived custom
- * token for the client.
+ * that UX for existing accounts. New accounts start with email or a provider.
  */
 exports.authenticateUsername = onCall(async (request) => {
   const username = validateUsername(request.data?.username);
   const password = validatePassword(request.data?.password);
   const usernameRef = db.collection("usernames").doc(username);
-  const recoveryRef = db.collection("accountRecovery").doc(username);
   const usernameSnap = await usernameRef.get();
 
   if (usernameSnap.exists) {
     const account = usernameSnap.data() || {};
-    if (!account.uid || !account.email) {
+    if (!account.uid) {
       throw new HttpsError("failed-precondition", "This Lumora account needs an administrator to repair its login mapping.");
     }
-    const verifiedUid = await verifyFirebasePassword(account.email, password, request.data?.firebaseApiKey);
+    await assertAccountActive(db, account.uid);
+    const email = account.email || (await getAuth().getUser(account.uid)).email;
+    if (!email) throw new HttpsError("unauthenticated", "Wrong username or password.");
+    const verifiedUid = await verifyFirebasePassword(email, password, request.data?.firebaseApiKey);
     if (verifiedUid !== account.uid) {
       throw new HttpsError("permission-denied", "The username mapping does not match this account.");
     }
-    return { ok: true, created: false, customToken: await getAuth().createCustomToken(account.uid) };
+    await assertAccountActive(db, account.uid);
+    return { ok: true, username, customToken: await getAuth().createCustomToken(account.uid) };
   }
 
-  const email = `${username}@accounts.lumora.invalid`;
-  let account;
-  try {
-    account = await getAuth().createUser({ email, password, displayName: username });
-  } catch (error) {
-    if (error?.code !== "auth/email-already-exists") throw error;
-    account = await getAuth().getUserByEmail(email);
-  }
-
-  const recovery = request.data?.recovery;
-  const accountData = {
-    uid: account.uid,
-    email,
-    displayName: username,
-    createdAt: Date.now(),
-    authModel: "firebase-auth",
-  };
-  let recoveryData = null;
-  if (recovery?.question && recovery?.answer) {
-    if (!RECOVERY_QUESTIONS.has(recovery.question)) {
-      throw new HttpsError("invalid-argument", "Invalid recovery question.");
-    }
-    recoveryData = {
-      uid: account.uid,
-      question: recovery.question,
-      answerHash: recoveryHash(account.uid, username, recovery.answer),
-      updatedAt: Date.now(),
-    };
-  }
-
-  try {
-    await db.runTransaction(async (tx) => {
-      const current = await tx.get(usernameRef);
-      if (current.exists && current.data()?.uid !== account.uid) {
-        throw new HttpsError("already-exists", "That username is already taken.");
-      }
-      tx.set(usernameRef, accountData, { merge: true });
-      if (recoveryData) tx.set(recoveryRef, recoveryData, { merge: true });
-    });
-  } catch (error) {
-    if (!usernameSnap.exists) await getAuth().deleteUser(account.uid).catch(() => {});
-    throw error;
-  }
-
-  return { ok: true, created: true, customToken: await getAuth().createCustomToken(account.uid) };
+  throw new HttpsError("unauthenticated", "Wrong username or password.");
 });
 
 exports.getRecoveryQuestion = onCall(async (request) => {
   const username = validateUsername(request.data?.username);
   const usernameSnap = await db.collection("usernames").doc(username).get();
   if (!usernameSnap.exists) throw new HttpsError("not-found", "No account with that username.");
+  await assertAccountActive(db, usernameSnap.data()?.uid);
   const recoverySnap = await db.collection("accountRecovery").doc(username).get();
   const question = recoverySnap.data()?.question;
   if (!question) {
@@ -182,7 +150,9 @@ exports.resetUsernamePassword = onCall(async (request) => {
   if (!safeHashEqual(recovery.answerHash, suppliedHash) || recovery.uid !== account.uid) {
     throw new HttpsError("permission-denied", "That answer doesn't match.");
   }
+  await assertAccountActive(db, account.uid);
   await getAuth().updateUser(account.uid, { password: newPassword });
+  await assertAccountActive(db, account.uid);
   return { ok: true, customToken: await getAuth().createCustomToken(account.uid) };
 });
 
@@ -200,93 +170,44 @@ exports.setRecoveryQuestion = onCall(async (request) => {
   if (!snap.exists || snap.data()?.uid !== uid) {
     throw new HttpsError("permission-denied", "The signed-in account does not own this username.");
   }
-  await db.collection("accountRecovery").doc(username).set({
-    uid,
-    question,
-    answerHash: recoveryHash(uid, username, answer),
-    updatedAt: Date.now(),
-  }, { merge: true });
+  const answerHash = recoveryHash(uid, username, answer);
+  await db.runTransaction(async tx => {
+    await assertAccountActive(db, uid, tx);
+    if ((await tx.get(ref)).data()?.uid !== uid) throw new HttpsError("permission-denied", "Account mismatch.");
+    tx.set(db.collection("accountRecovery").doc(username), { uid, question, answerHash, updatedAt: Date.now() }, { merge: true });
+  });
   return { ok: true };
 });
 
 // Tracks how much focus time a session of a given start could plausibly contain.
 // We store the session start when it begins (startSession) and check elapsed here.
-const MAX_SESSION_SECS = 6 * 3600; // a single session can't exceed 6h
-const MIN_SESSION_SECS = 60;       // under a minute doesn't count
+const wardrobePrices = require("./wardrobe.json");
 
-/**
- * recordSession — the trusted write path.
- * data: { subjectId, secs, startedAt, coop?, classCode? }
- */
-exports.recordSession = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in to record a session.");
+async function wardrobeOwner(request) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to use the wardrobe.");
+  await assertAccountActive(db, request.auth.uid);
+  const username = normalizeUsername(request.data?.username);
+  if (!username || username.includes("/")) throw new HttpsError("invalid-argument", "Invalid account.");
+  const owner = await db.collection("usernames").doc(username).get();
+  if (owner.data()?.uid !== request.auth.uid) throw new HttpsError("permission-denied", "Account mismatch.");
+  return username;
+}
 
-  const { subjectId, secs, startedAt, coop = false, classCode = null } = request.data || {};
-
-  // ── Validate inputs ──
-  if (typeof subjectId !== "string" || subjectId.length === 0 || subjectId.length > 40)
-    throw new HttpsError("invalid-argument", "Bad subject.");
-  if (typeof secs !== "number" || !Number.isFinite(secs))
-    throw new HttpsError("invalid-argument", "Bad duration.");
-  const dur = Math.floor(secs);
-  if (dur < MIN_SESSION_SECS) throw new HttpsError("invalid-argument", "Session too short.");
-  if (dur > MAX_SESSION_SECS) throw new HttpsError("invalid-argument", "Session too long.");
-
-  // ── Plausibility: the wall-clock time since startedAt must be >= reported secs ──
-  // (minus a small grace for latency). This blocks "instant" fake sessions.
-  if (typeof startedAt === "number") {
-    const wallElapsed = (Date.now() - startedAt) / 1000;
-    if (wallElapsed + 10 < dur)
-      throw new HttpsError("failed-precondition", "Reported time exceeds elapsed time.");
-    if (Date.now() < startedAt - 60000)
-      throw new HttpsError("invalid-argument", "Invalid start time.");
-  }
-
-  // ── Resolve the caller's username from their uid (don't trust a client-sent name) ──
-  const unameSnap = await db.collection("usernames").where("uid", "==", uid).limit(1).get();
-  if (unameSnap.empty) throw new HttpsError("failed-precondition", "No username for this account.");
-  const username = unameSnap.docs[0].data().displayName || unameSnap.docs[0].id;
-
-  // Keep one history record while dividing weekly focus time at Monday 04:00.
-  const endTs = Date.now();
-  const sessionTs = typeof startedAt === "number" && Number.isFinite(startedAt) && startedAt > 0
-    ? startedAt
-    : Math.max(0,endTs-dur*1000);
-  const weeklyChunks = splitStudySessionByWeek(sessionTs,endTs,dur);
-  const weekKey = weeklyChunks[0]?.weekKey || getStudyWeekKey(sessionTs);
-
-  // ── Atomic-ish updates via a batch + transactions on the aggregate docs ──
-  const bumpBoard = async (ref,addedSecs=dur,addedSessions=1) => {
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const data = snap.exists ? snap.data() : {};
-      const u = data[username] || { totalSecs: 0, sessions: 0, subjects: {} };
-      u.totalSecs += addedSecs;
-      u.sessions += addedSessions;
-      u.subjects = u.subjects || {};
-      u.subjects[subjectId] = (u.subjects[subjectId] || 0) + addedSecs;
-      tx.set(ref, { [username]: u }, { merge: true });
-    });
-  };
-
-  for(const chunk of weeklyChunks)await bumpBoard(db.collection("leaderboard_weekly").doc(chunk.weekKey),chunk.secs,chunk.sessions);
-  await bumpBoard(db.collection("leaderboard_alltime").doc("data"));
-  if (classCode && typeof classCode === "string") {
-    for(const chunk of weeklyChunks)await bumpBoard(db.collection("class_boards").doc(`${classCode}_${chunk.weekKey}`),chunk.secs,chunk.sessions);
-  }
-
-  // ── Append to personal history ──
-  const entry = { subject: subjectId, secs: dur, ts: sessionTs, startTs: sessionTs, endTs,
-                  ...(coop ? { coop: true } : {}),
-                  ...(classCode ? { classCode } : {}) };
-  const hRef = db.collection("history").doc(username);
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(hRef);
-    const sessions = snap.exists ? (snap.data().sessions || []) : [];
-    sessions.push(entry);
-    tx.set(hRef, { sessions: sessions.slice(-2000) }, { merge: true });
+exports.purchaseWardrobe = onCall(async request => {
+  const username = await wardrobeOwner(request);
+  const item = request.data.item;
+  if (typeof item !== "string" || !Object.hasOwn(wardrobePrices,item)) throw new HttpsError("invalid-argument","Unknown item.");
+  const ref = db.collection("prefs").doc(username);
+  return db.runTransaction(async tx => {
+    await assertAccountActive(db, request.auth.uid, tx);
+    const prefs = (await tx.get(ref)).data() || {};
+    const wardrobe = Array.isArray(prefs.wardrobe) ? prefs.wardrobe : [];
+    const coins = Number.isSafeInteger(prefs.coins) ? prefs.coins : 0;
+    if (wardrobe.includes(item)) return {wardrobe,coinBalance:coins};
+    const coinBalance = coins - wardrobePrices[item];
+    if (coinBalance < 0) throw new HttpsError("failed-precondition","You need more coins for this item.");
+    const updated = [...wardrobe,item];
+    tx.set(ref,{wardrobe:updated,coins:coinBalance},{merge:true});
+    return {wardrobe:updated,coinBalance};
   });
-
-  return { ok: true, username, secs: dur, weekKey };
 });

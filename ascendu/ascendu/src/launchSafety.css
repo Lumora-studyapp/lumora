@@ -1,0 +1,32 @@
+.launch-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 5vw, 42px);
+  box-sizing: border-box;
+  background: #f7f0fa;
+  color: #34203d;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.launch-card {
+  box-sizing: border-box;
+  display: grid;
+  gap: 16px;
+  width: min(100%, 36rem);
+  padding: clamp(16px, 5vw, 32px);
+  background: white;
+  border: 1px solid #e5d7ed;
+  border-radius: 20px;
+}
+
+.launch-card :is(h1, p), .launch-controls :is(h2, p) { margin: 0; }
+.launch-card nav { display: flex; flex-wrap: wrap; gap: .75rem; }
+.launch-card a, .launch-controls a, .launch-legal a { color: #5b1b6b; }
+.launch-age-field { display: grid; gap: .25rem; font-size: .9rem; }
+.launch-age-field input { font: inherit; color: inherit; max-width: 100%; padding: 8px; }
+.launch-card button, .launch-controls button, .launch-user-safety button { font: inherit; min-height: 36px; }
+.launch-controls { display: grid; gap: .6rem; padding: 14px; }
+.launch-user-safety, .launch-legal { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.launch-user-safety button { font-size: .8rem; }
+.launch-report { display: grid; gap: .4rem; overflow-wrap: anywhere; }

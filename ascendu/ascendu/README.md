@@ -3,7 +3,7 @@
 Lumora is an independent, Lumora-branded migration of the StudyGrove product
 experience. It preserves the source application's layouts, responsive behavior,
 navigation, focus timer, Pomodoro mode, checklist, assessments, garden, shops,
-backgrounds, analytics, leaderboards, groups, announcements, animations, and
+backgrounds, analytics, private group rankings, announcements, animations, and
 performance optimisations while connecting only to Lumora-owned services.
 
 The source StudyGrove repository and deployment are not runtime dependencies.
@@ -43,58 +43,34 @@ Preview and Production environments:
 Lumora usernames allowed to see the admin interface. Firestore additionally
 requires `roles/{firebaseUid}` with `{ admin: true }` for privileged writes.
 
-`VITE_LUMORA_AUTH_FUNCTIONS` defaults to `false`. Leave it disabled while
-LUMORA uses Firebase's Spark plan. Set it to `true` only after the callable
-authentication and recovery functions have been deployed successfully.
+`VITE_LUMORA_AUTH_FUNCTIONS` controls the optional recovery-question UI.
+The launch app requires the Cloud Functions backend on Blaze. Set
+`VITE_LUMORA_PUBLIC_URL` to the official HTTPS origin in release builds.
 
 Never use StudyGrove's Firebase values in Lumora.
 
 ## Firebase identity and compatibility
 
-Lumora continues to use Firebase Authentication and the existing
-`usernames/{username}` mapping. On the Firebase Spark plan, the username-first
-login screen uses LUMORA's enabled Email/Password provider directly and creates
-a deterministic, non-routable Firebase email for new username-only accounts.
-Existing Lumora mappings that contain a real login email remain compatible.
-
-An optional callable-functions mode can later:
-
-- verify existing Lumora email/password accounts;
-- create independent username-only Firebase Auth accounts when a username does
-  not exist;
-- return short-lived custom tokens;
-- hash recovery answers on the server; and
-- change passwords through Firebase Authentication.
-
-No password or password hash is stored by the browser or in a StudyGrove-style
-`users` collection.
-
-The overlapping Lumora collections (`prefs`, `history`, weekly/all-time
-leaderboards, and `presence`) are reused in place. Existing class, room,
-class-board, avatar, XP, and cosmetic data is not deleted. Fields needed by the
-copied experience are added lazily with merge writes and safe defaults.
+New users start with Firebase email, Google, or Apple sign-in. Existing
+username-only accounts use a callable to verify credentials and sign in
+without exposing their private username-to-email mapping. Firestore continues
+to use the existing Lumora preferences, history, and group collections.
+Cloud Functions own session saves, wallet changes, group changes, and group
+rankings. Existing class and room data is retained with client access closed.
 
 ## Firebase deployment
 
-The committed `.firebaserc` pins Firebase CLI operations to the LUMORA project
-`lumora-c8437`. Do not replace it with StudyGrove's project ID.
-
-Direct account creation works without Cloud Functions. Review and deploy the
-rules and indexes when Firebase CLI access is available:
+Use an explicit Blaze staging project before deploying to production. Set
+`LUMORA_DELETION_STORAGE_BUCKET` to that environment's confirmed Storage bucket.
+Coordinate backend and client rollout using the [account deletion runbook](scripts/ACCOUNT-DELETION.md).
 
 ```bash
-firebase deploy --only firestore:rules,firestore:indexes
+npm --prefix functions ci
+firebase deploy --project <staging-project-id> --only functions,firestore,storage
 ```
 
-If LUMORA is upgraded to a plan that supports Cloud Functions, deploy the
-optional recovery backend and then set `VITE_LUMORA_AUTH_FUNCTIONS=true`:
-
-```bash
-cd functions
-npm install
-cd ..
-firebase deploy --only functions
-```
+For native builds, run `npm run build` and `npx cap sync`. Produce the signed
+Android bundle with JDK 21 and archive the iOS app in Xcode on macOS.
 
 ## Vercel
 
