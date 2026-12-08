@@ -6,10 +6,17 @@ workflows:
     max_build_duration: 30
 
     environment:
+      groups:
+        - firebase
       node: 22
       xcode: latest
 
     scripts:
+      - name: Validate Firebase configuration
+        script: |
+          cd ascendu/ascendu
+          node scripts/check-ios-config.mjs
+
       - name: Install dependencies
         script: |
           cd ascendu/ascendu
@@ -24,6 +31,7 @@ workflows:
         script: |
           cd ascendu/ascendu
           npx cap sync ios
+          node scripts/check-ios-bundle.mjs ios/App/App/public
 
       - name: Compile iOS application
         script: |
@@ -38,6 +46,17 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Verify simulator app resources
+        script: |
+          cd ascendu/ascendu
+          node scripts/check-ios-bundle.mjs build/Build/Products/Debug-iphonesimulator/App.app/public
+
+      - name: Launch Lumora and verify onboarding
+        script: |
+          cd ascendu/ascendu
+          bash scripts/check-ios-launch.sh
+
     artifacts:
+      - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/Build/Products/**/*.app
 

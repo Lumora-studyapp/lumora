@@ -9,3 +9,8 @@ firebase-debug.*.log
 artifacts/
 .cert/
 
+
+.lumora-local/
+firestore-debug.log
+ui-debug.log
+storage-debug.log

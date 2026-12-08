@@ -3,7 +3,7 @@ import { httpsCallable } from "firebase/functions";
 import {
   EmailAuthProvider, GoogleAuthProvider, OAuthProvider,
   reauthenticateWithCredential, reauthenticateWithPopup, revokeAccessToken,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, signOut,
+  signInWithEmailAndPassword, signInWithPopup, signOut,
 } from "firebase/auth";
 import { auth, db, functions } from "./firebase.js";
 
@@ -112,11 +112,7 @@ export async function signInForDeletion(identifier, password) {
   if (!email.includes("@")) {
     const username = email.normalize("NFC").toLowerCase();
     if (!/^[a-z0-9_]{2,20}$/.test(username)) throw new Error("Enter your Lumora email or username.");
-    const response = await httpsCallable(functions, "authenticateUsername")({
-      username, password, firebaseApiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-    });
-    if (!response.data?.customToken) throw new Error("That username or password could not be verified.");
-    return signInWithCustomToken(auth, response.data.customToken);
+    email = username + "@users.lumora.invalid";
   }
   return signInWithEmailAndPassword(auth, email, password);
 }

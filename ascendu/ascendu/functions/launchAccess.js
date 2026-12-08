@@ -9,13 +9,7 @@ const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.mem
 const pairId = (a, b) => [a, b].sort().join("__");
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function isAgeEligible(value, now = new Date()) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + "T00:00:00Z");
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
-  const latestYear = String(now.getUTCFullYear() - 13).padStart(4, "0");
-  return value >= "1900-01-01" && value <= latestYear + now.toISOString().slice(4, 10);
-}
+const { isAgeEligible } = require("./accountEligibility.cjs");
 
 function blockRef(db, owner, target) {
   return db.collection("launch_blocks").doc(owner).collection("blocked").doc(target);

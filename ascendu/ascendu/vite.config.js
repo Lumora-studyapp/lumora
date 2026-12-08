@@ -403,8 +403,20 @@ function renderEmojiSourcePlugin() {
 }
 
 export default defineConfig({
-  plugins: [studyGroveSourcePatches(), publicImageIntegrityPlugin(), renderEmojiSourcePlugin(), copyReleaseAssets(), react()],
+  plugins: [{
+    name: 'lumora-local-account-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/account', async (req,res,next) => {
+        try {
+          const {default: account} = await import('./api/account.js');
+          await account(req,res);
+        } catch (error) { next(error); }
+      });
+    },
+  }, studyGroveSourcePatches(), publicImageIntegrityPlugin(), renderEmojiSourcePlugin(), copyReleaseAssets(), react()],
   server: {
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.lumora-local/**', '**/*-debug*.log'] },
     port: 5173,
     strictPort: true,
     https: LOCAL_HTTPS,
@@ -416,7 +428,9 @@ export default defineConfig({
       },
     },
   },
+  optimizeDeps: { entries: ["index.html"] },
   build: {
+    target: ["es2020", "safari15"],
     copyPublicDir: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {

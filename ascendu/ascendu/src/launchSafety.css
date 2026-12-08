@@ -30,3 +30,27 @@
 .launch-user-safety, .launch-legal { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .launch-user-safety button { font-size: .8rem; }
 .launch-report { display: grid; gap: .4rem; overflow-wrap: anywhere; }
+
+.lumora-auth-panel .launch-legal {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .65rem;
+  margin-top: .7rem;
+  padding-top: .35rem;
+  border-top: 1px solid #e9e1eb;
+  color: #806d85;
+  font-size: .78rem;
+}
+.lumora-auth-panel .launch-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: #65546c;
+  text-decoration: none;
+}
+.lumora-auth-panel .launch-legal a:is(:hover, :focus-visible) {
+  color: #542465;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

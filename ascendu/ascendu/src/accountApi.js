@@ -1,0 +1,34 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+
+export async function accountRequest(user, action, data = {}) {
+  if (!user) throw new Error('Sign in to continue.');
+  const token = await user.getIdToken();
+  const headers = { Authorization: 'Bearer ' + token, 'Content-Type':'application/json' };
+  const payload = { ...data, action };
+  let result;
+  let status;
+  if (Capacitor.isNativePlatform()) {
+    // Bundled pages run on capacitor://localhost. Only send ID tokens to our account API.
+    const response = await CapacitorHttp.post({
+      url: 'https://lumora-one.vercel.app/api/account',
+      headers, data: payload, connectTimeout: 10000, readTimeout: 20000,
+      disableRedirects: true,
+    });
+    status = response.status;
+    result = response.data;
+  } else {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'POST', headers, body: JSON.stringify(payload), signal: controller.signal,
+      });
+      status = response.status;
+      if (response.headers.get('Content-Type')?.includes('application/json')) result = await response.json();
+    } finally { clearTimeout(timeout); }
+  }
+  if (status < 200 || status >= 300 || result?.ok !== true) throw new Error(result?.error || 'Lumora could not reach the account service. Please try again.');
+  if (action === 'status' && (typeof result.eligible !== 'boolean' ||
+      (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw new Error('Lumora returned an incomplete account record.');
+  return result;
+}

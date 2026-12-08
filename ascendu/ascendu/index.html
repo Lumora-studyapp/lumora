@@ -46,7 +46,38 @@
     </script>
   </head>
   <body>
+    <section id="lumora-startup" role="status" style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#faf6fa;color:#482254;font:500 16px/1.5 system-ui">
+      <strong style="font-size:24px">Lumora</strong>
+      <p id="lumora-startup-message">Opening your study space…</p>
+      <a id="lumora-startup-retry" href="" hidden>Try again</a>
+    </section>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <script>
+      (() => {
+        const shell = document.getElementById('lumora-startup');
+        let ready = false;
+        let failed = false;
+        const timer = setTimeout(() => { if (!ready && !failed) window.lumoraStartupFailed('timeout'); }, 18000);
+        window.lumoraStartupFailed = reason => {
+          failed = true;
+          clearTimeout(timer);
+          shell.style.display = 'grid';
+          shell.setAttribute('role','alert');
+          document.getElementById('lumora-startup-message').textContent = reason === 'configuration'
+            ? 'This build is missing its Lumora configuration. Please install an updated build.'
+            : 'Lumora couldn’t open your study space. Try reloading the app.';
+          document.getElementById('lumora-startup-retry').hidden = false;
+        };
+        window.lumoraStartupReady = () => {
+          ready = true;
+          clearTimeout(timer);
+          shell.style.display = 'none';
+        };
+        window.addEventListener('error', event => {
+          if (!ready && (event.error || event.target?.tagName === 'SCRIPT')) window.lumoraStartupFailed('startup');
+        }, true);
+      })();
+    </script>
+    <script type="module" src="/src/bootstrap.js"></script>
   </body>
 </html>

@@ -70,8 +70,16 @@ function Route() {
   return <LumoraRoot />
 }
 
+class StartupBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { window.lumoraStartupFailed('render'); }
+  componentDidMount() { if (!this.state.failed) window.lumoraStartupReady(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <Route />
+    <StartupBoundary><Route /></StartupBoundary>
   </React.StrictMode>,
 )

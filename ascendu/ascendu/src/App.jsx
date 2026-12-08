@@ -1,4 +1,5 @@
-import { AccountAgeGate, AgeField, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, eligibleBirthDate, launchCall, privacyPath } from "./LaunchSafety.jsx";
+import { accountRequest } from "./accountApi.js";
+import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
 import { useState, useEffect, useRef, useCallback, useId, useMemo, memo, Fragment, lazy, Suspense } from "react";
@@ -13,7 +14,6 @@ import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} 
 import {TREE_SKINS,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
 import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
-import {resolveSignedInAccount} from "./authFlows.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
@@ -38,7 +38,6 @@ import {
 import { getWeeklyRewardMode } from "./rewardRotation.js";
 import {activeBelongsToUser,getRecoverableSeconds,isLiveElsewhere,parseActiveSnapshot} from "./sessionRecovery.js";
 import {isAuthProviderLinked,providerLinkCollisionMessage} from "./authLink.js";
-import {lookupAccountMapping} from "./accountLookup.js";
 import {
   isAdminConsoleUsername, normalizeAnimationMode, shouldDisableAnimations,
 } from "./accessSettings.js";
@@ -56,7 +55,7 @@ import {
   normalizeOwnedBackgrounds, ownedBackgroundsCacheKey,
 } from "./backgrounds.jsx";
 import {
-  doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc, arrayUnion,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, arrayUnion,
   collection, getDocs, increment, runTransaction, onSnapshot,
   query, where, or, orderBy, limit, startAfter, startAt, endAt, documentId, serverTimestamp, FieldPath, deleteField
 } from "firebase/firestore";
@@ -93,8 +92,8 @@ const capitalizeSubjectLabel=value=>{
   return label?label.charAt(0).toLocaleUpperCase()+label.slice(1):label;
 };
 const FEEDBACK_ENABLED = import.meta.env.VITE_FEEDBACK_ENABLED === "true";
+const APPLE_SIGN_IN_ENABLED = import.meta.env.VITE_LUMORA_APPLE_SIGN_IN === "true";
 const AUTH_FUNCTIONS_ENABLED = import.meta.env.VITE_LUMORA_AUTH_FUNCTIONS === "true";
-const PREFS_READ_FAILED=Symbol("prefs-read-failed");
 const ANNOUNCEMENT_ADMIN = ADMIN_USERS[0] || "";
 const ANNOUNCEMENT_REACTIONS = ["🌱","👏","❤️","🎉"];
 const LS_EXAMS    = "studygrove_exams";
@@ -1440,12 +1439,6 @@ const TAB_STALE_MS     = 12000; // beyond this with no heartbeat, treat the owne
 // not just ASCII case.
 const canonUsername = (raw) => (raw||"").trim().normalize("NFC").toLowerCase();
 
-async function usernameForUid(uid){
-  const snap=await withTimeout(getDocs(query(collection(db,"usernames"),where("uid","==",uid),limit(1))),12000,"Signed in, but your Lumora profile could not be loaded. Check your connection and try again.");
-  const match=snap.docs[0];
-  return match?(match.data().displayName||match.id):null;
-}
-
 function withTimeout(promise,ms,message="The request took too long."){
   let timer;
   const timeout=new Promise((_,reject)=>{
@@ -2435,7 +2428,6 @@ async function simpleHash(str) {
   return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-const authenticateUsername = httpsCallable(functions,"authenticateUsername");
 const getRecoveryQuestion = httpsCallable(functions,"getRecoveryQuestion");
 const resetUsernamePassword = httpsCallable(functions,"resetUsernamePassword");
 const setRecoveryQuestion = httpsCallable(functions,"setRecoveryQuestion");
@@ -2459,15 +2451,13 @@ const directAuthError = error => {
   return `Couldn't sign in: ${code||error?.message||"unknown Firebase error"}`;
 };
 
-// The LUMORA Firebase project currently uses the Spark plan, so Cloud
 async function authenticateEmailDirect(email,password){
   const normalizedEmail=String(email||"").trim().toLowerCase();
   if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
-  let credential;
   try{
-    credential=await signInWithEmailAndPassword(auth,normalizedEmail,password);
+    await signInWithEmailAndPassword(auth,normalizedEmail,password);
   }catch(error){
     const code=String(error?.code||"");
     if(code.includes("invalid-email"))return {ok:false,error:"Enter a valid email address."};
@@ -2476,14 +2466,7 @@ async function authenticateEmailDirect(email,password){
     }
     return {ok:false,error:directAuthError(error)};
   }
-  try{
-    const username=await usernameForUid(credential.user.uid);
-    if(!username)return {ok:true,needsUsername:true,user:credential.user};
-    return {ok:true,created:false,username};
-  }catch(error){
-    await firebaseSignOut(auth).catch(()=>{});
-    return {ok:false,error:"Signed in, but Lumora couldn't connect that email to its username data."};
-  }
+  return {ok:true};
 }
 
 async function fbSendEmailPasswordReset(email){
@@ -2502,20 +2485,13 @@ async function fbSendEmailPasswordReset(email){
   }
 }
 
-async function fbSavePassword(usernameOrEmail, password, recovery) {
-  if(isEmailLogin(usernameOrEmail))return authenticateEmailDirect(usernameOrEmail,password);
-  try{
-    const response=await authenticateUsername({
-      username:canonUsername(usernameOrEmail),password,recovery,
-      firebaseApiKey:import.meta.env.VITE_FIREBASE_API_KEY,
-    });
-    const result=response.data||{};
-    if(!result.ok||!result.customToken)return {ok:false,error:result.error||"Couldn't sign in."};
-    await signInWithCustomToken(auth,result.customToken);
-    return {ok:true,username:result.username};
-  }catch(error){
-    return {ok:false,error:callableError(error,"Couldn't sign in. Try again.")};
-  }
+async function fbSavePassword(identifier,password) {
+  if (isEmailLogin(identifier)) return authenticateEmailDirect(identifier,password);
+  const username=canonUsername(identifier);
+  if (!/^[a-z0-9_]{2,20}$/.test(username)) return {ok:false,error:"Enter your username or email address."};
+  const result=await authenticateEmailDirect(usernameAuthEmail(username),password);
+  if (!result.ok) return {...result,error:result.error+" If you registered with an email address, use it to sign in."};
+  return result;
 }
 
 async function fbCreateEmailAccount(email,password){
@@ -2524,8 +2500,8 @@ async function fbCreateEmailAccount(email,password){
     return {ok:false,error:"Enter a valid email address."};
   }
   try{
-    const credential=await createUserWithEmailAndPassword(auth,normalizedEmail,password);
-    return {ok:true,needsUsername:true,user:credential.user};
+    await createUserWithEmailAndPassword(auth,normalizedEmail,password);
+    return {ok:true};
   }catch(error){
     if(String(error?.code||"").includes("email-already-in-use")){
       return {ok:false,error:"An account with this email already exists. Choose ‘I already have an account’ to sign in."};
@@ -2552,8 +2528,8 @@ async function fbSignInWithSocialProvider(kind) {
   try{
     // Popups keep the app on its own origin and avoid losing the credential
     // when browsers partition the Firebase redirect helper's storage.
-    const credential=await signInWithPopup(auth,provider);
-    return resolveSignedInAccount(credential.user,usernameForUid);
+    await signInWithPopup(auth,provider);
+    return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
     return {ok:false,error:socialAuthError(error)};
@@ -2572,10 +2548,7 @@ function fbGetSocialRedirectResult(){
         // been restored (and on ordinary reloads). That is not an auth error;
         // onAuthStateChanged is responsible for routing the restored user.
         if(!credential)return {ok:true,noRedirect:true};
-        const username=await usernameForUid(credential.user.uid);
-        return username
-          ? {ok:true,username}
-          : {ok:true,needsUsername:true,user:credential.user};
+        return {ok:true};
       })
       .catch(error=>{
         localStorage.removeItem("lumora_social_redirect_pending");
@@ -2647,7 +2620,8 @@ async function fbLinkEmailProvider(email,password) {
 
 async function fbClaimSocialUsername(firebaseUser, usernameRaw) {
   if(auth.currentUser?.uid!==firebaseUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
-  return launchCall("claimLaunchUsername",{username:canonUsername(usernameRaw)});
+  try { return await accountRequest(firebaseUser,"claimUsername",{username:canonUsername(usernameRaw)}); }
+  catch (error) { return {ok:false,error:error.message}; }
 }
 
 // Fetch the recovery question for a username (for the forgot-password flow)
@@ -7008,7 +6982,7 @@ function AccountPanel({ user, admin, onClose, onBack }) {
                 disabled={!!linkBusy} onClick={()=>linkSocial("google")}>
                 <span style={ap.providerIcon}>G</span><span>{linkBusy==="google"?"Linking Google…":"Link Google account"}</span>
               </button>}
-              {!providerLinked("apple.com")&&<button style={{...ap.providerBtn,...ap.appleProviderBtn,opacity:linkBusy?0.6:1}}
+              {APPLE_SIGN_IN_ENABLED&&!providerLinked("apple.com")&&<button style={{...ap.providerBtn,...ap.appleProviderBtn,opacity:linkBusy?0.6:1}}
                 disabled={!!linkBusy} onClick={()=>linkSocial("apple")}>
                 <span style={ap.providerIcon}></span><span>{linkBusy==="apple"?"Linking Apple…":"Link Apple account"}</span>
               </button>}
@@ -8937,12 +8911,6 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [socialUser,setSocialUser]=useState(initialSocialUser);
   const [socialUsername,setSocialUsername]=useState("");
   const [emailSignup,setEmailSignup]=useState(initialSignup);
-  const [birthDate,setBirthDate]=useState("");
-  const checkAge=()=>{
-    if(eligibleBirthDate(birthDate))return true;
-    setBirthDate("");setErr("Lumora could not confirm your eligibility. Check your date of birth or contact support.");
-    return false;
-  };
   const providerLinked=providerId=>isLinkFlow&&isAuthProviderLinked(linkedProviders.map(id=>({providerId:id})),providerId);
 
   // Firebase's redirect result and its auth-state notification can resolve in
@@ -8974,7 +8942,6 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         : "Email sign-in linked. You can now use it to sign in.");
       return;
     }
-    if(emailSignup&&!checkAge())return;
     const t=name.trim();
     const emailLogin=isEmailLogin(t);
     if(!t){setErr(emailSignup?"Enter an email address":"Enter a username or email");return;}
@@ -8988,14 +8955,9 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     if(emailSignup&&!emailLogin){setLoading(false);setErr("Enter an email address to create an email account.");return;}
     const result = emailSignup
       ? await fbCreateEmailAccount(t,pass)
-      : await fbSavePassword(t, pass, recovery);
+      : await fbSavePassword(t, pass);
     setLoading(false);
     if(!result.ok){setErr(result.error);return;}
-    if(result.needsUsername){
-      setSocialUser(result.user);
-      setSocialUsername("");
-      return;
-    }
 
   };
 
@@ -9045,18 +9007,11 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       setLinkMessage(result.alreadyLinked?`${providerName} sign-in is already linked.`:`${providerName} sign-in linked. You can now use it to sign in.`);
       return;
     }
-    if(!checkAge())return;
     setLoading(true);setErr("");
-    setBirthDate("");
     const result=await fbSignInWithSocialProvider(kind);
     setLoading(false);
     if(!result.ok){setErr(result.error);return;}
     if(result.redirecting)return;
-    if(result.needsUsername){
-      setSocialUser(result.user);
-      setSocialUsername("");
-      return;
-    }
   };
 
   const finishSocialSignIn=async()=>{
@@ -9146,8 +9101,6 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           ? <p className="lumora-auth-link-notice">You’re signed in. Methods marked as linked are ready; choose an unlinked method below.</p>
           : <p className="lumora-auth-subtitle">{emailSignup?"Save your progress and start learning.":"Continue your focus journey."}</p>}
 
-        {!isLinkFlow&&<AgeField value={birthDate} onChange={setBirthDate}/>}
-        <div className="launch-legal"><a href={privacyPath()}>Privacy policy</a><a href={deletionPath()}>Delete account</a></div>
         <div className="lumora-auth-fields">
           <input className="lumora-auth-input" type={isLinkFlow||emailSignup?"email":"text"}
             placeholder={isLinkFlow||emailSignup?"Email address":"Username or email"}
@@ -9191,12 +9144,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             ? providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"
             : "Continue with Google"}</span>
         </button>
-        <button type="button" className="lumora-auth-provider is-apple" onClick={()=>socialSignIn("apple")}
+        {APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple" onClick={()=>socialSignIn("apple")}
           disabled={loading||providerLinked("apple.com")}>
           <span>{isLinkFlow
             ? providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"
             : "Continue with Apple"}</span>
-        </button>
+        </button>}
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
           {emailSignup?"← I already have an account":"New with email? Create an account"}
@@ -9207,6 +9160,9 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           onClick={onDone} disabled={loading}>Done — continue to Lumora</button>}
         {isLinkFlow&&onSwitchAccount&&<button type="button" className="lumora-auth-footer-link"
           onClick={onSwitchAccount} disabled={loading}>Sign out to create a separate account</button>}
+        <nav className="launch-legal" aria-label="Account information">
+          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><a href={deletionPath()}>Delete account</a>
+        </nav>
       </section>
     </main>
   );
@@ -11495,7 +11451,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [adminFromMenu,setAdminFromMenu]=useState(false);
   const [cameFromMenu,setCameFromMenu]=useState(false); // did tree shop open via menu?
   const prefsLoadedRef = useRef(false);
-  const prefetchedPrefsRef = useRef(null);
   const [prefsReady,setPrefsReady]=useState(false);
   const rewardCheckedWeekRef = useRef("");
   const rewardClaimBusyRef = useRef(false);
@@ -11543,46 +11498,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
         if(localStorage.getItem("lumora_social_redirect_pending"))return;
-        setUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
+        setUser(null);setRedirectSocialUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
       }
+      setAuthReady(false);
+      setAgeGate(false);
+      setRedirectSocialUser(null);
       try{
-        // A Firestore read can remain pending indefinitely in embedded
-        // browsers. Bound account lookup so it cannot hold the splash screen
-        // forever; on failure, pause account setup rather than treating a
-        // returning user as a new account.
-        const eligibility=await withTimeout(getDocFromServer(doc(db,"launch_accounts",firebaseUser.uid)),8000,"Account eligibility lookup timed out.");
-        if(!active||auth.currentUser?.uid!==firebaseUser.uid)return;
-        if(!eligibility.data()?.eligible){
+        const account=await accountRequest(firebaseUser,"status");
+        if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
+        if(!account.eligible){
           setUser(null);setAgeGate(true);setAccountHydrationError("");return;
         }
-        setAgeGate(false);
-        let cachedPrefsPromise=null;
-        const username=await withTimeout((async()=>{
-          const cached=canonUsername(lsRaw(LS_USER,lsRaw("ascendu_username","")));
-          if(cached){
-            // Start the account's prefs read alongside the username-to-uid
-            // check. Both reads are needed on a normal returning visit; doing
-            // them sequentially made the branded startup wait for two network
-            // round trips even when the cached username was correct.
-            cachedPrefsPromise=withTimeout(fbLoadPrefs(cached),8000,"Account preferences lookup timed out.")
-              .catch(error=>{console.error("Lumora preferences hydration error:",error);return PREFS_READ_FAILED;});
-            const mapping=await getDoc(doc(db,"usernames",cached)).catch(error=>{
-              if(error.code==="permission-denied")return null;
-              throw error;
-            });
-            if(mapping?.exists()&&mapping.data().uid===firebaseUser.uid){
-              return mapping.data().displayName||cached;
-            }
-          }
-          return usernameForUid(firebaseUser.uid);
-        })(),8000,"Account profile lookup timed out.");
-        if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
-        if(username){
-          const canonical=canonUsername(username);
-          const cached=canonUsername(lsRaw(LS_USER,lsRaw("ascendu_username","")));
-          prefetchedPrefsRef.current=cachedPrefsPromise&&cached===canonical
-            ? {username:canonical,promise:cachedPrefsPromise}
-            : null;
+        if(account.username){
+          const canonical=canonUsername(account.username);
           lsSetR(LS_USER,canonical);setUser(canonical);
           setAccountHydrationError("");
           // A previously authenticated account has already passed first-run
@@ -11601,7 +11529,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);
           setRedirectSocialUser(null);
           setRedirectAuthError("");
-          setAccountHydrationError("Your Firebase sign-in is still active, but Lumora could not verify the account mapping. Retry before creating or changing any account details.");
+          setAccountHydrationError(error.message || "Lumora could not check your account. Please retry.");
           setOnboardingStep(0);
         }
       }finally{
@@ -12442,12 +12370,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         setAuthReady(true);
         return;
       }
-      if(result.needsUsername){
-        setRedirectSocialUser(result.user);
-        setOnboardingStep(0);
-        setAuthReady(true);
-        return;
-      }
     });
     return()=>{active=false;};
   // The redirect is consumed once per full page load; caching in
@@ -12672,14 +12594,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setPrefsReady(false);
     (async()=>{
       try{
-      const prefetched=prefetchedPrefsRef.current;
-      prefetchedPrefsRef.current=null;
-      const prefsPromise=prefetched?.username===canonUsername(user)
-        ? prefetched.promise
-        : withTimeout(fbLoadPrefs(user),8000,"Account preferences lookup timed out.");
-      const prefs = await prefsPromise;
+      const prefs=await withTimeout(fbLoadPrefs(user),8000,"Account preferences lookup timed out.");
       if(auth.currentUser?.uid!==owner)return;
-      if(prefs===PREFS_READ_FAILED)throw new Error("Account settings are temporarily unavailable; keeping the on-device copy and skipping first-time sync.");
       setStudioData(prefs?.avatarStudio||null);
       setWardrobe(Array.isArray(prefs?.wardrobe)?prefs.wardrobe:[]);
       if(prefs){
@@ -12923,7 +12839,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[history, streak, decorations, subjects, user, prefsReady]);
 
-  if(ageGate)return <AccountAgeGate onVerified={()=>setAuthHydrationAttempt(attempt=>attempt+1)}
+  if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
   if(!authReady)return (
     <div className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId}>
@@ -13000,7 +12916,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
           <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
           <p className="lumora-auth-message is-error">{accountHydrationError}</p>
-          <button type="button" className="lumora-auth-action" onClick={()=>{setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
+          <button type="button" className="lumora-auth-action" onClick={()=>{setAuthReady(false);setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
           <button type="button" className="lumora-auth-footer-link" onClick={()=>firebaseSignOut(auth).catch(()=>{})}>Sign out</button>
         </section>
       </main>
@@ -13346,8 +13262,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   <div style={S.otherTabBanner}>⏳ A session is already running in another tab</div>
                 )}
                 <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
-                  onClick={startSession} disabled={otherTabActive}>
-                  {otherTabActive?"⏳ Running elsewhere":timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
+                  onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}>
+                  {!LAUNCH_SERVICES_ENABLED?"Study session saving unavailable":otherTabActive?"⏳ Running elsewhere":timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
                 </button>
 
                 {/* Weekly target progress (only if set) */}

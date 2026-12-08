@@ -36,7 +36,9 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/launch_blocks/$(second)/blocked/$(first));
     }
 
+    // The verified account API owns eligibility and the UID-to-username reservation.
     match /launch_accounts/{uid} {
+      allow write: if false;
       allow get: if activeAuth() && request.auth.uid == uid;
     }
 
@@ -115,6 +117,7 @@ service cloud.firestore {
     }
 
     match /usernames/{username} {
+      allow create, delete: if false;
       allow get: if activeAuth() && (resource.data.uid == request.auth.uid || isAdmin());
       // Keep UID lookups used after email sign-in constrained to the caller's
       // own mapping. Friend search uses the email-free username_directory.

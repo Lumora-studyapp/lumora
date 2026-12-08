@@ -44,23 +44,21 @@ Lumora usernames allowed to see the admin interface. Firestore additionally
 requires `roles/{firebaseUid}` with `{ admin: true }` for privileged writes.
 
 `VITE_LUMORA_AUTH_FUNCTIONS` controls the optional recovery-question UI.
-The launch app requires the Cloud Functions backend on Blaze. Set
+Set `VITE_LUMORA_LAUNCH_FUNCTIONS=true` only when the session, group and reward functions are deployed. Enable `VITE_LUMORA_APPLE_SIGN_IN` after configuring the Apple provider in Firebase. Set
 `VITE_LUMORA_PUBLIC_URL` to the official HTTPS origin in release builds.
 
 Never use StudyGrove's Firebase values in Lumora.
 
 ## Firebase identity and compatibility
 
-New users start with Firebase email, Google, or Apple sign-in. Existing
-username-only accounts use a callable to verify credentials and sign in
-without exposing their private username-to-email mapping. Firestore continues
+Email and configured social providers authenticate directly with Firebase. Returning username-only accounts sign in using their historical Firebase email alias. The Vercel account API verifies the ID token and resolves the UID to its original profile. It verifies age eligibility and claims usernames in Firestore transactions. Local Vite serves the same handler. Sign in to the Vercel CLI with access to the linked Lumora project so the server can obtain its development identity. Firestore continues
 to use the existing Lumora preferences, history, and group collections.
 Cloud Functions own session saves, wallet changes, group changes, and group
 rankings. Existing class and room data is retained with client access closed.
 
 ## Firebase deployment
 
-Use an explicit Blaze staging project before deploying to production. Set
+The Spark account API uses a restricted Google service identity through Vercel workload identity federation. Review a preview with its deployment-specific IAM binding, run the account and Firestore rules tests, deploy the reviewed Firestore rules, and release the same tested client and API to both Lumora sites. Check returning and new accounts before distributing the native build. For optional Cloud Functions, use a separate Blaze staging project. Set
 `LUMORA_DELETION_STORAGE_BUCKET` to that environment's confirmed Storage bucket.
 Coordinate backend and client rollout using the [account deletion runbook](scripts/ACCOUNT-DELETION.md).
 
@@ -68,6 +66,8 @@ Coordinate backend and client rollout using the [account deletion runbook](scrip
 npm --prefix functions ci
 firebase deploy --project <staging-project-id> --only functions,firestore,storage
 ```
+
+The Codemagic simulator workflow imports the six Firebase client settings from the `firebase` group. It validates configuration, checks the bundled assets, then installs and launches the app on an iPhone simulator. Inspect the launch screenshot in the build artifacts. The native account API uses the HTTPS endpoint on lumora-one.vercel.app.
 
 For native builds, run `npm run build` and `npx cap sync`. Produce the signed
 Android bundle with JDK 21 and archive the iOS app in Xcode on macOS.
