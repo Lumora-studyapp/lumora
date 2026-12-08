@@ -58,6 +58,7 @@ workflows:
 
     artifacts:
       - ascendu/ascendu/build/simulator-check/boot-*.log
+      - ascendu/ascendu/build/simulator-check/startup.log
       - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/Build/Products/**/*.app
 

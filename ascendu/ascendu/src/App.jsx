@@ -24,7 +24,7 @@ import StatsPage from "./StatsDashboard.jsx";
 import {canSaveSession} from "./sessionDuration.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { deletionPath } from "./accountDeletion.js";
-import { auth, db, functions } from "./firebase.js";
+import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
   pomodoroPhaseSeconds, sanitizePomodoroConfig, sanitizePomodoroState,
@@ -61,9 +61,9 @@ import {
 } from "firebase/firestore";
 import {
   createUserWithEmailAndPassword, EmailAuthProvider,
-  getRedirectResult, GoogleAuthProvider, OAuthProvider,
+  browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, signInWithPopup, linkWithCredential, linkWithPopup,
+  signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
@@ -2528,7 +2528,7 @@ async function fbSignInWithSocialProvider(kind) {
   try{
     // Popups keep the app on its own origin and avoid losing the credential
     // when browsers partition the Firebase redirect helper's storage.
-    await signInWithPopup(auth,provider);
+    await signInWithPopup(auth,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
@@ -2576,7 +2576,7 @@ async function fbLinkSocialProvider(kind) {
       provider.addScope("email");
       provider.addScope("name");
     }
-    await linkWithPopup(currentUser,provider);
+    await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
@@ -8637,7 +8637,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
           <ImageAsset src={ONBOARDING_WELCOME_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
-        <button type="button" style={S.onboardingNextButton} onClick={onNext}>
+        <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           <span>Next</span>
           <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
         </button>
@@ -11497,7 +11497,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // During a redirect Firebase briefly reports no current user before
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
-        if(localStorage.getItem("lumora_social_redirect_pending"))return;
+        if(!isIOSWebView&&localStorage.getItem("lumora_social_redirect_pending"))return;
         setUser(null);setRedirectSocialUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       setAuthReady(false);
@@ -12354,6 +12354,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Processing it inside LoginScreen creates a deadlock because that screen is
   // not mounted until Firebase auth initialization has already completed.
   useEffect(()=>{
+    if(isIOSWebView)return;
     let active=true;
     const redirectWasPending=Boolean(localStorage.getItem("lumora_social_redirect_pending"));
     fbGetSocialRedirectResult().then(result=>{
@@ -12842,7 +12843,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
   if(!authReady)return (
-    <div className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId}>
+    <div className="sg-shell" data-lumora-auth-loading style={appBackgroundStyle} data-background={renderedBackgroundId}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme}/>
       <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">

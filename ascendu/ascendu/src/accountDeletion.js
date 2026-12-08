@@ -1,7 +1,7 @@
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
-  EmailAuthProvider, GoogleAuthProvider, OAuthProvider,
+  browserPopupRedirectResolver, EmailAuthProvider, GoogleAuthProvider, OAuthProvider,
   reauthenticateWithCredential, reauthenticateWithPopup, revokeAccessToken,
   signInWithEmailAndPassword, signInWithPopup, signOut,
 } from "firebase/auth";
@@ -117,7 +117,7 @@ export async function signInForDeletion(identifier, password) {
   return signInWithEmailAndPassword(auth, email, password);
 }
 
-export const signInWithDeletionProvider = kind => signInWithPopup(auth, providerFor(kind));
+export const signInWithDeletionProvider = kind => signInWithPopup(auth, providerFor(kind), browserPopupRedirectResolver);
 
 export async function verifyDeletionIdentity(user, kind, password, { revokeApple = true } = {}) {
   if (kind === "password") {
@@ -125,7 +125,7 @@ export async function verifyDeletionIdentity(user, kind, password, { revokeApple
     return;
   }
   const provider = providerFor(kind);
-  const result = await reauthenticateWithPopup(user, provider);
+  const result = await reauthenticateWithPopup(user, provider, browserPopupRedirectResolver);
   if (result.user.uid !== user.uid) throw new Error("Verify the account you intend to delete.");
   if (kind !== "apple.com" || !revokeApple) return;
   const token = OAuthProvider.credentialFromResult(result)?.accessToken;
