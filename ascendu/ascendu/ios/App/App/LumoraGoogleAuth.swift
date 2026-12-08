@@ -6,6 +6,7 @@ class LumoraViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(LumoraGoogleAuth())
+        bridge?.registerPluginInstance(LumoraAppleAuth())
     }
 }
 

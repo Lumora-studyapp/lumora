@@ -69,6 +69,10 @@ firebase deploy --project <staging-project-id> --only functions,firestore,storag
 
 The Codemagic simulator workflow imports the six Firebase client settings from the `firebase` group. It validates configuration, checks the bundled assets, then installs and launches the app on an iPhone simulator. Inspect the launch screenshot in the build artifacts. The native account API uses the HTTPS endpoint on lumora-one.vercel.app.
 
+The iOS Google flow uses the OAuth client and URL scheme from Firebase’s registered Lumora iOS app for bundle ID `com.lumora.app`. Email sign-in is also available in the Codemagic simulator preview.
+
+Keep `VITE_LUMORA_IOS_APPLE_SIGN_IN` disabled in the unsigned simulator workflow. To enable it in a signed build, enable Sign in with Apple on the Apple App ID and refresh the provisioning profile. Configure the Apple provider and OAuth code flow in Lumora Firebase Authentication before enabling the flag. Test Apple sign-in and token revocation during account deletion in TestFlight.
+
 For native builds, run `npm run build` and `npx cap sync`. Produce the signed
 Android bundle with JDK 21 and archive the iOS app in Xcode on macOS.
 

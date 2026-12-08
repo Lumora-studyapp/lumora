@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
+import { getIOSAppleSignIn, revokeIOSAppleAuthorization } from "./iosAppleAuth.js";
 
 const RECEIPT_KEY = "accountDeletionReceipt";
 const PENDING_KEY = "pendingAccountDeletionReceipt";
@@ -126,6 +127,13 @@ export async function signInWithDeletionProvider(kind) {
 export async function verifyDeletionIdentity(user, kind, password, { revokeApple = true } = {}) {
   if (kind === "password") {
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    return;
+  }
+  if (isIOSWebView && kind === "apple.com") {
+    const { credential, authorizationCode } = await getIOSAppleSignIn();
+    const result = await reauthenticateWithCredential(user, credential);
+    if (result.user.uid !== user.uid) throw new Error("Verify the account you intend to delete.");
+    if (revokeApple) await revokeIOSAppleAuthorization(auth, user, authorizationCode);
     return;
   }
   const provider = providerFor(kind);
