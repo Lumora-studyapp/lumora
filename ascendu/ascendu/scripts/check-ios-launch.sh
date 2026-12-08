@@ -45,13 +45,16 @@ function bootFreshSimulator() {
     .map(runtime => ({
       runtime: runtime.identifier,
       deviceTypes: [...new Set((devices[runtime.identifier] ?? [])
-        .filter(device => device.isAvailable && device.deviceTypeIdentifier?.startsWith('com.apple.CoreSimulator.SimDeviceType.iPhone'))
+        // The iPhone Duo has two displays, so an unqualified screenshot is ambiguous.
+        .filter(device => device.isAvailable &&
+          device.deviceTypeIdentifier?.startsWith('com.apple.CoreSimulator.SimDeviceType.iPhone') &&
+          device.deviceTypeIdentifier !== 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo')
         .map(device => device.deviceTypeIdentifier))],
     }))
     .filter(candidate => candidate.deviceTypes.length);
 
   const [preferred, alternate] = candidates;
-  if (!preferred) throw new Error('No available iPhone simulator runtime was found.');
+  if (!preferred) throw new Error('No available single-display iPhone simulator was found.');
   const fallback = alternate ?? preferred;
   const attempts = [
     [preferred.runtime, preferred.deviceTypes[0]],
