@@ -57,6 +57,7 @@ workflows:
           bash scripts/check-ios-launch.sh
 
     artifacts:
+      - ascendu/ascendu/build/simulator-check/boot-*.log
       - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/Build/Products/**/*.app
 
