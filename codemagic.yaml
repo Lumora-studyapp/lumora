@@ -1,1 +1,43 @@
 
+workflows:
+  lumora-ios:
+    name: Lumora iOS Test Build
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+
+    environment:
+      node: 22
+      xcode: latest
+
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd ascendu/ascendu
+          npm ci
+
+      - name: Build Lumora
+        script: |
+          cd ascendu/ascendu
+          npm run build
+
+      - name: Sync Capacitor
+        script: |
+          cd ascendu/ascendu
+          npx cap sync ios
+
+      - name: Compile iOS application
+        script: |
+          cd ascendu/ascendu
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+    artifacts:
+      - ascendu/ascendu/build/Build/Products/**/*.app
+
