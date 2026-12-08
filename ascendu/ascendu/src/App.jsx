@@ -1,4 +1,5 @@
 import { accountRequest } from "./accountApi.js";
+import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
@@ -63,7 +64,7 @@ import {
   createUserWithEmailAndPassword, EmailAuthProvider,
   browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
+  signInWithCredential, signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
@@ -2538,6 +2539,7 @@ async function fbCreateEmailAccount(email,password){
 
 const socialAuthError = error => {
   const code=String(error?.code||"");
+  if(code.startsWith("NATIVE_GOOGLE_"))return error.message;
   if(code.includes("popup-closed-by-user"))return "The sign-in window was closed.";
   if(code.includes("popup-blocked"))return "Your browser blocked the sign-in window. Allow pop-ups and try again.";
   if(code.includes("account-exists-with-different-credential"))return "This email is already connected to a different sign-in method.";
@@ -2554,7 +2556,8 @@ async function fbSignInWithSocialProvider(kind) {
   try{
     // Popups keep the app on its own origin and avoid losing the credential
     // when browsers partition the Firebase redirect helper's storage.
-    await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+    if(isIOSWebView&&kind==="google")await signInWithCredential(auth,await getIOSGoogleCredential());
+    else await signInWithPopup(auth,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
@@ -2602,7 +2605,11 @@ async function fbLinkSocialProvider(kind) {
       provider.addScope("email");
       provider.addScope("name");
     }
-    await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
+    if(isIOSWebView&&kind==="google"){
+      const credential=await getIOSGoogleCredential();
+      if(auth.currentUser?.uid!==currentUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
+      await linkWithCredential(currentUser,credential);
+    }else await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
@@ -9033,9 +9040,9 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       setLinkMessage(result.alreadyLinked?`${providerName} sign-in is already linked.`:`${providerName} sign-in linked. You can now use it to sign in.`);
       return;
     }
-    setLoading(true);setErr("");
+    setLoading(true);setBusyProvider(kind);setErr("");
     const result=await fbSignInWithSocialProvider(kind);
-    setLoading(false);
+    setLoading(false);setBusyProvider("");
     if(!result.ok){setErr(result.error);return;}
     if(result.redirecting)return;
   };

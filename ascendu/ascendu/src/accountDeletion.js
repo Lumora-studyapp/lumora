@@ -3,9 +3,10 @@ import { httpsCallable } from "firebase/functions";
 import {
   browserPopupRedirectResolver, EmailAuthProvider, GoogleAuthProvider, OAuthProvider,
   reauthenticateWithCredential, reauthenticateWithPopup, revokeAccessToken,
-  signInWithEmailAndPassword, signInWithPopup, signOut,
+  signInWithCredential, signInWithEmailAndPassword, signInWithPopup, signOut,
 } from "firebase/auth";
-import { auth, db, functions } from "./firebase.js";
+import { auth, db, functions, isIOSWebView } from "./firebase.js";
+import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 
 const RECEIPT_KEY = "accountDeletionReceipt";
 const PENDING_KEY = "pendingAccountDeletionReceipt";
@@ -117,7 +118,10 @@ export async function signInForDeletion(identifier, password) {
   return signInWithEmailAndPassword(auth, email, password);
 }
 
-export const signInWithDeletionProvider = kind => signInWithPopup(auth, providerFor(kind), browserPopupRedirectResolver);
+export async function signInWithDeletionProvider(kind) {
+  if (isIOSWebView && kind === "google.com") return signInWithCredential(auth, await getIOSGoogleCredential());
+  return signInWithPopup(auth, providerFor(kind), browserPopupRedirectResolver);
+}
 
 export async function verifyDeletionIdentity(user, kind, password, { revokeApple = true } = {}) {
   if (kind === "password") {
@@ -125,7 +129,9 @@ export async function verifyDeletionIdentity(user, kind, password, { revokeApple
     return;
   }
   const provider = providerFor(kind);
-  const result = await reauthenticateWithPopup(user, provider, browserPopupRedirectResolver);
+  const result = isIOSWebView && kind === "google.com"
+    ? await reauthenticateWithCredential(user, await getIOSGoogleCredential())
+    : await reauthenticateWithPopup(user, provider, browserPopupRedirectResolver);
   if (result.user.uid !== user.uid) throw new Error("Verify the account you intend to delete.");
   if (kind !== "apple.com" || !revokeApple) return;
   const token = OAuthProvider.credentialFromResult(result)?.accessToken;

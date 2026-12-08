@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import GoogleSignIn
 #if DEBUG && targetEnvironment(simulator)
 import WebKit
 #endif
@@ -15,18 +16,24 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if DEBUG && targetEnvironment(simulator)
         controller = ProcessInfo.processInfo.arguments.contains("--check-lumora-onboarding")
             ? OnboardingCheckViewController()
-            : CAPBridgeViewController()
+            : LumoraViewController()
         #else
-        controller = CAPBridgeViewController()
+        controller = LumoraViewController()
         #endif
         window?.rootViewController = controller
         window?.makeKeyAndVisible()
 
+        for context in connectionOptions.urlContexts {
+            _ = GIDSignIn.sharedInstance.handle(context.url)
+        }
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
+        let remaining = URLContexts.filter { !GIDSignIn.sharedInstance.handle($0.url) }
+        if !remaining.isEmpty {
+            SceneDelegateProxy.shared.scene(scene, openURLContexts: Set(remaining))
+        }
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
@@ -37,7 +44,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 #if DEBUG && targetEnvironment(simulator)
 // Used only by the Codemagic smoke test, with an explicit launch argument.
-private final class OnboardingCheckViewController: CAPBridgeViewController {
+private final class OnboardingCheckViewController: LumoraViewController {
     private var checkingOnboarding = false
 
     override func viewDidAppear(_ animated: Bool) {
