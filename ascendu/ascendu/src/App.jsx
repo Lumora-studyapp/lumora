@@ -118,7 +118,7 @@ const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-backgro
 const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.png";
 const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png";
 const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.png";
-const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo";
+const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo.png";
 const EDUCATION_OPTIONS = [
   "High school student",
   "University student",
@@ -180,7 +180,7 @@ export const APP_CSS = `
   height:100dvh;
   box-sizing:border-box;
   overflow:hidden;
-  padding:max(17px,env(safe-area-inset-top)) 13px max(12px,env(safe-area-inset-bottom));
+  padding:max(17px,calc(env(safe-area-inset-top) + 12px)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
   background:radial-gradient(ellipse at 58% 62%,#e8ddf0 0%,#f3edf7 44%,#faf7fc 100%);
   color:#342038;
 }
@@ -214,10 +214,13 @@ export const APP_CSS = `
 .lumora-auth-back {
   position:absolute;
   z-index:3;
-  top:max(17px,env(safe-area-inset-top));
-  left:max(17px,env(safe-area-inset-left));
-  width:42px;
-  height:42px;
+  top:8px;
+  left:8px;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  padding:0;
   border:1px solid #dfcbe9;
   border-radius:14px;
   background:rgba(255,255,255,.87);
@@ -250,6 +253,7 @@ export const APP_CSS = `
   .lumora-auth-panel { margin-top:0; }
   .lumora-auth-art { left:50%; bottom:0; width:min(100%,51dvh,680px); }
 }
+.lumora-auth-panel:has(.lumora-auth-back) .lumora-auth-brand { min-height:35px; padding-inline:44px; }
 .lumora-auth-brand {
   display:flex;
   align-items:center;
@@ -404,6 +408,28 @@ export const APP_CSS = `
   .lumora-auth-action { min-height:39px;margin-top:5px; }
   .lumora-auth-provider { min-height:38px; }
   .lumora-auth-divider { margin:5px 0; }
+}
+@media (max-width:699px) {
+  .lumora-auth-stage {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:flex-start;
+    gap:10px;
+    overflow-y:auto;
+  }
+  .lumora-auth-panel { margin-top:0; max-height:none; overflow:visible; }
+  .lumora-auth-art {
+    position:relative;
+    left:auto;
+    order:1;
+    transform:none;
+    flex:0 1 auto;
+    width:min(100%,290px);
+    min-height:140px;
+    max-height:290px;
+    object-fit:contain;
+  }
 }
 @keyframes sgpulse {
   0%   { box-shadow: 0 0 0 0 rgba(52,199,89,0.5); }
@@ -8821,7 +8847,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
 
   return (
     <main style={S.onboardingWelcome}>
-      <section style={{...S.onboardingQuestionInner,padding:"clamp(24px,4vh,38px) 24px max(24px,env(safe-area-inset-bottom))"}} aria-labelledby="onboarding-goals-title">
+      <section style={{...S.onboardingQuestionInner,paddingTop:"max(clamp(24px,4dvh,38px),calc(env(safe-area-inset-top) + 14px))"}} aria-labelledby="onboarding-goals-title">
         <div style={S.onboardingQuestionCopy}>
           <span style={S.onboardingEyebrow}>YOUR GOALS</span>
           <h1 id="onboarding-goals-title" style={S.onboardingQuestionTitle}>What are your study goals?</h1>
@@ -9092,8 +9118,8 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   return (
     <main className="lumora-auth-stage">
       <ImageAsset className="lumora-auth-art" src={ONBOARDING_ACCOUNT_IMAGE} alt="" fetchPriority="high" aria-hidden="true"/>
-      {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
       <section className="lumora-auth-panel" aria-labelledby="lumora-auth-title">
+        {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
         <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
         <p className="lumora-auth-eyebrow">{isLinkFlow?"MORE WAYS TO SIGN IN":emailSignup?"ONE LAST STEP":"WELCOME BACK"}</p>
         <h1 id="lumora-auth-title" className="lumora-auth-title">{isLinkFlow?"Link your account":emailSignup?"Create your account":"Sign in to Lumora"}</h1>
@@ -13435,7 +13461,7 @@ const S = {
   boardRank:{width:32,fontSize:18,textAlign:"center"},
   empty:{textAlign:"center",color:"#aaa",fontSize:14,marginTop:40},
   onboardingWelcome:{minHeight:"100dvh",background:"#fff",color:"#2B1D2F",display:"flex",justifyContent:"center",fontFamily:"inherit"},
-  onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"clamp(42px,8vh,76px) 24px max(24px,env(safe-area-inset-bottom))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
+  onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(42px,8dvh,76px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
   onboardingWelcomeCopy:{width:"100%",maxWidth:410,textAlign:"center",position:"relative",zIndex:1},
   onboardingEyebrow:{display:"block",fontSize:12,fontWeight:800,letterSpacing:"0.18em",color:"#9A5CAF",marginBottom:10},
   onboardingTitle:{fontSize:"clamp(42px,11vw,58px)",lineHeight:.98,fontWeight:850,letterSpacing:"-0.055em",color:"#3B0A4A",margin:"0 0 20px"},
@@ -13446,12 +13472,12 @@ const S = {
   onboardingNextButtonDisabled:{background:"#E8DEE9",color:"#9A8D9D",cursor:"not-allowed",boxShadow:"none"},
   onboardingNextArrow:{fontSize:22,lineHeight:1,marginTop:-1},
   onboardingActions:{width:"100%",maxWidth:410,display:"flex",alignItems:"stretch",gap:10,marginTop:16},
-  onboardingBackButton:{flex:"0 0 116px",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
+  onboardingBackButton:{flex:"0 0 clamp(88px,27vw,116px)",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
   onboardingBackArrow:{fontSize:21,lineHeight:1,marginTop:-2},
-  onboardingQuestionInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"clamp(30px,5vh,52px) 24px max(24px,env(safe-area-inset-bottom))",display:"flex",flexDirection:"column",alignItems:"center"},
+  onboardingQuestionInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(30px,5dvh,52px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center"},
   onboardingQuestionCopy:{width:"100%",maxWidth:410,textAlign:"center"},
   onboardingQuestionTitle:{fontSize:"clamp(24px,5.8vw,29px)",lineHeight:1.18,fontWeight:850,letterSpacing:"-0.03em",color:"#3B0A4A",margin:0},
-  onboardingQuestionMascotWrap:{width:"100%",height:320,display:"flex",alignItems:"flex-end",justifyContent:"center",margin:"12px 0 14px",overflow:"hidden"},
+  onboardingQuestionMascotWrap:{width:"100%",height:"clamp(150px,34dvh,320px)",display:"flex",alignItems:"flex-end",justifyContent:"center",margin:"12px 0 14px",overflow:"hidden"},
   onboardingQuestionMascot:{display:"block",width:"min(100%,320px)",height:"100%",objectFit:"contain",objectPosition:"center bottom",mixBlendMode:"multiply"},
   onboardingOptions:{width:"100%",maxWidth:410,display:"flex",flexDirection:"column",gap:9},
   onboardingOption:{width:"100%",minHeight:50,padding:"10px 14px 10px 17px",border:"1.5px solid #E5D8E9",borderRadius:14,background:"#fff",color:"#3D3041",display:"flex",alignItems:"center",justifyContent:"space-between",gap:14,fontSize:15,fontWeight:700,textAlign:"left",cursor:"pointer",boxShadow:"0 2px 8px rgba(59,10,74,.045)",WebkitTapHighlightColor:"transparent"},
