@@ -11206,117 +11206,119 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           {tab==="timer"&&<>
-            <div style={S.timerView} className={`sg-view-anim lumora-focus-view${timerStyle==="standard"&&mode==="stopwatch"?" lumora-focus-stopwatch":""}`} key="view-timer">
-              {/* Studying now — passive accountability */}
-              <StudyingNow presence={presence} currentUser={user}/>
+            <div className={`sg-view-anim lumora-focus-view${timerStyle==="standard"&&mode==="stopwatch"?" lumora-focus-stopwatch":""}`} key="view-timer">
+              <div className="lumora-focus-controls">
+                {/* Studying now — passive accountability */}
+                <StudyingNow presence={presence} currentUser={user}/>
 
-              {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
-              <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
-                <button style={S.modePickBtn} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
-                  <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
-                  <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
-                </button>
-                {modePickerOpen && (
-                  <>
-                    <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
-                    <div style={S.modePop} className="sg-pop-anim">
-                      {[["timer","⏳","Timer","Count down and plant when done"],
-                        ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
-                        ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
-                        const selected=m==="pomodoro"?timerStyle==="pomodoro":timerStyle==="standard"&&mode===m;
-                        return (
-                        <button key={m}
-                          style={{...S.modeOpt,...(selected?{background:subjectObj.color+"14"}:{})}}
-                          onClick={()=>{
-                            if(m==="pomodoro")chooseTimerStyle("pomodoro");
-                            else{chooseTimerStyle("standard");switchMode(m);}
-                            setModePickerOpen(false);
-                          }}>
-                          <span style={{fontSize:20}}>{ic}</span>
-                          <span style={{flex:1,textAlign:"left"}}>
-                            <span style={{...S.modeOptLbl,color:selected?subjectObj.color:"#1a1a2e"}}>{lbl}</span>
-                            <span style={S.modeOptDesc}>{desc}</span>
-                          </span>
-                          {selected && <span style={{color:subjectObj.color,fontWeight:800}}>✓</span>}
-                        </button>
-                      )})}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {timerStyle==="pomodoro"&&<section style={S.pomodoroSetup} aria-label="Pomodoro settings">
-                <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
-                  {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
-                    aria-pressed={pomodoro.preset===preset.id}
-                    onClick={()=>{
-                      const values=preset.id==="custom"
-                        ? {preset:"custom"}
-                        : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
-                      setPomodoroConfig(values);
-                    }}>{preset.label}</button>)}
-                </div>
-                <div className="sg-pomo-grid">
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-focus">Focus</label>
-                    <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
-                      disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
-                      aria-label="Focus interval in minutes"
-                      onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
-                  </div>
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-break">Break</label>
-                    <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
-                      disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
-                      aria-label="Break interval in minutes"
-                      onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
-                  </div>
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-rounds">Rounds</label>
-                    <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
-                      aria-label="Number of focus rounds"
-                      onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
-                      {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div style={S.pomodoroOptions}>
-                  <label style={S.pomodoroOption}>
-                    <input type="checkbox" checked={pomodoro.autoStartNext}
-                      onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
-                    Auto-start next focus
-                  </label>
-                  <label style={S.pomodoroOption}>
-                    <input type="checkbox" checked={pomodoro.intervalCues}
-                      onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
-                    Vibrate at intervals
-                  </label>
-                </div>
-              </section>}
-
-              {/* Subject pills — label moved into the row, actions shrunk to icons */}
-              <div className="lumora-subject-scroll-wrap" style={S.subjScrollWrap}>
-                <div className="sg-subject-scroll" style={S.subjScroll} ref={subjScrollRef}>
-                  {subjects.map(s=>{
-                    const sel = subject===s.id;
-                    return (
-                      <div key={s.id} style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}>
-                        <button
-                          style={{...S.subjPill,...(sel?{borderColor:s.color,background:s.color+"18",color:s.color,fontWeight:700}:{})}}
-                          onClick={()=>changeSubject(s.id)}>
-                          <span style={{...S.subjDot,background:s.color}}/>
-                          <span style={{fontSize:15}}>{s.emoji}</span>
-                          <span style={{fontSize:14}}>{s.label}</span>
-                        </button>
-                        {editMode&&<button type="button" style={S.subjectEditAction} onClick={()=>setEditingSubject(s)} aria-label={`Edit ${s.label}`} title={`Edit ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg></button>}
-                        {editMode&&subjects.length>1&&<button type="button" style={S.subjectRemoveAction} onClick={()=>setPendingSubjectDelete(s)} aria-label={`Remove ${s.label}`} title={`Remove ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>}
+                {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
+                <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
+                  <button style={S.modePickBtn} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
+                    <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
+                    <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
+                  </button>
+                  {modePickerOpen && (
+                    <>
+                      <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
+                      <div style={S.modePop} className="sg-pop-anim">
+                        {[["timer","⏳","Timer","Count down and plant when done"],
+                          ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
+                          ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
+                          const selected=m==="pomodoro"?timerStyle==="pomodoro":timerStyle==="standard"&&mode===m;
+                          return (
+                          <button key={m}
+                            style={{...S.modeOpt,...(selected?{background:subjectObj.color+"14"}:{})}}
+                            onClick={()=>{
+                              if(m==="pomodoro")chooseTimerStyle("pomodoro");
+                              else{chooseTimerStyle("standard");switchMode(m);}
+                              setModePickerOpen(false);
+                            }}>
+                            <span style={{fontSize:20}}>{ic}</span>
+                            <span style={{flex:1,textAlign:"left"}}>
+                              <span style={{...S.modeOptLbl,color:selected?subjectObj.color:"#1a1a2e"}}>{lbl}</span>
+                              <span style={S.modeOptDesc}>{desc}</span>
+                            </span>
+                            {selected && <span style={{color:subjectObj.color,fontWeight:800}}>✓</span>}
+                          </button>
+                        )})}
                       </div>
-                    );
-                  })}
-                  <button style={S.subjAddPill} onClick={()=>setShowAddModal(true)} title="Add subject">＋</button>
-                  <button style={S.subjIconBtn} onClick={()=>setShowTargets(true)} title="Weekly targets">🎯</button>
-                  <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
-                    onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"} aria-label={editMode?"Done editing subjects":"Edit subjects"}>{editMode?"✓":"✎"}</button>
+                    </>
+                  )}
+                </div>
+
+                {timerStyle==="pomodoro"&&<section style={S.pomodoroSetup} aria-label="Pomodoro settings">
+                  <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
+                    {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
+                      aria-pressed={pomodoro.preset===preset.id}
+                      onClick={()=>{
+                        const values=preset.id==="custom"
+                          ? {preset:"custom"}
+                          : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
+                        setPomodoroConfig(values);
+                      }}>{preset.label}</button>)}
+                  </div>
+                  <div className="sg-pomo-grid">
+                    <div className="sg-pomo-field">
+                      <label htmlFor="sg-pomo-focus">Focus</label>
+                      <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
+                        disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
+                        aria-label="Focus interval in minutes"
+                        onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
+                    </div>
+                    <div className="sg-pomo-field">
+                      <label htmlFor="sg-pomo-break">Break</label>
+                      <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
+                        disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
+                        aria-label="Break interval in minutes"
+                        onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
+                    </div>
+                    <div className="sg-pomo-field">
+                      <label htmlFor="sg-pomo-rounds">Rounds</label>
+                      <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
+                        aria-label="Number of focus rounds"
+                        onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
+                        {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div style={S.pomodoroOptions}>
+                    <label style={S.pomodoroOption}>
+                      <input type="checkbox" checked={pomodoro.autoStartNext}
+                        onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
+                      Auto-start next focus
+                    </label>
+                    <label style={S.pomodoroOption}>
+                      <input type="checkbox" checked={pomodoro.intervalCues}
+                        onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
+                      Vibrate at intervals
+                    </label>
+                  </div>
+                </section>}
+
+                {/* Subject pills — label moved into the row, actions shrunk to icons */}
+                <div className="lumora-subject-scroll-wrap" style={S.subjScrollWrap}>
+                  <div className="sg-subject-scroll" style={S.subjScroll} ref={subjScrollRef}>
+                    {subjects.map(s=>{
+                      const sel = subject===s.id;
+                      return (
+                        <div key={s.id} style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}>
+                          <button
+                            style={{...S.subjPill,...(sel?{borderColor:s.color,background:s.color+"18",color:s.color,fontWeight:700}:{})}}
+                            onClick={()=>changeSubject(s.id)}>
+                            <span style={{...S.subjDot,background:s.color}}/>
+                            <span style={{fontSize:15}}>{s.emoji}</span>
+                            <span style={{fontSize:14}}>{s.label}</span>
+                          </button>
+                          {editMode&&<button type="button" style={S.subjectEditAction} onClick={()=>setEditingSubject(s)} aria-label={`Edit ${s.label}`} title={`Edit ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg></button>}
+                          {editMode&&subjects.length>1&&<button type="button" style={S.subjectRemoveAction} onClick={()=>setPendingSubjectDelete(s)} aria-label={`Remove ${s.label}`} title={`Remove ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>}
+                        </div>
+                      );
+                    })}
+                    <button style={S.subjAddPill} onClick={()=>setShowAddModal(true)} title="Add subject">＋</button>
+                    <button style={S.subjIconBtn} onClick={()=>setShowTargets(true)} title="Weekly targets">🎯</button>
+                    <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
+                      onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"} aria-label={editMode?"Done editing subjects":"Edit subjects"}>{editMode?"✓":"✎"}</button>
+                  </div>
                 </div>
               </div>
 
@@ -11454,7 +11456,6 @@ const S = {
   nav:{display:"flex",gap:4,padding:"10px 12px 8px",borderBottom:"1px dotted #C6D4C3"},
   navBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:10,fontSize:12,fontWeight:500,color:"#888",cursor:"pointer"},
   navBtnActive:{background:"var(--sg-theme-panel-solid,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:700,boxShadow:"0 3px 12px var(--sg-theme-shadow,rgba(0,0,0,.08))"},
-  timerView:{minHeight:0,minWidth:0,display:"flex",flexDirection:"column"},
   modeRow:{display:"flex",gap:8,marginBottom:12},
   modeBtn:{flex:1,padding:"8px 0",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:20,fontSize:13,fontWeight:500,color:"#888",cursor:"pointer"},
   modeBtnActive:{fontWeight:700},

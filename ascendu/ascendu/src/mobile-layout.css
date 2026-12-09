@@ -42,6 +42,9 @@ body { margin: 0; }
 }
 .sg-shell .lumora-focus-view {
   min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -138,9 +141,9 @@ body { margin: 0; }
 @media (min-width: 560px) and (max-height: 600px) {
   .sg-shell { max-width: 900px !important; }
   .sg-shell .lumora-focus-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; align-items: start; }
-  .lumora-focus-view > * { grid-column: 1; min-width: 0; }
-  .lumora-focus-view > .lumora-focus-core { grid-column: 2; grid-row: 1 / span 12; margin-top: 0 !important; }
-  .sg-shell .lumora-learner-stage { height: clamp(48px, calc(100svh - 370px), 160px); }
+  .lumora-focus-view > .lumora-focus-core { margin-top: 0 !important; }
+  .sg-shell .lumora-learner-stage { height: clamp(60px, calc(100svh - 285px), 180px); }
+  .sg-shell .lumora-timer-value { font-size: clamp(26px, 8svh, 36px) !important; }
 }
 @media (max-width: 360px) {
   .sg-shell .sg-main-nav-button { font-size: 10px !important; }
