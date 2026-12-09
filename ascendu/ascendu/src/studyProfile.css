@@ -1,0 +1,81 @@
+.sg-profile-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 390;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgb(23 12 34 / 66%);
+}
+.sg-profile-dialog {
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--sg-theme-border, #e6d8ee);
+  border-radius: 24px;
+  background: var(--sg-theme-panel-solid, #fbf7fe);
+  color: var(--sg-theme-text, #2b1638);
+  box-shadow: 0 24px 64px rgb(21 8 32 / 28%);
+}
+.sg-profile-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: var(--sg-theme-accent-wash, #f1e6f7);
+  border-bottom: 1px solid var(--sg-theme-border, #e6d8ee);
+}
+.sg-profile-name p {
+  margin: 0 0 3px;
+  color: var(--sg-theme-accent-strong, #63317d);
+  font-size: 12px;
+  font-weight: 750;
+}
+.sg-profile-name h2 {
+  margin: 0;
+  font-size: clamp(19px, 5vw, 25px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.sg-profile-close, .sg-profile-retry {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--sg-theme-border, #e6d8ee);
+  border-radius: 12px;
+  background: var(--sg-theme-panel-solid, #fff);
+  color: var(--sg-theme-accent-strong, #63317d);
+  cursor: pointer;
+}
+.sg-profile-close { padding: 0; font-size: 24px; line-height: 1; }
+.sg-profile-retry { padding: 0 12px; font: inherit; font-weight: 650; }
+.sg-profile-content { padding: 16px; }
+.sg-profile-content h3 { margin: 0 0 10px; font-size: 15px; }
+.sg-profile-content p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; }
+.sg-profile-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.sg-profile-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--sg-theme-border, #e6d8ee);
+  border-radius: 14px;
+}
+.sg-profile-stats dt { font-size: 12px; line-height: 1.35; }
+.sg-profile-stats dd {
+  margin: 0;
+  order: -1;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}

@@ -1,13 +1,16 @@
 import { accountRequest } from "./accountApi.js";
+import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
+import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
-import { useState, useEffect, useRef, useCallback, useId, useMemo, memo, Fragment, lazy, Suspense } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
 import { createPortal } from "react-dom";
 import ImageAsset from "./ImageAsset.jsx";
 import AvatarArt from "./AvatarArt";
 import {STUDIO,snapshotOf,stages as avatarStages} from "./avatarModel";
 import ProfileAvatar from "./ProfileAvatar.jsx";
+import StudyProfile from "./StudyProfile.jsx";
 import SoundSettings from "./SoundSettings.jsx";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
 import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
@@ -17,14 +20,13 @@ import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
-import {attachClassroomGestures} from "./classroomGestures.js";
 import {sessionPresenceSnapshot} from "./presenceSession.js";
 import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
 import StatsPage from "./StatsDashboard.jsx";
 import {canSaveSession} from "./sessionDuration.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { deletionPath } from "./accountDeletion.js";
-import { auth, db, functions } from "./firebase.js";
+import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
   pomodoroPhaseSeconds, sanitizePomodoroConfig, sanitizePomodoroState,
@@ -61,14 +63,12 @@ import {
 } from "firebase/firestore";
 import {
   createUserWithEmailAndPassword, EmailAuthProvider,
-  getRedirectResult, GoogleAuthProvider, OAuthProvider,
+  browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, signInWithPopup, linkWithCredential, linkWithPopup,
+  signInWithCredential, signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
-
-const StudyProfile=lazy(()=>import("./StudyProfile.jsx"));
 
 const PRIVACY_POLICY_WITHOUT_BRANDING = PRIVACY_POLICY_HTML
   .replace(/<span style="display: block;margin: 0 auto 3\.125rem;[\s\S]*?<\/span>\s*(?=<div data-custom-class="body">)/i,"")
@@ -92,7 +92,7 @@ const capitalizeSubjectLabel=value=>{
   return label?label.charAt(0).toLocaleUpperCase()+label.slice(1):label;
 };
 const FEEDBACK_ENABLED = import.meta.env.VITE_FEEDBACK_ENABLED === "true";
-const APPLE_SIGN_IN_ENABLED = import.meta.env.VITE_LUMORA_APPLE_SIGN_IN === "true";
+const APPLE_SIGN_IN_ENABLED = isIOSWebView ? iosAppleSignInEnabled : import.meta.env.VITE_LUMORA_APPLE_SIGN_IN === "true";
 const AUTH_FUNCTIONS_ENABLED = import.meta.env.VITE_LUMORA_AUTH_FUNCTIONS === "true";
 const ANNOUNCEMENT_ADMIN = ADMIN_USERS[0] || "";
 const ANNOUNCEMENT_REACTIONS = ["🌱","👏","❤️","🎉"];
@@ -118,7 +118,7 @@ const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-backgro
 const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.png";
 const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png";
 const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.png";
-const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo";
+const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo.png";
 const EDUCATION_OPTIONS = [
   "High school student",
   "University student",
@@ -149,26 +149,29 @@ const REFERRAL_OPTIONS = [
 ];
 
 export const APP_CSS = `
-.sg-classroom-profile-link {
-  display:inline-flex; align-items:center; gap:5px; min-height:36px;
-  padding:4px 0; margin-top:2px; border:0; border-radius:4px;
-  background:transparent; box-shadow:none; cursor:pointer;
-  color:var(--sg-theme-accent-strong,#63317D);
-  font-family:inherit; font-size:12.5px; font-weight:650; line-height:1.4;
-  text-align:left;
-}
-.sg-classroom-profile-link:hover { text-decoration:underline; text-underline-offset:3px; }
-.sg-classroom-profile-link:focus-visible { outline:2px solid var(--sg-theme-accent,#63317D); outline-offset:3px; }
-.sg-classroom-profile-link:active { opacity:.75; }
 .lumora-onboarding-stage { overflow-x:clip; background:#fff; }
 .lumora-onboarding-slide { min-height:100dvh; }
-.lumora-onboarding-slide[data-motion="on"] button {
-  transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease,transform 100ms ease;
-}
-.lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.985); }
 .lumora-onboarding-slide :is(h1,h2,h3)[tabindex="-1"]:focus { outline:none; }
-@media (prefers-reduced-motion: reduce) {
-  .lumora-onboarding-slide button { transition:none!important; transform:none!important; }
+@media (prefers-reduced-motion: no-preference) {
+  .lumora-onboarding-slide[data-motion="on"] button {
+    transition:background-color 110ms ease-out,border-color 110ms ease-out,box-shadow 110ms ease-out,transform 95ms ease-out;
+  }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.98); }
+  .lumora-onboarding-slide[data-motion="on"] button:is([role="radio"],[role="checkbox"]) > span:last-child {
+    transform:scale(.92);
+    transition:transform 125ms ease-out,background-color 125ms ease-out,border-color 125ms ease-out;
+  }
+  .lumora-onboarding-slide[data-motion="on"] button[aria-checked="true"] > span:last-child { transform:scale(1); }
+  .lumora-onboarding-slide[data-motion="on"] .lumora-onboarding-arrow { transition:transform 130ms ease-out; }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:is(:hover,:focus-visible) .lumora-onboarding-arrow { transform:translateX(2px); }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:is(:hover,:focus-visible) .lumora-onboarding-arrow.is-back { transform:translateX(-2px); }
+  .lumora-onboarding-slide[data-motion="on"] .lumora-onboarding-illustration {
+    animation:lumora-illustration-enter 240ms cubic-bezier(.2,.75,.25,1) both;
+  }
+  @keyframes lumora-illustration-enter {
+    from { transform:translateY(6px); opacity:.82; }
+    to { transform:translateY(0); opacity:1; }
+  }
 }
 .lumora-auth-stage {
   position:relative;
@@ -180,22 +183,9 @@ export const APP_CSS = `
   height:100dvh;
   box-sizing:border-box;
   overflow:hidden;
-  padding:max(17px,env(safe-area-inset-top)) 13px max(12px,env(safe-area-inset-bottom));
-  background:radial-gradient(ellipse at 58% 62%,#e8ddf0 0%,#f3edf7 44%,#faf7fc 100%);
+  padding:max(17px,calc(env(safe-area-inset-top) + 12px)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  background:linear-gradient(180deg,#faf7fc,#f4edf7 55%,#ebdff2);
   color:#342038;
-}
-.lumora-auth-stage::before {
-  content:"";
-  position:absolute;
-  z-index:0;
-  width:min(800px,125vw);
-  aspect-ratio:1;
-  left:50%;
-  top:4%;
-  transform:translateX(-50%);
-  border-radius:50%;
-  background:radial-gradient(circle,rgba(119,78,147,.12) 0%,rgba(159,128,179,.06) 38%,transparent 69%);
-  pointer-events:none;
 }
 .lumora-auth-art {
   position:absolute;
@@ -214,10 +204,13 @@ export const APP_CSS = `
 .lumora-auth-back {
   position:absolute;
   z-index:3;
-  top:max(17px,env(safe-area-inset-top));
-  left:max(17px,env(safe-area-inset-left));
-  width:42px;
-  height:42px;
+  top:8px;
+  left:8px;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  padding:0;
   border:1px solid #dfcbe9;
   border-radius:14px;
   background:rgba(255,255,255,.87);
@@ -250,6 +243,7 @@ export const APP_CSS = `
   .lumora-auth-panel { margin-top:0; }
   .lumora-auth-art { left:50%; bottom:0; width:min(100%,51dvh,680px); }
 }
+.lumora-auth-panel:has(.lumora-auth-back) .lumora-auth-brand { min-height:35px; padding-inline:44px; }
 .lumora-auth-brand {
   display:flex;
   align-items:center;
@@ -405,6 +399,28 @@ export const APP_CSS = `
   .lumora-auth-provider { min-height:38px; }
   .lumora-auth-divider { margin:5px 0; }
 }
+@media (max-width:699px) {
+  .lumora-auth-stage {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:flex-start;
+    gap:10px;
+    overflow-y:auto;
+  }
+  .lumora-auth-panel { margin-top:0; max-height:none; overflow:visible; }
+  .lumora-auth-art {
+    position:relative;
+    left:auto;
+    order:1;
+    transform:none;
+    flex:0 1 auto;
+    width:min(100%,290px);
+    min-height:140px;
+    max-height:290px;
+    object-fit:contain;
+  }
+}
 @keyframes sgpulse {
   0%   { box-shadow: 0 0 0 0 rgba(52,199,89,0.5); }
   70%  { box-shadow: 0 0 0 7px rgba(52,199,89,0); }
@@ -472,18 +488,8 @@ export const APP_CSS = `
 .sg-shell .sg-pop-anim[role="dialog"] {
   box-sizing:border-box;
 }
-.sg-profile-dialog button { min-height:40px; }
-.sg-profile-dialog input:not([type="color"]):not([type="file"]),
-.sg-profile-dialog select,
-.sg-profile-dialog textarea { font-size:16px; }
-@media(max-width:480px){
-  .sg-profile-dialog { max-height:calc(100dvh - 18px)!important; border-radius:18px!important; }
-  .sg-profile-dialog > div:nth-child(2) { padding-left:16px!important; padding-right:16px!important; }
-}
 .sg-shell .sg-assessment-editor::-webkit-scrollbar-track,
 .sg-shell .sg-pop-anim[role="dialog"]::-webkit-scrollbar-track { margin-block:18px; }
-.sg-shell .sg-classroom-scroll { scrollbar-width:none; -ms-overflow-style:none; }
-.sg-shell .sg-classroom-scroll::-webkit-scrollbar { display:none; width:0; height:0; }
 .sg-shell {
   overflow-x: hidden;
   isolation: isolate;
@@ -1141,69 +1147,6 @@ export const APP_CSS = `
   }
 }
 
-/* Grove birds use two flight paths and independent wing/body timelines. CSS
-   transforms keep Chrome/Edge compositing smooth without React frame updates. */
-@keyframes sgGardenFlockFlyA {
-  0%   { transform: translate3d(-118px, 3px, 0) rotate(-1.5deg); opacity: 0; }
-  7%   { opacity: 1; }
-  28%  { transform: translate3d(55px, -5px, 0) rotate(.8deg); }
-  58%  { transform: translate3d(260px, 3px, 0) rotate(-.5deg); }
-  92%  { opacity: 1; }
-  100% { transform: translate3d(510px, -3px, 0) rotate(1deg); opacity: 0; }
-}
-@keyframes sgGardenFlockFlyB {
-  0%   { transform: translate3d(510px, -2px, 0) rotate(1.2deg); opacity: 0; }
-  8%   { opacity: 1; }
-  35%  { transform: translate3d(330px, 5px, 0) rotate(-.8deg); }
-  67%  { transform: translate3d(115px, -4px, 0) rotate(.6deg); }
-  92%  { opacity: 1; }
-  100% { transform: translate3d(-118px, 2px, 0) rotate(-1deg); opacity: 0; }
-}
-@keyframes sgGardenBirdBob {
-  0%,100% { transform: translate3d(0, 0, 0) rotate(var(--sg-bird-tilt-a, -1deg)); }
-  50%     { transform: translate3d(0, var(--sg-bird-bob, -1.5px), 0) rotate(var(--sg-bird-tilt-b, 2deg)); }
-}
-@keyframes sgGardenBirdWing {
-  0%,100% { transform: rotate(8deg) scaleY(1); }
-  46%     { transform: rotate(-12deg) scaleY(-.32); }
-  68%     { transform: rotate(3deg) scaleY(.72); }
-}
-@keyframes sgGardenBirdWingFar {
-  0%,100% { transform: rotate(-5deg) scaleY(.72); }
-  46%     { transform: rotate(10deg) scaleY(-.22); }
-  68%     { transform: rotate(-2deg) scaleY(.5); }
-}
-.sg-garden-flock {
-  animation-duration: var(--sg-flight-duration, 22s);
-  animation-timing-function: linear;
-  animation-delay: var(--sg-flight-delay, 0s);
-  animation-iteration-count: infinite;
-  will-change: transform;
-}
-.sg-garden-flock--a { animation-name: sgGardenFlockFlyA; }
-.sg-garden-flock--b { animation-name: sgGardenFlockFlyB; }
-.sg-garden-bird-motion {
-  animation: sgGardenBirdBob var(--sg-bob-duration, 3.8s) ease-in-out var(--sg-bob-delay, 0s) infinite;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.sg-garden-bird-wing,
-.sg-garden-bird-wing-far {
-  transform-box: fill-box;
-  transform-origin: 88% 72%;
-  will-change: transform;
-}
-.sg-garden-bird-wing {
-  animation: sgGardenBirdWing var(--sg-flap-duration, .9s) ease-in-out var(--sg-flap-delay, 0s) infinite;
-}
-.sg-garden-bird-wing-far {
-  animation: sgGardenBirdWingFar var(--sg-flap-duration, .9s) ease-in-out var(--sg-flap-delay, 0s) infinite;
-}
-.sg-garden-paused .sg-garden-flock,
-.sg-garden-paused .sg-garden-bird-motion,
-.sg-garden-paused .sg-garden-bird-wing,
-.sg-garden-paused .sg-garden-bird-wing-far { animation-play-state: paused !important; }
-
 /* Shop layout safeguards. Inline styles provide the default two-column grid;
    these classes handle genuinely narrow viewports without widening the sheet. */
 .sg-shop-sheet { width:min(100%,440px)!important; max-width:100%!important; min-width:0; box-sizing:border-box; scrollbar-width:thin; }
@@ -1254,9 +1197,7 @@ export const APP_CSS = `
   border-radius: 12px;
 }
 
-/* Tooltips fade in smoothly (garden hover cards) */
-@keyframes sgTipIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
-.sg-tip-fade { animation: sgTipIn 0.18s ease-out both; }
+
 
 /* ── Celebration (session complete) ── */
 @keyframes sgConfetti {
@@ -1285,7 +1226,6 @@ export const APP_CSS = `
 @keyframes sgStormOrb{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-3px);opacity:.95}}
 @keyframes sgStormFloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-2px) rotate(2deg)}}
 .sg-energy-pulse{animation:sgStormPulse 3.8s ease-in-out infinite}.sg-storm-arc{animation:sgStormArc 7.5s ease-in-out infinite}.sg-storm-orb{animation:sgStormOrb 4.8s ease-in-out infinite}.sg-storm-float{animation:sgStormFloat 5.6s ease-in-out infinite}
-.sg-garden-paused .sg-energy-pulse,.sg-garden-paused .sg-storm-arc,.sg-garden-paused .sg-storm-orb,.sg-garden-paused .sg-storm-float{animation-play-state:paused!important}
 .sg-duration-slider{width:100%;height:5px;border-radius:999px;appearance:none;-webkit-appearance:none;outline:none;cursor:pointer;background:linear-gradient(90deg,var(--sg-slider-color) 0 var(--sg-slider-progress),#E5EAE3 var(--sg-slider-progress) 100%)}
 .sg-duration-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--sg-theme-neutral,#fff);border:3px solid var(--sg-slider-color);box-shadow:0 2px 8px rgba(30,50,35,.18)}
 .sg-duration-slider::-moz-range-thumb{width:17px;height:17px;border-radius:50%;background:var(--sg-theme-neutral,#fff);border:3px solid var(--sg-slider-color);box-shadow:0 2px 8px rgba(30,50,35,.18)}
@@ -1387,12 +1327,6 @@ html[data-animation-disabled="true"] .sg-shell * {
 }
 html[data-animation-disabled="true"] .sg-session-atmosphere { opacity: 1; }
 html[data-animation-disabled="true"] .sg-session-bubble { opacity: .13; transform: none; will-change: auto; }
-html[data-animation-disabled="true"] .sg-garden-flock--a { transform: translate3d(86px, 1px, 0); opacity: .68; }
-html[data-animation-disabled="true"] .sg-garden-flock--b { transform: translate3d(310px, 7px, 0); opacity: .56; }
-html[data-animation-disabled="true"] .sg-garden-flock,
-html[data-animation-disabled="true"] .sg-garden-bird-motion,
-html[data-animation-disabled="true"] .sg-garden-bird-wing,
-html[data-animation-disabled="true"] .sg-garden-bird-wing-far { will-change: auto; }
 @media (max-width:520px){
   .sg-milestone-layout{
     grid-template-columns:repeat(3,minmax(0,1fr))!important;
@@ -1596,15 +1530,6 @@ const getCompletedCharacterStageMeta = (skinId, focusSeconds) => {
   return {characterStageIndex,characterStageName:skin.progressionStages[characterStageIndex]};
 };
 
-const getSavedCharacterStageIndex = (session, skin) => {
-  const count=skin?.progressionStages?.length||FOCUS_STAGE_RANGES.length;
-  const saved=Number(session?.characterStageIndex);
-  if(Number.isFinite(saved))return Math.max(0,Math.min(count-1,Math.trunc(saved)));
-  // Sessions completed before stage snapshots existed retain a useful,
-  // duration-based stage rather than turning back into a legacy tree.
-  return getCharacterStageIndexForSeconds(session?.secs,count);
-};
-
 // A completed lesson remains one session, even when its time is split across
 // subjects. Older history rows have no segments and naturally fall back to
 // their original single subject.
@@ -1723,7 +1648,6 @@ const getTreeVisualProfile=(skinOrId,tier=0)=>{
     tier:safeTier,
   };
 };
-const getSkinFootprint=(skinId,tier=0)=>getTreeVisualProfile(skinId,tier);
 
 const ENHANCE_TIERS = [
   { tier:1, name:"Flourish", icon:"🌿", blurb:"A fuller, deeper canopy — richer colour, denser growth, new side branches." },
@@ -2000,129 +1924,6 @@ function renderCompanion(kind, px, py, f, B, opacity) {
   }
 }
 
-// Garden-scale version of renderCompanion — same species, far fewer
-// elements (many trees can be Radiant at once, so this stays cheap), sized
-// off `cr` directly rather than a separate B multiplier.
-function renderCompanionSmall(kind, ax, ay, f, cr, animated = true) {
-  switch(kind) {
-    case "garnish": {
-      const gc = "#FFD34D";
-      return (
-        <g>
-          {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -1;0 0" dur="4s" repeatCount="indefinite"/>}
-          {[0,90,180,270].map(a=>(
-            <ellipse key={a} cx={ax} cy={ay} rx={cr*0.16} ry={cr*0.08} fill={gc} opacity={0.9} transform={`rotate(${a} ${ax} ${ay})`}/>
-          ))}
-          <circle cx={ax} cy={ay} r={cr*0.07} fill="#FFF3C4"/>
-        </g>
-      );
-    }
-    case "bird": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.5;0 0" dur="3s" repeatCount="indefinite"/>}
-        <ellipse cx={ax} cy={ay} rx={cr*0.24} ry={cr*0.16} fill="#4A4458"/>
-        <circle cx={ax + f*cr*0.2} cy={ay - cr*0.14} r={cr*0.11} fill="#4A4458"/>
-        <polygon points={`${ax+f*cr*0.3},${ay-cr*0.14} ${ax+f*cr*0.44},${ay-cr*0.11} ${ax+f*cr*0.3},${ay-cr*0.08}`} fill="#E8A24B"/>
-        <path d={`M${ax-f*cr*0.22} ${ay} q${-f*cr*0.2} ${cr*0.08} ${-f*cr*0.34} ${cr*0.18}`} stroke="#4A4458" strokeWidth={cr*0.08} fill="none" strokeLinecap="round"/>
-      </g>
-    );
-    case "parrot": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.5;0 0" dur="3s" repeatCount="indefinite"/>}
-        <path d={`M${ax-f*cr*0.2} ${ay} q${-f*cr*0.3} ${-cr*0.1} ${-f*cr*0.4} ${-cr*0.3}`} stroke="#2D9A57" strokeWidth={cr*0.1} fill="none" strokeLinecap="round"/>
-        <ellipse cx={ax} cy={ay} rx={cr*0.22} ry={cr*0.16} fill="#3FA65C"/>
-        <circle cx={ax + f*cr*0.2} cy={ay - cr*0.14} r={cr*0.12} fill="#2E5FD8"/>
-        <polygon points={`${ax+f*cr*0.3},${ay-cr*0.14} ${ax+f*cr*0.44},${ay-cr*0.1} ${ax+f*cr*0.3},${ay-cr*0.08}`} fill="#2A2A2A"/>
-      </g>
-    );
-    case "monkey": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.3;0 0" dur="3.5s" repeatCount="indefinite"/>}
-        <path d={`M${ax-f*cr*0.16} ${ay+cr*0.1} q${-f*cr*0.22} 0 ${-f*cr*0.2} ${-cr*0.18}`} stroke="#8A5A3C" strokeWidth={cr*0.07} fill="none" strokeLinecap="round"/>
-        <ellipse cx={ax} cy={ay+cr*0.05} rx={cr*0.2} ry={cr*0.17} fill="#8A5A3C"/>
-        <circle cx={ax+f*cr*0.02} cy={ay-cr*0.16} r={cr*0.14} fill="#8A5A3C"/>
-        <ellipse cx={ax+f*cr*0.03} cy={ay-cr*0.13} rx={cr*0.09} ry={cr*0.08} fill="#E8C99B"/>
-      </g>
-    );
-    case "panda": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.3;0 0" dur="4s" repeatCount="indefinite"/>}
-        <ellipse cx={ax} cy={ay+cr*0.06} rx={cr*0.22} ry={cr*0.2} fill="#fff"/>
-        <circle cx={ax-f*cr*0.15} cy={ay-cr*0.16} r={cr*0.07} fill="#2A2A2A"/>
-        <circle cx={ax+f*cr*0.15} cy={ay-cr*0.16} r={cr*0.07} fill="#2A2A2A"/>
-        <ellipse cx={ax-f*cr*0.06} cy={ay-cr*0.06} rx={cr*0.06} ry={cr*0.08} fill="#2A2A2A"/>
-        <ellipse cx={ax+f*cr*0.09} cy={ay-cr*0.06} rx={cr*0.06} ry={cr*0.08} fill="#2A2A2A"/>
-      </g>
-    );
-    case "frog": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.3;0 0" dur="3.4s" repeatCount="indefinite"/>}
-        <ellipse cx={ax} cy={ay+cr*0.04} rx={cr*0.22} ry={cr*0.15} fill="#6FBF6A"/>
-        <circle cx={ax-f*cr*0.1} cy={ay-cr*0.1} r={cr*0.08} fill="#6FBF6A"/>
-        <circle cx={ax+f*cr*0.05} cy={ay-cr*0.1} r={cr*0.08} fill="#6FBF6A"/>
-        <circle cx={ax-f*cr*0.1} cy={ay-cr*0.11} r={cr*0.03} fill="#2A2A2A"/>
-        <circle cx={ax+f*cr*0.05} cy={ay-cr*0.11} r={cr*0.03} fill="#2A2A2A"/>
-      </g>
-    );
-    case "butterfly": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;1 -1.5;0 0;-1 -0.8;0 0" dur="2.4s" repeatCount="indefinite"/>}
-        <ellipse cx={ax-f*cr*0.14} cy={ay} rx={cr*0.14} ry={cr*0.11} fill="#FF7BA8"/>
-        <ellipse cx={ax+f*cr*0.14} cy={ay} rx={cr*0.14} ry={cr*0.11} fill="#7B9CFF"/>
-        <ellipse cx={ax} cy={ay} rx={cr*0.04} ry={cr*0.14} fill="#3A2A44"/>
-      </g>
-    );
-    case "owl": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.4;0 0" dur="4.2s" repeatCount="indefinite"/>}
-        <ellipse cx={ax} cy={ay} rx={cr*0.22} ry={cr*0.22} fill="#5A4A6E"/>
-        <circle cx={ax-cr*0.08} cy={ay-cr*0.04} r={cr*0.08} fill="#FFE9A8"/>
-        <circle cx={ax+cr*0.08} cy={ay-cr*0.04} r={cr*0.08} fill="#FFE9A8"/>
-        <circle cx={ax-cr*0.08} cy={ay-cr*0.04} r={cr*0.035} fill="#2A2A2A"/>
-        <circle cx={ax+cr*0.08} cy={ay-cr*0.04} r={cr*0.035} fill="#2A2A2A"/>
-      </g>
-    );
-    case "squirrel": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.5;0 0" dur="3.2s" repeatCount="indefinite"/>}
-        <path d={`M${ax-f*cr*0.14} ${ay+cr*0.05} q${-f*cr*0.3} ${-cr*0.1} ${-f*cr*0.2} ${-cr*0.4}`} stroke="#B5651D" strokeWidth={cr*0.13} fill="none" strokeLinecap="round"/>
-        <ellipse cx={ax} cy={ay+cr*0.03} rx={cr*0.18} ry={cr*0.16} fill="#B5651D"/>
-        <circle cx={ax+f*cr*0.16} cy={ay-cr*0.1} r={cr*0.11} fill="#B5651D"/>
-      </g>
-    );
-    case "fox": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.3;0 0" dur="4s" repeatCount="indefinite"/>}
-        <path d={`M${ax-f*cr*0.16} ${ay+cr*0.08} q${-f*cr*0.28} ${cr*0.02} ${-f*cr*0.2} ${-cr*0.2}`} stroke="#D4722A" strokeWidth={cr*0.12} fill="none" strokeLinecap="round"/>
-        <circle cx={ax-f*cr*0.36} cy={ay-cr*0.12} r={cr*0.06} fill="#fff"/>
-        <ellipse cx={ax} cy={ay} rx={cr*0.2} ry={cr*0.16} fill="#D4722A"/>
-        <polygon points={`${ax+f*cr*0.1},${ay-cr*0.18} ${ax+f*cr*0.14},${ay-cr*0.3} ${ax+f*cr*0.2},${ay-cr*0.18}`} fill="#D4722A"/>
-        <circle cx={ax+f*cr*0.15} cy={ay-cr*0.1} r={cr*0.1} fill="#D4722A"/>
-      </g>
-    );
-    case "bee": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0.8 -1.2;0 0;-0.8 -0.6;0 0" dur="2.6s" repeatCount="indefinite"/>}
-        <ellipse cx={ax-cr*0.1} cy={ay-cr*0.1} rx={cr*0.09} ry={cr*0.06} fill="#EAF2FF" opacity={0.85}/>
-        <ellipse cx={ax+cr*0.1} cy={ay-cr*0.1} rx={cr*0.09} ry={cr*0.06} fill="#EAF2FF" opacity={0.85}/>
-        <ellipse cx={ax} cy={ay} rx={cr*0.14} ry={cr*0.1} fill="#F2C744"/>
-      </g>
-    );
-    case "hedgehog": return (
-      <g>
-        {animated&&<animateTransform attributeName="transform" type="translate" values="0 0;0 -0.3;0 0" dur="3.6s" repeatCount="indefinite"/>}
-        <ellipse cx={ax} cy={ay+cr*0.05} rx={cr*0.2} ry={cr*0.15} fill="#8A7A6A"/>
-        {[-40,-15,10,35].map((deg,i)=>{
-          const rad=deg*Math.PI/180;
-          return <path key={i} d={`M${ax+Math.cos(rad)*cr*0.16} ${ay+cr*0.05+Math.sin(rad)*cr*0.14} l${Math.cos(rad)*cr*0.1} ${Math.sin(rad)*cr*0.09}`} stroke="#6B5A4A" strokeWidth={cr*0.05} strokeLinecap="round"/>;
-        })}
-        <circle cx={ax+f*cr*0.18} cy={ay+cr*0.02} r={cr*0.03} fill="#2A2A2A"/>
-      </g>
-    );
-    default: return null;
-  }
-}
-
 // Darken (negative) or lighten (positive) a hex colour by pct — powers the
 // tier-1 "richer colour" accents without hand-picking a palette per skin.
 function shade(hex, pct) {
@@ -2135,25 +1936,6 @@ function shade(hex, pct) {
 }
 const DAY_LABELS    = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const MONTH_LABELS  = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-
-// ── Garden decorations ────────────────────────────────────────────────────────
-// Bought with coins, scattered into the isometric garden on tiles trees don't
-// use. Each one is a small self-contained SVG drawn at an iso (x,y) anchor.
-// "kind" decides which drawing routine ForestGarden uses. Owned ids are synced
-// per-account via prefs/{username}.decorations.
-const DECORATIONS = [
-  { id:"bench",   name:"Shared Study Bench", cost:250, kind:"bench", emoji:"🪑", desc:"A warm timber seat for classmates" },
-  { id:"pond",    name:"Classroom Aquarium", cost:400, kind:"pond", emoji:"🐟", desc:"A calm blue aquarium with gentle movement" },
-  { id:"path",    name:"Floor Guide Tiles", cost:300, kind:"path", emoji:"◆", desc:"A neat path through the learning space" },
-  { id:"fence",   name:"Bookcase Divider", cost:350, kind:"fence", emoji:"📚", desc:"A low shelf that organises the room" },
-  { id:"lamp",    name:"Reading Floor Lamp", cost:450, kind:"lamp", emoji:"💡", desc:"Warm focused light for a study corner" },
-  { id:"flowers", name:"Desk Planter", cost:200, kind:"flowers", emoji:"🪴", desc:"A small living accent for the classroom" },
-  { id:"mushroom",name:"Pencil Cup Set", cost:220, kind:"mushroom",emoji:"✏️", desc:"Colourful stationery ready for class" },
-  { id:"lantern", name:"Study Lantern", cost:500, kind:"lantern", emoji:"🏮", desc:"A soft lantern for the quiet reading area" },
-  { id:"festivaldrum", name:"Music Room Drum", cost:520, kind:"festivaldrum", emoji:"🥁", desc:"A ceremonial instrument for the arts corner" },
-  { id:"cloudstone", name:"Cloud Sculpture", cost:420, kind:"cloudstone", emoji:"☁️", desc:"A carved centrepiece for the room" },
-  { id:"runestone", name:"Science Energy Display", cost:540, kind:"runestone", emoji:"⚡", desc:"A luminous experiment display" },
-];
 
 // ── Achievements / badges ─────────────────────────────────────────────────────
 // Each badge has a check(ctx) that returns true when earned. ctx is built once
@@ -2172,7 +1954,7 @@ const BADGES = [
     check:c=>c.allSubjectsThisWeek },
   { id:"trees_100",    name:"Study Century",     emoji:"💯", tier:"hard", desc:"Complete 100 focused growth sessions",
     check:c=>c.totalSessions>=100 },
-  { id:"first_decor",  name:"Decorator",         emoji:"🪑", tier:"easy", desc:"Buy your first decoration",
+  { id:"first_decor",  name:"Collector",         emoji:"🎁", tier:"easy", desc:"Earn a collection item",
     check:c=>c.decorCount>=1 },
   { id:"night_owl",    name:"Night Owl",         emoji:"🦉", tier:"easy", desc:"Finish a session after midnight",
     check:c=>c.hasNightOwl },
@@ -2291,7 +2073,6 @@ function getTimeOfDay(date) {
   return { name:"night", sky1:"#1d2b4a", sky2:"#33406b", sun:"#9fb4e8", sunGlow:0.20, amb:"#1c2c52", ambA:0.45, star:true };
 }
 
-const startOfMonth = d => new Date(d.getFullYear(), d.getMonth(), 1);
 const startOfYear  = d => new Date(d.getFullYear(), 0, 1);
 
 // ── Firebase helpers ──────────────────────────────────────────────────────────
@@ -2406,6 +2187,20 @@ async function fbLoadGroupBoard(group,view="weekly",weekKey=getWeekKey()){
   return launchCall("getLaunchGroupBoard",{groupId:group.id,view,weekKey});
 }
 
+async function loadSharedStudyStats(username){
+  const target=canonUsername(username);
+  const result=await fbLoadGroups();
+  if(!result.ok)throw new Error(result.error);
+  const sharedGroups=result.groups.filter(group=>group.members.includes(target));
+  const boards=await Promise.all(sharedGroups.map(group=>fbLoadGroupBoard(group,"allTime")));
+  for(const board of boards){
+    const row=board.rows?.find(entry=>entry.username===target);
+    if(board.ok&&row)return {totalSecs:row.totalSecs,sessions:row.sessions,periodLabel:"All time"};
+  }
+  if(boards.some(board=>!board.ok))throw new Error("Shared stats could not be loaded.");
+  return null;
+}
+
 async function fbClaimPreviousWeekReward(){
   return launchCall("claimLaunchGroupReward");
 }
@@ -2512,6 +2307,7 @@ async function fbCreateEmailAccount(email,password){
 
 const socialAuthError = error => {
   const code=String(error?.code||"");
+  if(code.startsWith("NATIVE_GOOGLE_")||code.startsWith("NATIVE_APPLE_"))return error.message;
   if(code.includes("popup-closed-by-user"))return "The sign-in window was closed.";
   if(code.includes("popup-blocked"))return "Your browser blocked the sign-in window. Allow pop-ups and try again.";
   if(code.includes("account-exists-with-different-credential"))return "This email is already connected to a different sign-in method.";
@@ -2528,7 +2324,10 @@ async function fbSignInWithSocialProvider(kind) {
   try{
     // Popups keep the app on its own origin and avoid losing the credential
     // when browsers partition the Firebase redirect helper's storage.
-    await signInWithPopup(auth,provider);
+    if(isIOSWebView){
+      const credential=kind==="google"?await getIOSGoogleCredential():(await getIOSAppleSignIn()).credential;
+      await signInWithCredential(auth,credential);
+    }else await signInWithPopup(auth,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
@@ -2576,7 +2375,11 @@ async function fbLinkSocialProvider(kind) {
       provider.addScope("email");
       provider.addScope("name");
     }
-    await linkWithPopup(currentUser,provider);
+    if(isIOSWebView){
+      const credential=kind==="google"?await getIOSGoogleCredential():(await getIOSAppleSignIn()).credential;
+      if(auth.currentUser?.uid!==currentUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
+      await linkWithCredential(currentUser,credential);
+    }else await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
@@ -3044,10 +2847,6 @@ async function fbPurchaseSkin(usernameRaw,id){
 async function fbUpgradeSkin(usernameRaw,id,expectedTier=null){
   const result=await launchCall("updateLaunchWallet",{action:"upgrade",id,expectedTier});
   return result.ok?{...result,skin:TREE_SKINS.find(item=>item.id===id)}:result;
-}
-
-async function fbPurchaseDecoration(usernameRaw,id){
-  return launchCall("updateLaunchWallet",{action:"purchase",type:"decoration",id});
 }
 
 async function fbPurchaseBackground(usernameRaw,id){
@@ -5644,7 +5443,7 @@ function CompleteScreen({ subject, secs, coinsEarned, streak, streakExtended, ti
           <div style={cs.taskCopy}>Task · {task.title}</div>
           <button style={cs.taskButton} onClick={onCompleteTask}>Mark complete</button>
         </div>}
-        <button style={{...cs.btn,background:subject.color}} onClick={onDismiss}>Back to Classroom</button>
+        <button style={{...cs.btn,background:subject.color}} onClick={onDismiss}>Back to Focus</button>
       </div>
     </div>
   );
@@ -5668,53 +5467,137 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
-function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave }) {
-  useEffect(()=>{
-    const elements=[document.documentElement,document.body];
-    const previous=elements.map(el=>({overflow:el.style.overflow,overscrollBehavior:el.style.overscrollBehavior}));
-    elements.forEach(el=>{el.style.overflow="hidden";el.style.overscrollBehavior="none";});
-    return()=>elements.forEach((el,index)=>Object.assign(el.style,previous[index]));
+function SubjectManager({subjects,selected,focusEditId,onSelect,onEdit,onAdd,onTargets,onClose}) {
+  const dialogRef=useRef(null);
+  const editTriggerRef=useRef(null);
+  useLayoutEffect(()=>{
+    const dialog=dialogRef.current;
+    dialog.showModal();
+    editTriggerRef.current?.focus();
+    return ()=>{if(dialog.open)dialog.close();};
   },[]);
-  const [customColourOpen,setCustomColourOpen]=useState(false);
-  const [label,setLabel]=useState(subject?.label||""); const [emoji,setEmoji]=useState(subject?.emoji||"📝");
-  const [color,setColor]=useState(subject?.color||"#00FF8E"); const [err,setErr]=useState("");
-  const handle=()=>{
-    const t=capitalizeSubjectLabel(label);
-    if(!t){setErr("Enter a name");return;}
-    if(t.length>18){setErr("Max 18 chars");return;}
-    if(existing.some(s=>s.id!==subject?.id&&s.label.toLowerCase()===t.toLowerCase())){setErr("Already exists");return;}
-    if(subject)onSave({...subject,label:t,emoji,color});
-    else onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
-  };
-  return (
-    <div style={am.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={am.modal} className="sg-pop-anim sg-add-subject-modal" onClick={e=>e.stopPropagation()}>
-        <h3 style={am.title}>{subject?"Edit subject":"Add subject"}</h3>
-        <input style={{...am.input,...(err?am.inputErr:{})}} placeholder="e.g. Chemistry"
-          value={label} onChange={e=>{setLabel(e.target.value);setErr("");}}
-          onKeyDown={e=>e.key==="Enter"&&handle()} autoFocus maxLength={19}/>
-        {err&&<p style={am.err}>{err}</p>}
-        <p style={am.lbl}>Emoji</p>
-        <div style={am.emojiGrid}>{EMOJI_OPTIONS.map(em=>(
-          <button key={em} style={{...am.emojiBtn,...(emoji===em?am.emojiOn:{})}} onClick={()=>setEmoji(em)}>{em}</button>
-        ))}</div>
-        <p style={am.lbl}>Colour</p>
-        <div style={am.colorRow}>{COLOR_OPTIONS.map(c=>(
-          <button key={c} aria-label={`Select colour ${c}`} aria-pressed={color.toLowerCase()===c.toLowerCase()} style={{...am.swatch,background:c,...(color.toLowerCase()===c.toLowerCase()?am.swatchOn:{})}} onClick={()=>{setColor(c);setCustomColourOpen(false);}}/>
-        ))}<button type="button" aria-label="Choose custom colour" aria-expanded={customColourOpen} title="Choose custom colour" onClick={()=>setCustomColourOpen(open=>!open)} style={{...am.swatch,background:'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)',border:0,padding:0,appearance:'none',flexShrink:0,aspectRatio:'1',borderRadius:'50%',overflow:'hidden',clipPath:'circle(50%)'}}/></div>
-        {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
-        <div style={{display:"flex",gap:8,marginTop:20}}>
-          <button style={am.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={{...am.addBtn,background:color}} onClick={handle}>{subject?"Save changes":"Add"}</button>
-        </div>
+  return <dialog ref={dialogRef} className="lumora-subject-dialog" aria-labelledby="manage-subjects-title"
+    onCancel={event=>{event.preventDefault();onClose();}}
+    onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
+    <div className="lumora-subject-form">
+      <header className="lumora-subject-manager-heading">
+        <h2 id="manage-subjects-title">Subjects</h2>
+        <button type="button" autoFocus className="lumora-subject-manager-close" aria-label="Close subjects" onClick={onClose}>×</button>
+      </header>
+      <ul className="lumora-subject-manager-list">
+        {subjects.map(item=><li key={item.id}>
+          <button type="button" className="lumora-subject-manager-item" aria-pressed={item.id===selected}
+            onClick={()=>onSelect(item.id)}>
+            <span aria-hidden="true">{item.emoji}</span><span>{item.label}</span>
+            {item.id===selected&&<span aria-hidden="true">✓</span>}
+          </button>
+          <button type="button" className="lumora-subject-manager-edit" aria-label={"Edit "+item.label}
+            ref={item.id===focusEditId?editTriggerRef:null} onClick={()=>onEdit(item)}>Edit</button>
+        </li>)}
+      </ul>
+      <div className="lumora-subject-manager-actions">
+        <button type="button" onClick={onAdd}>＋ Add subject</button>
+        <button type="button" onClick={onTargets}>Weekly targets</button>
       </div>
     </div>
+  </dialog>;
+}
+
+function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=null, onSave, onRemove }) {
+  const dialogRef=useRef(null);
+  const headingRef=useRef(null);
+  const removeConfirmRef=useRef(null);
+  const [customColourOpen,setCustomColourOpen]=useState(false);
+  const [label,setLabel]=useState(subject?.label||"");
+  const [emoji,setEmoji]=useState(subject?.emoji||"📝");
+  const [color,setColor]=useState(subject?.color||"#00FF8E");
+  const [err,setErr]=useState("");
+  const [confirmRemove,setConfirmRemove]=useState(false);
+  const [busy,setBusy]=useState(false);
+
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    dialog.showModal();
+    headingRef.current.focus();
+    return ()=>{if(dialog.open)dialog.close();};
+  },[]);
+
+  useEffect(()=>{
+    if(confirmRemove)removeConfirmRef.current?.focus();
+  },[confirmRemove]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if(busy||confirmRemove)return;
+    const t=capitalizeSubjectLabel(label);
+    if(!t){setErr("Enter a name.");return;}
+    if(t.length>18){setErr("Use 18 characters or fewer.");return;}
+    if(existing.some(item=>item.id!==subject?.id&&item.label.toLowerCase()===t.toLowerCase())){
+      setErr("A subject with that name already exists.");return;
+    }
+    setErr("");setBusy(true);
+    const saved=subject
+      ? await onSave({...subject,label:t,emoji,color})
+      : await onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
+    if(saved){onClose();return;}
+    setBusy(false);setErr("Couldn’t save the subject. Try again.");
+  }
+
+  async function remove() {
+    if(!onRemove||busy)return;
+    setErr("");setBusy(true);
+    if(await onRemove(subject.id)){onClose();return;}
+    setBusy(false);setErr("Couldn’t remove the subject. Try again.");
+  }
+
+  return (
+    <dialog ref={dialogRef} className="sg-add-subject-modal lumora-subject-dialog"
+      aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}
+      onClick={event=>{if(!busy&&event.target===event.currentTarget)onCancel();}}>
+      <form className="lumora-subject-form" onSubmit={submit}>
+        <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
+          {subject?"Edit subject":"Add subject"}
+        </h2>
+        {confirmRemove?<div className="lumora-subject-confirm">
+          <p ref={removeConfirmRef} tabIndex={-1}><strong>Remove {subject.label}?</strong></p>
+          <p>Your past study sessions will stay in your history.</p>
+          <div className="lumora-subject-form-actions">
+            <button type="button" style={am.cancelBtn} disabled={busy}
+              onClick={()=>{setConfirmRemove(false);setErr("");headingRef.current.focus();}}>Keep subject</button>
+            <button type="button" className="lumora-subject-remove" disabled={busy} onClick={remove}>Remove subject</button>
+          </div>
+        </div>:<>
+          <label htmlFor="lumora-subject-name" style={am.lbl}>Name</label>
+          <input id="lumora-subject-name" style={{...am.input,...(err?am.inputErr:{})}} placeholder="e.g. Chemistry"
+            disabled={busy} value={label} onChange={event=>{setLabel(event.target.value);setErr("");}} maxLength={18}/>
+          <p style={am.lbl}>Emoji</p>
+          <div role="group" aria-label="Subject emoji" style={am.emojiGrid}>{EMOJI_OPTIONS.map(em=>(
+            <button type="button" key={em} aria-pressed={emoji===em} disabled={busy}
+              style={{...am.emojiBtn,...(emoji===em?am.emojiOn:{})}} onClick={()=>setEmoji(em)}>{em}</button>
+          ))}</div>
+          <p style={am.lbl}>Colour</p>
+          <div role="group" aria-label="Subject colour" style={am.colorRow}>{COLOR_OPTIONS.map(c=>(
+            <button type="button" key={c} aria-label={"Select colour "+c} disabled={busy}
+              aria-pressed={color.toLowerCase()===c.toLowerCase()} style={{...am.swatch,background:c,...(color.toLowerCase()===c.toLowerCase()?am.swatchOn:{})}}
+              onClick={()=>{setColor(c);setCustomColourOpen(false);}}/>
+          ))}<button type="button" aria-label="Choose custom colour" aria-expanded={customColourOpen} disabled={busy}
+            onClick={()=>setCustomColourOpen(open=>!open)}
+            style={{...am.swatch,background:"conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"}}/></div>
+          {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
+          <div className="lumora-subject-form-actions">
+            <button type="button" style={am.cancelBtn} disabled={busy} onClick={onCancel}>Cancel</button>
+            <button type="submit" className="lumora-subject-submit" style={am.addBtn} disabled={busy}>{busy?"Saving…":subject?"Save changes":"Add subject"}</button>
+          </div>
+          {onRemove&&<button type="button" className="lumora-subject-remove-link" disabled={busy}
+            onClick={()=>{setConfirmRemove(true);setErr("");}}>Remove subject</button>}
+        </>}
+        {err&&<p role="alert" style={am.err}>{err}</p>}
+      </form>
+    </dialog>
   );
 }
 
 const am = {
-  overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300,padding:20},
-  modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:20,padding:"24px 20px",width:"100%",maxWidth:340,maxHeight:"calc(100dvh - 40px)",overflowY:"auto",overscrollBehavior:"contain",boxShadow:"0 8px 32px rgba(0,0,0,0.18)"},
   title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:"0 0 14px"},
   lbl:{fontSize:12,fontWeight:600,color:"#888",margin:"12px 0 6px"},
   input:{display:"block",width:"100%",padding:"10px 12px",border:"1.5px solid #E0E8DC",borderRadius:10,fontSize:14,outline:"none",boxSizing:"border-box"},
@@ -5727,7 +5610,7 @@ const am = {
   swatch:{width:28,height:28,borderRadius:"50%",border:"2px solid transparent",cursor:"pointer"},
   swatchOn:{border:"3px solid #1a1a2e",transform:"scale(1.2)"},
   cancelBtn:{flex:1,padding:"11px 0",background:"#f5f5f5",border:"none",borderRadius:12,fontSize:14,fontWeight:600,color:"#666",cursor:"pointer"},
-  addBtn:{flex:2,padding:"11px 0",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",cursor:"pointer"},
+  addBtn:{flex:2,padding:"11px 0",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",background:"var(--sg-theme-accent-strong,#63317D)",cursor:"pointer"},
 };
 
 // ── Coin Shop ─────────────────────────────────────────────────────────────────
@@ -5836,7 +5719,7 @@ const sp = {
 };
 
 function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEquip, onEnhance,
-  onOpenDecorations, onOpenBackgrounds, onClose, onBack }) {
+  onOpenBackgrounds, onClose, onBack }) {
   const [toast, setToast] = useState(null);
   const [enhancing, setEnhancing] = useState(null); // skin id being enhanced
   const [previewing, setPreviewing] = useState(null); // skin id being previewed
@@ -5882,7 +5765,6 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
         <ShopCategoryTabs
           active="trees"
           onTrees={()=>{}}
-          onDecorations={onOpenDecorations}
           onBackgrounds={onOpenBackgrounds}
         />
 
@@ -6116,7 +5998,7 @@ function EnhanceModal({ skin, tier, coins, onUpgrade, onClose, onBack }) {
             </button>
             {!canAfford && <div style={em.shortNote}>You need {short} more coins.</div>}
             {upgradeError&&<div style={em.shortNote}>{upgradeError}</div>}
-            <div style={em.applyNote}>Applies to every {skin.name} growth display in your classroom — past and future.</div>
+            <div style={em.applyNote}>Applies whenever you study as {skin.name}.</div>
           </>
         ) : (
           <div style={em.maxedCard}>✨ Fully enhanced — every {skin.name} you plant is Radiant.</div>
@@ -6158,86 +6040,8 @@ const em = {
   doneBtn:{display:"block",width:"100%",marginTop:12,padding:"13px 0",background:"var(--sg-theme-control-track,#F5F7F2)",border:"none",borderRadius:14,fontSize:15,fontWeight:600,color:"var(--sg-theme-muted,#666)",cursor:"pointer"},
 };
 
-// ── Garden Decoration Shop ────────────────────────────────────────────────────
-function GardenShop({ coins, owned, removed = [], onBuy, onRestore,
-  onOpenTrees, onOpenBackgrounds, onClose, onBack }) {
-  const [toast, setToast] = useState(null);
-  const showT = m => { setToast(m); setTimeout(()=>setToast(null),2000); };
-  return (
-    <div style={gs.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={gs.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={gs.header}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={gs.backBtn} onClick={onBack} title="Back">←</button>}
-            <h3 style={gs.title}>🏫 Classroom Decor</h3>
-          </div>
-          <span style={gs.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
-        </div>
-        <ShopCategoryTabs
-          active="decorations"
-          onTrees={onOpenTrees}
-          onDecorations={()=>{}}
-          onBackgrounds={onOpenBackgrounds}
-        />
-        <p style={gs.sub}>Add decor to your classroom, then place it exactly where you want from the layout editor.</p>
-        {toast && <div style={gs.toast}>{toast}</div>}
-        <div style={gs.grid}>
-          {DECORATIONS.map((d,idx)=>{
-            const isOwned = owned.includes(d.id);
-            const isRemoved = isOwned && removed.includes(d.id);
-            const canBuy  = !isOwned && coins >= d.cost;
-            return (
-              <div key={d.id} className="sg-card-anim sg-lift-card" style={{...gs.card,...(isOwned?gs.cardOwned:{}),animationDelay:`${Math.min(idx*0.03,0.24)}s`}}>
-                <div style={gs.preview}>
-                  <svg viewBox="0 0 60 50" width="60" height="50" style={{overflow:"visible"}}>
-                    {drawDecoration(d.kind, 30, 34, 1.25)}
-                  </svg>
-                </div>
-                <div style={gs.dName}>{d.name}</div>
-                <div style={gs.dDesc}>{d.desc}</div>
-                {isOwned && !isRemoved
-                  ? <div style={gs.ownedBadge}>✓ In your classroom</div>
-                  : isRemoved
-                    ? <button style={gs.restoreBtn} onClick={()=>{onRestore(d.id);showT(`${d.name} added back`);}}>Add to classroom</button>
-                    : <button style={{...gs.buyBtn,...(!canBuy?gs.buyBtnDisabled:{})}}
-                        onClick={async()=>{ if(!canBuy){showT("Not enough coins");return;} const ok=await onBuy(d.id,d.cost); showT(ok?`${d.name} added to your classroom`:"Purchase couldn't be completed"); }}
-                        disabled={!canBuy}>
-                        🪙 {d.cost}
-                      </button>
-                }
-              </div>
-            );
-          })}
-        </div>
-        <button style={gs.closeBtn} onClick={onClose}>Done</button>
-      </div>
-    </div>
-  );
-}
-const gs = {
-  overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:300},
-  modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"24px 24px 0 0",padding:"24px 20px 36px",width:"100%",maxWidth:440,maxHeight:"85vh",overflowY:"auto"},
-  header:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4},
-  backBtn:{background:"#F0F2EE",border:"none",borderRadius:"50%",width:32,height:32,fontSize:17,color:"#666",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1},
-  title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:0},
-  sub:{fontSize:12,color:"#aaa",margin:"4px 0 0",lineHeight:1.5},
-  coinBal:{fontSize:14,fontWeight:700,color:"#B8860B",background:"#FFF8E7",border:"1px solid #F0D060",borderRadius:20,padding:"4px 12px"},
-  toast:{background:"#1a1a2e",color:"#fff",borderRadius:10,padding:"8px 14px",fontSize:13,margin:"12px 0 0",textAlign:"center"},
-  grid:{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginTop:14},
-  card:{background:"var(--sg-theme-neutral,#F9FBF8)",borderRadius:16,padding:"14px 10px 12px",display:"flex",flexDirection:"column",alignItems:"center",border:"1.5px solid #E8EDE4"},
-  cardOwned:{border:"2px solid var(--sg-theme-accent,#2D6A4F)",background:"var(--sg-theme-accent-wash,#F0FBF6)"},
-  preview:{height:56,display:"flex",alignItems:"center",justifyContent:"center"},
-  dName:{fontSize:13,fontWeight:700,color:"#1a1a2e",marginTop:6,marginBottom:2},
-  dDesc:{fontSize:10,color:"#aaa",marginBottom:8,textAlign:"center",lineHeight:1.3},
-  ownedBadge:{fontSize:11,color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:700,padding:"5px 12px",background:"var(--sg-theme-accent-wash,#E8F5EE)",borderRadius:20},
-  buyBtn:{fontSize:12,fontWeight:700,color:"#fff",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:20,padding:"6px 16px",cursor:"pointer"},
-  restoreBtn:{fontSize:12,fontWeight:700,color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#F3F8F1)",border:"1px solid var(--sg-theme-border,#CFE0CF)",borderRadius:20,padding:"6px 14px",cursor:"pointer"},
-  buyBtnDisabled:{background:"#ccc",cursor:"not-allowed"},
-  closeBtn:{display:"block",width:"100%",marginTop:18,padding:"13px 0",background:"#F5F7F2",border:"none",borderRadius:14,fontSize:15,fontWeight:600,color:"#666",cursor:"pointer"},
-};
-
 // ── Badges / Achievements Modal ───────────────────────────────────────────────
-export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, onAddToProfile, onClose, onBack }) {
+export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, onClose, onBack }) {
   const earned = BADGES.filter(b=>unlocked.includes(b.id)).length;
   return (
     <div style={bg.overlay} className="sg-overlay-anim" onClick={onClose}>
@@ -6250,7 +6054,6 @@ export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, 
           <span style={bg.count}>{earned}/{BADGES.length}</span>
         </div>
         <p style={bg.sub}>Earn coins as you build your study habit.</p>
-        <button style={bg.addToProfileBtn} onClick={onAddToProfile}>＋ Add achievements to profile</button>
         <div style={bg.milestonePath}>
           <MilestonePath history={history} claimedRewards={claimedRewards} onClaimReward={onClaimReward}/>
         </div>
@@ -6281,7 +6084,6 @@ const bg = {
   backBtn:{background:"#F0F2EE",border:"none",borderRadius:"50%",width:32,height:32,fontSize:17,color:"#666",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1},
   title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:0},
   sub:{fontSize:12,color:"#aaa",margin:"4px 0 0"},
-  addToProfileBtn:{width:"100%",marginTop:14,padding:"11px 14px",border:"1px solid var(--sg-theme-accent,#2D6A4F)",borderRadius:12,background:"var(--sg-theme-accent-wash,#EEF8F1)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:12,fontWeight:800,cursor:"pointer"},
   milestonePath:{margin:"16px 0 20px"},
   count:{fontSize:14,fontWeight:700,color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#E8F5EE)",borderRadius:20,padding:"4px 12px"},
   grid:{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:10,marginTop:14},
@@ -6398,7 +6200,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
         <div style={{...ap.section,border:"1.5px solid #D9C2F0"}}>
           <div style={{...ap.secTitle,color:"#7A5AA0"}}>Background testing kit</div>
           <div style={{fontSize:12,color:"#849087",lineHeight:1.45,marginBottom:10}}>
-            Add test currency and unlock every current character style, classroom decoration, and background without removing existing progress.
+            Add test currency and unlock every current character style and background.
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
             <button style={{...ap.saveBtn,marginTop:0,background:"#A78BC9"}} onClick={()=>selfTools.setCoins(selfTools.coins+1000)}>+1,000 🪙</button>
@@ -6408,7 +6210,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
           <div style={{...hm.motionCard,padding:"14px 0 0",marginTop:12,borderTop:"1px solid #EEE6F5"}}>
             <div>
               <div style={hm.motionTitle}>Animation level</div>
-              <div style={hm.motionSub}>None pauses CSS and classroom SVG motion</div>
+              <div style={hm.motionSub}>None pauses interface and character motion</div>
             </div>
             <div style={hm.motionOptions} role="group" aria-label="Admin animation level">
               {[["device","Device"],["full","Full"],["off","None"]].map(([id,label])=><button key={id} type="button"
@@ -6525,7 +6327,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
         <div style={{...ap.section,border:"1.5px solid #F0C9C9"}}>
           <div style={{...ap.secTitle,color:"#C0392B"}}>Danger zone</div>
           <div style={{fontSize:11.5,color:"#999",marginBottom:9,lineHeight:1.4}}>
-            Wipes all sessions — resets their streak, classroom and stats. Cannot be undone.
+            Wipes all sessions and resets their streak and stats. This cannot be undone.
           </div>
           <button style={{...ap.saveBtn,marginTop:0,background:confirmReset?"#C0392B":"#E08A7C"}} disabled={busy} onClick={doReset}>
             {confirmReset ? "Tap again to confirm wipe" : "Reset history"}
@@ -6654,7 +6456,6 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
                       <button style={ms.removeBtn} disabled={busy} onClick={()=>remove(s)}>
                         Remove this session entirely
                       </button>
-                      <div style={ms.removeNote}>Removing it also takes its growth marker out of your classroom.</div>
                     </div>
                   )}
                 </div>
@@ -6696,7 +6497,6 @@ const ms = {
   saveBtn:{display:"block",width:"100%",padding:"11px 0",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:12,fontSize:13.5,fontWeight:700,color:"#fff",cursor:"pointer"},
   saveBtnDisabled:{background:"#D5DBD3",cursor:"not-allowed"},
   removeBtn:{display:"block",width:"100%",padding:"9px 0",background:"transparent",border:"none",fontSize:12,fontWeight:600,color:"#C0392B",cursor:"pointer",marginTop:6},
-  removeNote:{textAlign:"center",fontSize:12,lineHeight:1.5,color:"var(--sg-theme-text,#33463A)",marginTop:4},
   closeBtn:{display:"block",width:"100%",marginTop:16,padding:"13px 0",background:"var(--sg-theme-primary-gradient,linear-gradient(135deg,#2D6A4F,#56B68B))",border:"none",borderRadius:14,fontSize:15,fontWeight:750,color:"#fff",cursor:"pointer",boxShadow:"0 5px 16px var(--sg-theme-shadow,rgba(45,106,79,.2))"},
 };
 
@@ -6814,7 +6614,6 @@ function AdminSessionEditor({ admin, username, onClose, onBack }) {
                         <button style={ms.removeBtn} disabled={busy} onClick={()=>remove(s)}>
                           Remove this session entirely
                         </button>
-                        <div style={ms.removeNote}>Removing it also takes its growth marker out of their classroom.</div>
                       </div>
                     )}
                   </div>
@@ -7485,8 +7284,7 @@ const pd={
   header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
 };
-export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onGardenShop, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
-  const [statsOpen,setStatsOpen]=useState(false);
+export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
   const accountButton=useRef(null);
   const [grantingCoins,setGrantingCoins]=useState(false);
@@ -7506,10 +7304,9 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
   const customisationItems = [
     { icon:"🎨", label:"Edit character", sub:"Hair, skin and eye colour", onClick:onCharacterEditor },
     { icon:"🧑‍🎓", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
-    { icon:"🏫", label:"Classroom Decor", sub:"Desks, details & more", onClick:onGardenShop },
   ];
   const items = [
-    { icon:"🎨", label:"Customisation", sub:"Character, skins and classroom decor", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
+    { icon:"🎨", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
     { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
     { icon:"📝", label:"My Sessions",   sub:"Fix an over-recorded session", onClick:onSessions },
     ...(isAdmin ? [{ icon:"🛠", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
@@ -7556,9 +7353,9 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
         <div style={hm.sectionLabel}>VIEWS</div>
         <div style={hm.list}>
           {viewItems.map(it=>{
-            const isActive=activeView===it.id||(it.id==="stats"&&activeView==="garden");
-            return <Fragment key={it.id}><button className="sg-tap-card" aria-current={it.id!=="stats"&&isActive?"page":undefined} aria-expanded={it.id==="stats"?statsOpen:undefined} aria-controls={it.id==="stats"?"sg-stats-options":undefined}
-              style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>it.id==="stats"?setStatsOpen(open=>!open):onNavigate(it.id)}>
+            const isActive=activeView===it.id;
+            return <button key={it.id} type="button" className="sg-tap-card" aria-current={isActive?"page":undefined}
+              style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>onNavigate(it.id)}>
               <span style={hm.itemIcon}>{it.icon}</span>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={{...hm.itemLabel,...(isActive?hm.viewLabelActive:{})}}>{it.label}</span>
@@ -7567,12 +7364,8 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
-              <span style={isActive?hm.activeMark:hm.chev}>{it.id==="stats"?(statsOpen?"⌃":"⌄"):isActive?"✓":"›"}</span>
-            </button>
-            {it.id==="stats"&&statsOpen&&<div id="sg-stats-options" className="sg-stats-menu-options" role="group" aria-label="Stats destinations">
-              {[["stats","📊","Analytics","Progress, insights and milestones"],["garden","🏫","Garden","Your classroom and layout"]].map(([id,icon,label,sub])=><button key={id} className="sg-tap-card" style={{...hm.item,...(activeView===id?hm.viewItemActive:{})}} aria-current={activeView===id?"page":undefined} onClick={()=>onNavigate(id)}><span style={hm.itemIcon} aria-hidden="true">{icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{label}</span><span style={hm.itemSub}>{sub}</span></span><span style={hm.chev}>›</span></button>)}
-            </div>}
-            </Fragment>;
+              <span style={isActive?hm.activeMark:hm.chev} aria-hidden="true">{isActive?"✓":"›"}</span>
+            </button>;
           })}
         </div>
         <div style={hm.divider}/>
@@ -7668,48 +7461,6 @@ const hm = {
   motionOptionOn:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",boxShadow:"0 1px 4px rgba(30,55,38,.12)"},
   row:{display:"flex",alignItems:"center",gap:12,width:"100%",background:"transparent",border:"none",borderRadius:12,padding:"11px 14px",cursor:"pointer"},
   closeBtn:{display:"block",width:"100%",marginTop:10,padding:"13px 0",background:"var(--sg-theme-control-track,#F5F7F2)",border:"none",borderRadius:14,fontSize:15,fontWeight:600,color:"var(--sg-theme-muted,#666)",cursor:"pointer"},
-};
-
-
-const sd = {
-  overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:340},
-  modal:{background:"#F7FAF6",borderRadius:"24px 24px 0 0",padding:"22px 18px 30px",width:"100%",maxWidth:440,maxHeight:"90vh",overflowY:"auto",boxShadow:"0 -8px 32px rgba(0,0,0,0.18)"},
-  header:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16},
-  back:{background:"#EAEFE7",border:"none",borderRadius:"50%",width:30,height:30,fontSize:16,color:"#666",cursor:"pointer",flexShrink:0,lineHeight:1,marginTop:4},
-  kicker:{fontSize:10,fontWeight:700,color:"var(--sg-theme-accent-strong,#7AA56B)",letterSpacing:"1.5px",marginBottom:2},
-  title:{fontSize:21,fontWeight:800,color:"#1a1a2e",margin:0,letterSpacing:"-0.5px"},
-  x:{background:"#EAEFE7",border:"none",borderRadius:"50%",width:30,height:30,fontSize:13,color:"#888",cursor:"pointer",flexShrink:0},
-  empty:{fontSize:14,color:"#888",textAlign:"center",lineHeight:1.6,padding:"30px 12px"},
-  heroRow:{display:"flex",gap:9,marginBottom:8},
-  hero:{flex:1,background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"13px 6px",textAlign:"center",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"},
-  heroVal:{fontSize:20,fontWeight:900,color:"var(--sg-theme-accent-strong,#2D6A4F)",letterSpacing:"-0.5px"},
-  heroLbl:{fontSize:10,color:"#999",marginTop:2,fontWeight:600},
-  section:{marginTop:20},
-  secTitle:{fontSize:11,fontWeight:700,color:"#8A968A",textTransform:"uppercase",letterSpacing:"0.6px",marginBottom:10},
-  insightList:{display:"flex",flexDirection:"column",gap:8},
-  insight:{display:"flex",alignItems:"flex-start",gap:11,borderRadius:14,padding:"13px 14px",border:"1.5px solid"},
-  insightGood:{background:"var(--sg-theme-neutral,#fff)",borderColor:"var(--sg-theme-border,#D8EBDF)"},
-  insightSoft:{background:"#FFFBF4",borderColor:"#F0E2C8"},
-  insightIcon:{fontSize:20,lineHeight:1.1,flexShrink:0},
-  insightTitle:{fontSize:13.5,fontWeight:800,color:"#1a1a2e",marginBottom:2,lineHeight:1.25},
-  insightBody:{fontSize:12,color:"#777",lineHeight:1.45},
-  heatWrap:{display:"flex",gap:5,background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"12px 12px 10px",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"},
-  heatDays:{display:"flex",flexDirection:"column",gap:3,paddingTop:0},
-  heatDayLbl:{fontSize:8,color:"#bbb",height:13,lineHeight:"13px",fontWeight:600},
-  heatGrid:{display:"flex",gap:3,flex:1,justifyContent:"space-between"},
-  heatCol:{display:"flex",flexDirection:"column",gap:3},
-  heatCell:{width:13,height:13,borderRadius:3},
-  heatLegend:{display:"flex",alignItems:"center",gap:4,justifyContent:"flex-end",marginTop:8},
-  legendLbl:{fontSize:10,color:"#aaa",fontWeight:600},
-  trendLbls:{display:"flex",justifyContent:"space-between",fontSize:10,color:"#aaa",fontWeight:600,marginTop:2,padding:"0 2px"},
-  rankList:{display:"flex",flexDirection:"column",gap:9,background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"14px 14px",boxShadow:"0 1px 4px rgba(0,0,0,0.05)"},
-  rankRow:{display:"flex",alignItems:"center",gap:9},
-  rankNum:{fontSize:12,fontWeight:800,color:"#bbb",width:14,textAlign:"center"},
-  rankName:{fontSize:12.5,fontWeight:600,color:"#444",marginBottom:4},
-  rankTrack:{height:6,background:"#EEF2EC",borderRadius:6,overflow:"hidden"},
-  rankFill:{height:"100%",borderRadius:6,transition:"width 0.6s ease"},
-  rankVal:{fontSize:12,fontWeight:700,width:44,textAlign:"right"},
-  doneBtn:{display:"block",width:"100%",marginTop:20,padding:"14px 0",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:14,fontSize:15,fontWeight:700,color:"#fff",cursor:"pointer"},
 };
 
 
@@ -8633,13 +8384,13 @@ function OnboardingWelcome({ onNext, onSignIn }) {
           </p>
         </div>
 
-        <div style={S.onboardingMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_WELCOME_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
-        <button type="button" style={S.onboardingNextButton} onClick={onNext}>
+        <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           <span>Next</span>
-          <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+          <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
         </button>
         {onSignIn&&<button type="button" style={{...S.linkBtn,marginTop:10}} onClick={onSignIn}>I already have an account</button>}
       </section>
@@ -8650,7 +8401,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
 function OnboardingBackButton({ onBack }) {
   return (
     <button type="button" onClick={onBack} style={S.onboardingBackButton} aria-label="Go back">
-      <span aria-hidden="true" style={S.onboardingBackArrow}>←</span>
+      <span aria-hidden="true" className="lumora-onboarding-arrow is-back" style={S.onboardingBackArrow}>←</span>
       <span>Back</span>
     </button>
   );
@@ -8677,7 +8428,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_EDUCATION_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8712,7 +8463,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!canContinue} onClick={continueOnboarding}
             style={{...S.onboardingNextButton,flex:1,...(!canContinue?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8733,7 +8484,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_REFERRAL_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8758,7 +8509,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8779,7 +8530,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_PROGRESS_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8804,7 +8555,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8821,14 +8572,14 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
 
   return (
     <main style={S.onboardingWelcome}>
-      <section style={{...S.onboardingQuestionInner,padding:"clamp(24px,4vh,38px) 24px max(24px,env(safe-area-inset-bottom))"}} aria-labelledby="onboarding-goals-title">
+      <section style={{...S.onboardingQuestionInner,paddingTop:"max(clamp(24px,4dvh,38px),calc(env(safe-area-inset-top) + 14px))"}} aria-labelledby="onboarding-goals-title">
         <div style={S.onboardingQuestionCopy}>
           <span style={S.onboardingEyebrow}>YOUR GOALS</span>
           <h1 id="onboarding-goals-title" style={S.onboardingQuestionTitle}>What are your study goals?</h1>
           <p style={{...S.onboardingBody,marginTop:8}}>Select all that apply.</p>
         </div>
 
-        <div style={{...S.onboardingQuestionMascotWrap,height:170,margin:"8px 0 10px"}} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={{...S.onboardingQuestionMascotWrap,height:170,margin:"8px 0 10px"}} aria-hidden="true">
           <ImageAsset src={ONBOARDING_GOALS_IMAGE} alt="" fetchPriority="high" style={{...S.onboardingQuestionMascot,width:"min(100%,220px)"}}/>
         </div>
 
@@ -8853,7 +8604,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
           <button type="button" disabled={!selection.length} onClick={()=>selection.length&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection.length?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8873,7 +8624,7 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
             : "Create your account to save your progress and start learning."}</p>
         </div>
 
-        <div style={S.onboardingMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_FINISH_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
@@ -8881,12 +8632,21 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
           <OnboardingBackButton onBack={onBack}/>
           <button type="button" style={{...S.onboardingNextButton,flex:1}} onClick={onNext}>
             <span>{isReplay?"Review sign-in methods":"Continue to sign up"}</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
     </main>
   );
+}
+
+function LoadingBrand({message}) {
+  return <div className="lumora-loading-screen" role="status" aria-label={message}>
+    <div className="lumora-loading-brand">
+      <img src="/apple-touch-icon.png" alt="" width="32" height="32" fetchPriority="high"/>
+      <strong>Lumora</strong>
+    </div>
+  </div>;
 }
 
 function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onBack, onDone, onSwitchAccount }) {
@@ -8903,7 +8663,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [recQ,setRecQ]=useState(RECOVERY_QUESTIONS[0]);
   const [recA,setRecA]=useState("");
   // Forgot-password flow
-  const [mode,setMode]=useState("login"); // "login" | "forgot"
+  const [mode,setMode]=useState("login");
+  const appleEntry=useRef(null);
+  const appleHeading=useRef(null);
+  useEffect(()=>{
+    if(mode==="apple")appleHeading.current?.focus({preventScroll:true});
+  },[mode]);
   const [fpStep,setFpStep]=useState(1);   // 1=enter username, 2=answer+newpass
   const [fpQuestion,setFpQuestion]=useState("");
   const [fpAnswer,setFpAnswer]=useState("");
@@ -9007,9 +8772,9 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       setLinkMessage(result.alreadyLinked?`${providerName} sign-in is already linked.`:`${providerName} sign-in linked. You can now use it to sign in.`);
       return;
     }
-    setLoading(true);setErr("");
+    setLoading(true);setBusyProvider(kind);setErr("");
     const result=await fbSignInWithSocialProvider(kind);
-    setLoading(false);
+    setLoading(false);setBusyProvider("");
     if(!result.ok){setErr(result.error);return;}
     if(result.redirecting)return;
   };
@@ -9089,11 +8854,37 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     );
   }
 
+  if(mode==="apple"){
+    const goBack=()=>{
+      setMode("login");setErr("");
+      requestAnimationFrame(()=>appleEntry.current?.focus({preventScroll:true}));
+    };
+    return <main className="lumora-auth-stage lumora-apple-stage">
+      <section className="lumora-auth-panel lumora-apple-panel" aria-labelledby="lumora-apple-title">
+        <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
+        <h1 id="lumora-apple-title" className="lumora-auth-title" ref={appleHeading} tabIndex={-1}>Continue with Apple</h1>
+        <p className="lumora-apple-copy">Use your Apple Account to sign in. Apple may offer to share your email or keep it private with Hide My Email.</p>
+        <p className="lumora-apple-copy"><strong>Already have a Lumora account?</strong> Use your usual sign-in method first, then link Apple in Account settings to keep your progress together.</p>
+        {err&&<p className="lumora-auth-message is-error" role="alert">{err}</p>}
+        {APPLE_SIGN_IN_ENABLED
+          ? <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
+              aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
+              <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
+            </button>
+          : <p className="lumora-apple-status" role="status">Apple sign-in is unavailable in this build. You can continue with email or Google.</p>}
+        <button type="button" className="lumora-auth-footer-link lumora-apple-back" disabled={loading} onClick={goBack}>Back to sign-in</button>
+        <nav className="launch-legal" aria-label="Account information">
+          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><a href={deletionPath()}>Delete account</a>
+        </nav>
+      </section>
+    </main>;
+  }
+
   return (
     <main className="lumora-auth-stage">
       <ImageAsset className="lumora-auth-art" src={ONBOARDING_ACCOUNT_IMAGE} alt="" fetchPriority="high" aria-hidden="true"/>
-      {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
       <section className="lumora-auth-panel" aria-labelledby="lumora-auth-title">
+        {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
         <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
         <p className="lumora-auth-eyebrow">{isLinkFlow?"MORE WAYS TO SIGN IN":emailSignup?"ONE LAST STEP":"WELCOME BACK"}</p>
         <h1 id="lumora-auth-title" className="lumora-auth-title">{isLinkFlow?"Link your account":emailSignup?"Create your account":"Sign in to Lumora"}</h1>
@@ -9144,11 +8935,11 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             ? providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"
             : "Continue with Google"}</span>
         </button>
-        {APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple" onClick={()=>socialSignIn("apple")}
-          disabled={loading||providerLinked("apple.com")}>
-          <span>{isLinkFlow
-            ? providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"
-            : "Continue with Apple"}</span>
+        {!isLinkFlow&&<button type="button" className="lumora-auth-provider" ref={appleEntry}
+          onClick={()=>{setMode("apple");setErr("");}} disabled={loading}>Continue with Apple</button>}
+        {isLinkFlow&&APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple"
+          onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
+          {providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}
         </button>}
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
@@ -9234,1451 +9025,6 @@ const bc = {
   segDot:{display:"inline-block",width:7,height:7,borderRadius:"50%",flexShrink:0},
 };
 
-// ── Classroom growth room ────────────────────────────────────────────────────
-// Draw a single decoration at iso anchor (x = ground centre, y = tile centre).
-// s = tScale so decorations grow/shrink with the plot density. Returned as an
-// SVG <g> so it slots into the back-to-front draw order alongside trees.
-function drawDecoration(kind, x, y, s) {
-  switch (kind) {
-    case "bench": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={13*s} ry={4*s} fill="rgba(0,0,0,0.10)"/>
-        <rect x={x-12*s} y={y-7*s} width={24*s} height={3.5*s} rx={1.5*s} fill="#9A6B3F"/>
-        <rect x={x-12*s} y={y-12*s} width={24*s} height={3*s} rx={1.5*s} fill="#B07C4A"/>
-        <rect x={x-10*s} y={y-7*s} width={2.5*s} height={8*s} fill="#7A5230"/>
-        <rect x={x+8*s}  y={y-7*s} width={2.5*s} height={8*s} fill="#7A5230"/>
-      </g>
-    );
-    case "pond": return (
-      <g>
-        <ellipse cx={x} cy={y+3*s} rx={17*s} ry={5*s} fill="rgba(0,0,0,.12)"/>
-        <path d={`M${x-15*s} ${y-9*s} H${x+15*s} V${y+2*s} Q${x} ${y+8*s} ${x-15*s} ${y+2*s} Z`} fill="#4D8FA8" opacity=".78" stroke="#D3EDF1" strokeWidth={1.2*s}/>
-        <ellipse cx={x} cy={y-8.5*s} rx={15*s} ry={5.5*s} fill="#7CC0DD" stroke="#E7F6F7" strokeWidth={1*s}/>
-        {/* shimmering surface highlight */}
-        <ellipse cx={x-4*s} cy={y-9*s} rx={3*s} ry={1.4*s} fill="#fff" opacity={0.5}>
-          <animate attributeName="opacity" values="0.3;0.7;0.3" dur="3s" repeatCount="indefinite"/>
-          <animate attributeName="cx" values={`${x-4*s};${x+2*s};${x-4*s}`} dur="6s" repeatCount="indefinite"/>
-        </ellipse>
-        {/* expanding ripple ring */}
-        <ellipse cx={x+2*s} cy={y-8*s} rx={2*s} ry={1*s} fill="none" stroke="#fff" strokeWidth={0.5} opacity="0.5">
-          <animate attributeName="rx" values={`${1*s};${10*s}`} dur="4s" repeatCount="indefinite"/>
-          <animate attributeName="ry" values={`${0.5*s};${5*s}`} dur="4s" repeatCount="indefinite"/>
-          <animate attributeName="opacity" values="0.5;0" dur="4s" repeatCount="indefinite"/>
-        </ellipse>
-        {/* gentle koi swimming */}
-        <g>
-          <animateTransform attributeName="transform" type="translate" values={`-5,1; 5,-1; -5,1`} dur="5s" repeatCount="indefinite"/>
-          <circle cx={x+5*s} cy={y-7*s} r={1.6*s} fill="#F4A23A"/>
-        </g>
-        <g>
-          <animateTransform attributeName="transform" type="translate" values={`4,-1; -4,1; 4,-1`} dur="6s" repeatCount="indefinite"/>
-          <circle cx={x-2*s} cy={y-6*s} r={1.3*s} fill="#E8743B"/>
-        </g>
-      </g>
-    );
-    case "path": return (
-      <g opacity={0.92}>
-        {[[-9,2],[-3,0],[3,-1],[9,-3]].map(([dx,dy],i)=>(
-          <ellipse key={i} cx={x+dx*s} cy={y+dy*s} rx={4*s} ry={2.4*s} fill={i%2?"#C9BCA5":"#BBA98E"}/>
-        ))}
-      </g>
-    );
-    case "fence": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={15*s} ry={4*s} fill="rgba(0,0,0,.11)"/>
-        <rect x={x-14*s} y={y-14*s} width={28*s} height={15*s} rx={2*s} fill="#93633F" stroke="#6E492F" strokeWidth={1*s}/>
-        <path d={`M${x-13*s} ${y-7*s} H${x+13*s}`} stroke="#68452E" strokeWidth={1.8*s}/>
-        {[[-10,-12,"#C96F59"],[-5,-11,"#6B8D82"],[1,-12,"#D2A755"],[7,-11,"#7D6A9B"],[-8,-5,"#D7B36E"],[-1,-5,"#738BA5"],[6,-5,"#B86E6D"]].map(([dx,dy,fill],i)=><rect key={i} x={x+dx*s} y={y+dy*s} width={4*s} height={5*s} rx={.5*s} fill={fill}/>) }
-      </g>
-    );
-    case "lamp": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={5*s} ry={2*s} fill="rgba(0,0,0,0.10)"/>
-        <rect x={x-1.3*s} y={y-18*s} width={2.6*s} height={20*s} rx={1.3*s} fill="#4A4A55"/>
-        <circle cx={x} cy={y-20*s} r={3.6*s} fill="#FFE9A8"/>
-        <circle cx={x} cy={y-20*s} r={5.4*s} fill="#FFE9A8" opacity={0.30}/>
-        <rect x={x-2.4*s} y={y-23.5*s} width={4.8*s} height={2*s} rx={1*s} fill="#4A4A55"/>
-      </g>
-    );
-    case "flowers": return (
-      <g>
-        {[[-7,1,"#F47CA8"],[0,-1,"#F4C04B"],[6,0,"#9B7BD6"],[-2,2,"#F47CA8"]].map(([dx,dy,col],i)=>(
-          <g key={i}>
-            <rect x={x+dx*s-0.5*s} y={y+dy*s-3*s} width={1*s} height={4*s} fill="#5C9A4B"/>
-            <circle cx={x+dx*s} cy={y+dy*s-4*s} r={2.2*s} fill={col}/>
-            <circle cx={x+dx*s} cy={y+dy*s-4*s} r={0.9*s} fill="#FFF4C8"/>
-          </g>
-        ))}
-      </g>
-    );
-    case "mushroom": return (
-      <g>
-        {[[-7,1,1,"#D96B62"],[2,-1,1.15,"#638BA5"],[8,2,.8,"#D6A84B"]].map(([dx,dy,sc,fill],i)=>(
-          <g key={i}>
-            <path d={`M${x+dx*s-3*s*sc} ${y+dy*s-7*s*sc} L${x+dx*s-1*s*sc} ${y+dy*s+1*s*sc}`} stroke="#E2B74B" strokeWidth={1.2*s*sc}/>
-            <path d={`M${x+dx*s+2*s*sc} ${y+dy*s-8*s*sc} L${x+dx*s+1*s*sc} ${y+dy*s+1*s*sc}`} stroke="#4B6E8A" strokeWidth={1.1*s*sc}/>
-            <path d={`M${x+dx*s-4*s*sc} ${y+dy*s-3*s*sc} H${x+dx*s+4*s*sc} L${x+dx*s+3*s*sc} ${y+dy*s+3*s*sc} H${x+dx*s-3*s*sc} Z`} fill={fill}/>
-            <ellipse cx={x+dx*s} cy={y+dy*s-3*s*sc} rx={4*s*sc} ry={1.3*s*sc} fill="#F6E7D4" opacity=".82"/>
-          </g>
-        ))}
-      </g>
-    );
-    case "lantern": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={6*s} ry={2.4*s} fill="rgba(0,0,0,0.10)"/>
-        <rect x={x-5*s} y={y-1*s} width={10*s} height={3*s} rx={1*s} fill="#9E9486"/>
-        <rect x={x-3.5*s} y={y-7*s} width={7*s} height={6*s} rx={1.5*s} fill="#B3A899"/>
-        <rect x={x-2.2*s} y={y-5.5*s} width={4.4*s} height={3*s} rx={0.8*s} fill="#FFE9A8"/>
-        <polygon points={`${x},${y-12*s} ${x-5*s},${y-7*s} ${x+5*s},${y-7*s}`} fill="#8C8174"/>
-        <circle cx={x} cy={y-12.5*s} r={1.4*s} fill="#8C8174"/>
-      </g>
-    );
-    case "festivaldrum": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={11*s} ry={3*s} fill="rgba(0,0,0,.12)"/>
-        <path d={`M${x-9*s} ${y-9*s} v${10*s} q${9*s} ${4*s} ${18*s} 0 v-${10*s}`} fill="#A92F38" stroke="#6F2D28" strokeWidth={1.1*s}/>
-        <ellipse cx={x} cy={y-9*s} rx={9*s} ry={4*s} fill="#F1D28A" stroke="#7B382B" strokeWidth={1.1*s}/>
-        {[-6,-2,2,6].map(dx=><circle key={dx} cx={x+dx*s} cy={y-9*s} r={.8*s} fill="#D7A638"/>)}
-        <path d={`M${x-7*s} ${y-15*s} L${x+1*s} ${y-8*s} M${x+7*s} ${y-15*s} L${x-1*s} ${y-8*s}`} stroke="#755039" strokeWidth={1.2*s} strokeLinecap="round"/>
-      </g>
-    );
-    case "cloudstone": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={12*s} ry={3.2*s} fill="rgba(0,0,0,.1)"/>
-        <path d={`M${x-12*s} ${y} C${x-13*s} ${y-6*s} ${x-7*s} ${y-8*s} ${x-3*s} ${y-5*s} C${x-1*s} ${y-12*s} ${x+9*s} ${y-10*s} ${x+9*s} ${y-4*s} C${x+15*s} ${y-3*s} ${x+13*s} ${y+2*s} ${x+7*s} ${y+2*s} H${x-7*s} C${x-10*s} ${y+2*s} ${x-12*s} ${y+1*s} ${x-12*s} ${y} Z`} fill="#D9D3C5" stroke="#AAA394" strokeWidth={.8*s}/>
-        <path d={`M${x-6*s} ${y-2*s} q${4*s} -${4*s} ${8*s} 0 q${3*s} ${3*s} ${7*s} 0`} fill="none" stroke="#B7AD9D" strokeWidth={.9*s} strokeLinecap="round"/>
-      </g>
-    );
-    case "runestone": return (
-      <g>
-        <ellipse cx={x} cy={y+2*s} rx={10*s} ry={3*s} fill="rgba(0,0,0,.14)"/>
-        <path d={`M${x-7*s} ${y} L${x-5*s} ${y-16*s} L${x+3*s} ${y-20*s} L${x+8*s} ${y-3*s} L${x+4*s} ${y+1*s} Z`} fill="#4B4B64" stroke="#292B40" strokeWidth={1*s}/>
-        <path d={`M${x+1*s} ${y-16*s} l${-4*s} ${7*s} h${3*s} l${-3*s} ${6*s} l${7*s} -${8*s} h${-3*s} Z`} fill="#9FD7FF" opacity=".86"/>
-      </g>
-    );
-    default: return null;
-  }
-}
-
-// Build one collision-free tile layout shared by the garden renderer and editor.
-// Trees always take priority and can never be hidden or removed. Decorations
-// use the remaining tiles and can be removed from the account in the editor.
-function buildGardenPlacement({ sessions, decorations = [], layout = {}, range = "month", enhancements = {} }) {
-  const treeOrder = Array.isArray(layout.treeOrder) ? layout.treeOrder.map(String) : [];
-  const legacyOrder = new Map(treeOrder.map((id,i)=>[id,i]));
-  const trees = [...sessions].sort((a,b)=>{
-    const ai=legacyOrder.has(String(a.ts))?legacyOrder.get(String(a.ts)):Number.MAX_SAFE_INTEGER;
-    const bi=legacyOrder.has(String(b.ts))?legacyOrder.get(String(b.ts)):Number.MAX_SAFE_INTEGER;
-    return ai-bi || a.ts-b.ts;
-  });
-  // Session timestamps are normally unique, but imported/admin-repaired rows
-  // can legitimately share one. A timestamp-only key caused every duplicate
-  // after the first to be skipped by the placement map, so the footer counted
-  // more trees than the island rendered. Preserve the legacy id for the first
-  // row and suffix only duplicates, keeping all saved layouts compatible.
-  const seenTreeIds = {};
-  const treeIds = trees.map(tree=>{
-    const base=String(tree.ts);
-    const occurrence=seenTreeIds[base]||0;
-    seenTreeIds[base]=occurrence+1;
-    return occurrence===0 ? base : `${base}#${occurrence}`;
-  });
-  const removedDecor = new Set([
-    ...(Array.isArray(layout.removedDecor)?layout.removedDecor:[]),
-    ...(Array.isArray(layout.hiddenDecor)?layout.hiddenDecor:[]),
-  ]);
-  const ownedDecor = DECORATIONS.filter(d=>decorations.includes(d.id) && !removedDecor.has(d.id));
-  const itemCount = Math.max(1, trees.length + ownedDecor.length);
-  const minGrid = range === "week" ? 4 : range === "month" ? 6 : 9;
-  // Extra deterministic capacity lets the greedy placer create clearings
-  // instead of packing every collectible into adjacent tiles.
-  const gridSize = Math.max(minGrid, Math.ceil(Math.sqrt(itemCount*1.45)));
-
-  const slots=[];
-  for(let r=0;r<gridSize;r++) for(let c=0;c<gridSize;c++) slots.push({r,c,key:`${r}-${c}`});
-  slots.sort((a,b)=>(a.r+a.c)-(b.r+b.c));
-  const scatter=[...slots].sort((a,b)=>
-    ((a.r*73+a.c*151+13)%97)-((b.r*73+b.c*151+13)%97));
-  const validKeys=new Set(slots.map(x=>x.key));
-  const occupied=new Set();
-  const slotTree=new Map();
-  const slotDecor=new Map();
-  const treePositions={};
-  const decorPositions={};
-  const placed=[];
-  const savedTrees=layout.treePositions&&typeof layout.treePositions==="object"?layout.treePositions:{};
-  const savedDecor=layout.decorPositions&&typeof layout.decorPositions==="object"?layout.decorPositions:{};
-  const slotByKey=new Map(slots.map(slot=>[slot.key,slot]));
-  const canPlace=(slot,footprint)=>placed.every(other=>{
-    const dx=slot.c-other.slot.c,dy=slot.r-other.slot.r;
-    const distance=Math.hypot(dx,dy);
-    const clearance=Math.max(1.05,(footprint.width+other.footprint.width)*.62);
-    return distance>=clearance;
-  });
-  const chooseOpenSlot=(footprint,reverse=false)=>{
-    const candidates=scatter.filter(slot=>!occupied.has(slot.key)&&canPlace(slot,footprint));
-    const pool=candidates.length?candidates:scatter.filter(slot=>!occupied.has(slot.key));
-    if(!pool.length)return null;
-    return [...pool].sort((a,b)=>{
-      const score=slot=>placed.length?Math.min(...placed.map(other=>Math.hypot(slot.c-other.slot.c,slot.r-other.slot.r))):0;
-      const delta=score(b)-score(a);
-      return delta||((reverse?-1:1)*(a.r+a.c-b.r-b.c))||a.key.localeCompare(b.key);
-    })[0];
-  };
-
-  trees.forEach((tree,index)=>{
-    const id=treeIds[index], key=savedTrees[id];
-    const footprint=getSkinFootprint(tree.skin,enhancements?.[tree.skin]||0);
-    const slot=slotByKey.get(key);
-    // A saved grid choice is authoritative. Wide visual footprints may
-    // influence automatic placement, but must never undo a user's move.
-    if(slot&&!occupied.has(key)){
-      occupied.add(key); slotTree.set(key,index); treePositions[id]=key;placed.push({slot,footprint});
-    }
-  });
-  trees.forEach((tree,index)=>{
-    const id=treeIds[index];
-    if(treePositions[id]) return;
-    const footprint=getSkinFootprint(tree.skin,enhancements?.[tree.skin]||0);
-    const tile=chooseOpenSlot(footprint);
-    if(!tile) return;
-    occupied.add(tile.key); slotTree.set(tile.key,index); treePositions[id]=tile.key;placed.push({slot:tile,footprint});
-  });
-
-  ownedDecor.forEach(decor=>{
-    const key=savedDecor[decor.id];
-    const slot=slotByKey.get(key),footprint={width:.72,height:.72};
-    if(slot&&!occupied.has(key)){
-      occupied.add(key); slotDecor.set(key,decor); decorPositions[decor.id]=key;placed.push({slot,footprint});
-    }
-  });
-  ownedDecor.forEach(decor=>{
-    if(decorPositions[decor.id]) return;
-    const footprint={width:.72,height:.72};
-    const tile=chooseOpenSlot(footprint,true);
-    if(!tile) return;
-    occupied.add(tile.key); slotDecor.set(tile.key,decor); decorPositions[decor.id]=tile.key;placed.push({slot:tile,footprint});
-  });
-
-  return { trees, treeIds, ownedDecor, gridSize, slots, scatter, slotTree, slotDecor, treePositions, decorPositions };
-}
-
-// Keep the garden's runtime work bounded as the forest grows. Every session
-// still renders as its own rooted tree and shows every unlocked ornament.
-// Signature motion, particles and repeated blur are sampled once the scene
-// becomes dense, preventing yearly gardens from creating thousands of
-// independent SVG animation timelines.
-function getGardenRenderBudget(treeCount) {
-  const count=Math.max(0,Number(treeCount)||0);
-  const reduced=typeof document!=="undefined"&&document.documentElement.getAttribute("data-animation-disabled")==="true";
-  const lowCpu=typeof navigator!=="undefined"&&Number(navigator.hardwareConcurrency)>0&&Number(navigator.hardwareConcurrency)<=4;
-  const lowMemory=typeof navigator!=="undefined"&&Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4;
-  const constrained=reduced||lowCpu||lowMemory;
-  const dense=count>(constrained?24:40);
-  const veryDense=count>(constrained?70:120);
-  const detailTarget=reduced?0:veryDense?(constrained?6:10):dense?(constrained?10:16):Math.max(1,count);
-  const particleTarget=reduced?0:veryDense?3:dense?5:10;
-  // Every tree moves in an ordinary grove. Sampling starts only after the
-  // device-specific dense threshold, where per-tree timelines become costly.
-  // Every visible tree keeps one transform-only canopy motion. The expensive
-  // particles/signature details are still sampled in dense gardens, but low
-  // CPU or memory hints must never silently freeze most trees on desktop.
-  const canopyTarget=reduced?0:Math.max(1,count);
-  return {
-    dense,veryDense,motionOff:reduced,constrained,
-    detailStride:detailTarget?Math.max(1,Math.ceil(count/detailTarget)):count+1,
-    particleStride:particleTarget?Math.max(1,Math.ceil(count/particleTarget)):count+1,
-    canopyStride:canopyTarget?Math.max(1,Math.ceil(count/canopyTarget)):count+1,
-    // Birds remain present and flap in every non-reduced grove. Crowded or
-    // constrained scenes reduce flock size instead of freezing the birds.
-    // Tree shimmer is grouped into at most two timelines for the entire grove.
-    ambientFlock:true,
-    ambientBirdsPerFlight:veryDense||constrained?2:3,
-    treeShimmerPhases:reduced?0:(veryDense||constrained?1:2),
-    ambientGust:!reduced&&!dense&&!constrained,
-    ambientButterfly:!reduced&&!dense&&!constrained,
-    ambientSweep:!reduced&&!veryDense,
-    ambientNightTwinkle:!reduced&&!veryDense,
-    ambientNightFireflies:!reduced&&!veryDense,
-    ambientSkyPulse:!reduced&&!veryDense&&!constrained,
-    ambientClouds:reduced?0:veryDense?1:dense?2:3,
-  };
-}
-
-const GARDEN_BIRD_SPECS = [
-  {x:-15,y:16,scale:.92,flap:.82,flapDelay:-.18,bob:2.1,bobDur:3.7,bobDelay:-1.2,tiltA:"-1.4deg",tiltB:"2.1deg"},
-  {x:14,y:2,scale:1.06,flap:.94,flapDelay:-.61,bob:1.6,bobDur:4.3,bobDelay:-2.8,tiltA:".8deg",tiltB:"-1.8deg"},
-  {x:45,y:19,scale:.78,flap:.76,flapDelay:-.37,bob:2.4,bobDur:3.9,bobDelay:-.5,tiltA:"-2deg",tiltB:"1.2deg"},
-];
-
-function ForestGarden({ sessions, subjects, range, decorations = [], enhancements = {}, layout = {} }) {
-  const [hovered, setHovered] = useState(null);
-  const zoom=1.25;
-  const svgRef=useRef(null);
-  const classroomRef=useRef(null);
-  const gesturesRef=useRef(null);
-  useEffect(()=>{
-    const controller=attachClassroomGestures(classroomRef.current,svgRef.current);
-    gesturesRef.current=controller;
-    return()=>{controller.destroy();gesturesRef.current=null;};
-  },[]);
-  // Several groves can exist in the DOM at once (for example, the Stats grove
-  // behind a leaderboard visit sheet). SVG paint-server ids are document-wide,
-  // and duplicate ids can make Safari resolve a modal's gradients/filters to
-  // the hidden grove behind it. Give each rendered scene its own stable prefix.
-  const gardenSvgId=useId().replace(/:/g,"");
-
-  // Exact tile positions are persisted in prefs so the same arrangement is
-  // shown to leaderboard visitors. Old order/hidden layouts remain compatible.
-  // Memoizing also stops a hover tooltip from rebuilding the entire placement.
-  const placement = useMemo(
-    ()=>buildGardenPlacement({ sessions, decorations, layout, range, enhancements }),
-    [sessions,decorations,layout,range,enhancements]
-  );
-  const { trees, treeIds, treePositions, gridSize, slots, scatter, slotTree, slotDecor } = placement;
-  const renderBudget=getGardenRenderBudget(trees.length);
-  const subjectById=useMemo(()=>new Map(subjects.map(s=>[s.id,s])),[subjects]);
-  const skinById=useMemo(()=>new Map(TREE_SKINS.map(s=>[s.id,s])),[]);
-
-  // Centre on layout changes only; gestures preserve their own anchor.
-  useEffect(()=>{
-    const classroom=classroomRef.current;
-    if(!classroom)return;
-    const frame=requestAnimationFrame(()=>{
-      classroom.scrollLeft=Math.max(0,(classroom.scrollWidth-classroom.clientWidth)/2);
-      const renderedWidth=svgRef.current?.getBoundingClientRect().width||W*zoom;
-      const scale=renderedWidth/W;
-      const platformCentreY=(originY+(gridSize-1)*CELL*0.42)*scale;
-      classroom.scrollTop=Math.max(0,platformCentreY-classroom.clientHeight*0.5);
-    });
-    return ()=>cancelAnimationFrame(frame);
-  },[gridSize]);
-
-  // Stop SMIL timelines when the garden is off-screen or the tab is hidden.
-  // This matters on the long Stats page, where the SVG can otherwise keep
-  // spending CPU/GPU after the user has scrolled down to the charts.
-  useEffect(()=>{
-    const svg=svgRef.current;
-    if(!svg)return;
-    let inView=true;
-    const sync=()=>{
-      const shouldPause=document.hidden||!inView;
-      svg.classList.toggle("sg-garden-paused",shouldPause);
-      try{
-        if(shouldPause&&typeof svg.pauseAnimations==="function")svg.pauseAnimations();
-        else if(!shouldPause&&typeof svg.unpauseAnimations==="function")svg.unpauseAnimations();
-      }catch{}
-    };
-    const observer=typeof IntersectionObserver!=="undefined"
-      ? new IntersectionObserver(([entry])=>{inView=!!entry?.isIntersecting;sync();},{rootMargin:"120px"})
-      : null;
-    observer?.observe(svg);
-    document.addEventListener("visibilitychange",sync);
-    sync();
-    return ()=>{svg.classList.remove("sg-garden-paused");observer?.disconnect();document.removeEventListener("visibilitychange",sync);};
-  },[]);
-
-  // Isometric projection helpers — cells sized to fill the card at any grid size
-  const CELL  = Math.min(44, 340 / (1.2 * gridSize));
-  const tScale = CELL / 36; // trees scale with the cells
-  const W     = 390;
-  const H     = 320;
-  const originX = W / 2;
-  const originY = Math.max(64, 158 - gridSize * (CELL * 0.28)) + 76;
-
-  const isoX = (col, row) => originX + (col - row) * (CELL * 0.6);
-  const isoY = (col, row) => originY + (col + row) * (CELL * 0.28);
-
-  const grassLight = "#EBCB96";
-  const grassLight2= "#DDB47E";
-  const grassDark  = "#9B6C46";
-  const soilColor  = "#8B5D3C";
-  const soilDark   = "#5E3D29";
-
-  // ── Time-of-day ambiance ────────────────────────────────────────────────────
-  // The garden subtly shifts with the real hour.
-  const hour = new Date().getHours();
-  const tod = getTimeOfDay();
-  const sunX = W*0.78, sunY = 54;
-
-  const compactAmbientCycle=renderBudget.dense||renderBudget.constrained;
-  const ambientCycle=compactAmbientCycle?"20s":"30s"; // one event roughly every ten seconds
-  const firstEventEnd=compactAmbientCycle?0.48:0.32;
-  const secondEventStart=compactAmbientCycle?0.5:0.33;
-  const secondEventEnd=compactAmbientCycle?0.98:0.65;
-  const sweepEventStart=compactAmbientCycle?0.5:0.66;
-  const flockSeconds=compactAmbientCycle?26:22;
-
-  // One tiny highlight per crown makes every tree participate in the scene,
-  // but the highlights fade as one or two shared groups. This avoids creating
-  // an independent animation timeline for every session in a large grove.
-  const treeEffectPoints=[];
-  /* const treeEffectPoints=renderBudget.treeShimmerPhases?slots.flatMap(({r,c})=>{
-    const tIdx=slotTree.get(`${r}-${c}`);
-    if(tIdx===undefined)return [];
-    const tree=trees[tIdx];
-    const skinDef=skinById.get(tree.skin)||null;
-    const shape=skinDef?.shape||"round";
-    const x=isoX(c,r);
-    const y=isoY(c,r)+CELL*0.28;
-    const h=(18+Math.min(tree.secs/300,1)*12)*tScale;
-    const cr=(8+Math.min(tree.secs/300,1)*6)*tScale;
-    let fx=x+((tIdx%3)-1)*cr*0.28;
-    let fy=y-h+h*0.08-cr*0.42;
-    if(shape==="palm"){fx=x+h*0.3+cr*0.18;fy=y-h-cr*0.2;}
-    else if(shape==="bamboo"){fx=x+((tIdx%2)?-1:1)*cr*0.2;fy=y-(h*0.9+cr*1.35*0.86);}
-    else if(shape==="muffin"||shape==="cupcake"||shape==="cake")fy=y-h-cr*0.15;
-    const size=Math.max(0.72,cr*0.09);
-    return [{key:`tree-glint-${r}-${c}`,phase:(r+c)%renderBudget.treeShimmerPhases,x:fx,y:fy,size}];
-  }):[]; */
-
-  return (
-    <div ref={classroomRef} className="sg-classroom-scroll" style={fg.wrap}>
-      <div style={fg.zoomControls} aria-label="Classroom zoom controls" onPointerDown={e=>e.stopPropagation()}>
-        <button type="button" style={fg.zoomButton} onClick={()=>gesturesRef.current?.zoomBy(-0.25)} aria-label="Zoom out">−</button>
-        <button type="button" style={fg.zoomButton} onClick={()=>gesturesRef.current?.zoomBy(0.25)} aria-label="Zoom in">+</button>
-      </div>
-      <svg ref={svgRef} viewBox={`0 0 ${W} ${H+60}`} width={`${zoom*100}%`} style={{display:"block",minWidth:`${W*zoom}px`,overflow:"visible"}}>
-        <defs>
-          {/* Sky gradient */}
-          <linearGradient id={`${gardenSvgId}-sky`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%"  stopColor={tod.sky1}/>
-            <stop offset="100%" stopColor={tod.sky2}/>
-          </linearGradient>
-          {/* Sun radial glow */}
-          <radialGradient id={`${gardenSvgId}-sun`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%"  stopColor={tod.sun} stopOpacity={tod.sunGlow}/>
-            <stop offset="60%" stopColor={tod.sun} stopOpacity={tod.sunGlow*0.35}/>
-            <stop offset="100%" stopColor={tod.sun} stopOpacity="0"/>
-          </radialGradient>
-          {/* Warm classroom floor tiles. The legacy paint-server ids stay
-              stable because old captures and browser caches may reference them. */}
-          <linearGradient id={`${gardenSvgId}-grass-a`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#E9C993"/><stop offset="100%" stopColor="#C8955D"/>
-          </linearGradient>
-          <linearGradient id={`${gardenSvgId}-grass-b`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#F1D6A7"/><stop offset="100%" stopColor="#D4A46E"/>
-          </linearGradient>
-          {/* Raised classroom display platform */}
-          <linearGradient id={`${gardenSvgId}-soil-r`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#A46F45"/><stop offset="100%" stopColor="#68442D"/>
-          </linearGradient>
-          <linearGradient id={`${gardenSvgId}-soil-l`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#8C5D3B"/><stop offset="100%" stopColor="#563823"/>
-          </linearGradient>
-          <linearGradient id={`${gardenSvgId}-wall`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={tod.name==="night"?"#2A384B":tod.name==="dusk"?"#E7B79C":"#DDE9D7"}/>
-            <stop offset="100%" stopColor={tod.name==="night"?"#182536":tod.name==="dusk"?"#C98579":"#BFD3BC"}/>
-          </linearGradient>
-          <linearGradient id={`${gardenSvgId}-room-floor`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={tod.name==="night"?"#50606C":"#D7B685"}/>
-            <stop offset="100%" stopColor={tod.name==="night"?"#263640":"#9B704C"}/>
-          </linearGradient>
-          <clipPath id={`${gardenSvgId}-window-clip`}><rect x="18" y="20" width="108" height="86" rx="4"/></clipPath>
-          {/* Soft blur for shadows */}
-          <filter id={`${gardenSvgId}-soft`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="2.2"/>
-          </filter>
-          {/* Vignette */}
-          <radialGradient id={`${gardenSvgId}-vig`} cx="50%" cy="46%" r="62%">
-            <stop offset="70%" stopColor="#000" stopOpacity="0"/>
-            <stop offset="100%" stopColor="#000" stopOpacity="0.14"/>
-          </radialGradient>
-        </defs>
-
-        {/* Detailed classroom shell: wall, window, board, shelving and floor.
-            Only the outside view changes with time; the learning space stays
-            readable and calm around the collectible growth markers. */}
-        <rect x="-20" y="-20" width={W+40} height={H+100} fill={`url(#${gardenSvgId}-wall)`}/>
-        <path d={`M-20 0 H${W+20} L${W-7} 18 H7 Z`} fill={tod.name==="night"?"#1C2938":"#F7EFD9"} opacity=".82"/>
-        <rect x="-20" y="111" width={W+40} height={H+20} fill={`url(#${gardenSvgId}-room-floor)`}/>
-        {[0,1,2,3,4,5].map(index=><path key={`floor-line-${index}`} d={`M${-35+index*86} ${H+70} L${88+index*48} 111`} stroke={tod.name==="night"?"#82909A":"#8C674B"} strokeWidth="1" opacity=".2"/>)}
-        <g clipPath={`url(#${gardenSvgId}-window-clip)`}>
-          <rect x="18" y="20" width="108" height="86" fill={`url(#${gardenSvgId}-sky)`}/>
-          {tod.star && Array.from({length:9}).map((_,i)=><circle key={`star${i}`} cx={25+((i*37)%94)} cy={27+((i*29)%62)} r={(i%3===0)?1.1:.7} fill="#fff" opacity={.44+((i%4)*.1)}/>)}
-          <circle cx="92" cy="47" r="38" fill={`url(#${gardenSvgId}-sun)`} opacity=".92">
-            {renderBudget.ambientSkyPulse&&<animate attributeName="opacity" values=".76;.96;.76" dur="14s" repeatCount="indefinite"/>}
-          </circle>
-          <circle cx="92" cy="47" r={tod.name==="night"?7:10} fill={tod.sun} opacity=".92"/>
-          {!tod.star&&renderBudget.ambientClouds>0&&<g opacity=".72">
-            <animateTransform attributeName="transform" type="translate" values="-8 0;10 -1;-8 0" dur="36s" repeatCount="indefinite"/>
-            {[{x:42,y:48,s:.62},{x:96,y:70,s:.5}].slice(0,renderBudget.ambientClouds).map((cl,i)=><g key={`cloud${i}`}>
-              <ellipse cx={cl.x} cy={cl.y} rx={26*cl.s} ry={9*cl.s} fill="#fff"/><ellipse cx={cl.x+13*cl.s} cy={cl.y+1} rx={15*cl.s} ry={7*cl.s} fill="#fff"/>
-            </g>)}
-          </g>}
-        </g>
-        <rect x="15" y="17" width="114" height="92" rx="5" fill="none" stroke={tod.name==="night"?"#8496A7":"#F4E4C8"} strokeWidth="7"/>
-        <path d="M72 19 V107 M17 62 H127" stroke={tod.name==="night"?"#8092A3":"#E8D4B5"} strokeWidth="3" opacity=".88"/>
-        <path d="M10 14 Q26 34 16 110 M134 14 Q118 35 128 110" fill="none" stroke={tod.name==="night"?"#495B77":"#91A985"} strokeWidth="8" opacity=".8"/>
-        <rect x="145" y="24" width="143" height="66" rx="4" fill={tod.name==="night"?"#183B39":"#315E4F"} stroke="#B88D57" strokeWidth="6"/>
-        <path d="M160 45 H213 M185 57 H266 M153 72 H228" stroke="#EDE6C9" strokeWidth="2" strokeLinecap="round" opacity=".58"/>
-        <rect x="139" y="91" width="155" height="5" rx="2" fill="#A8794E"/>
-        <rect x="312" y="28" width="58" height="88" rx="5" fill={tod.name==="night"?"#4C3A31":"#9B6B47"} stroke={tod.name==="night"?"#2A2628":"#754B32"} strokeWidth="5"/>
-        {[0,1,2].map(row=><g key={`shelf-${row}`}><path d={`M314 ${55+row*25} H368`} stroke="#4A3326" strokeWidth="4"/><rect x={319+row*3} y={35+row*25} width="8" height="17" rx="1" fill="#D89461"/><rect x={329+row*2} y={38+row*25} width="7" height="14" rx="1" fill="#6F8C7C"/><rect x={338+row*3} y={36+row*25} width="9" height="16" rx="1" fill="#D6B35F"/></g>)}
-        <circle cx="306" cy="19" r="11" fill="#F5EEDB" stroke="#8D7B6B" strokeWidth="2"/><path d="M306 19 L306 12 M306 19 L312 22" stroke="#6D675F" strokeWidth="1.6" strokeLinecap="round"/>
-        <rect x="155" y="7" width="78" height="7" rx="3.5" fill={tod.name==="night"?"#D5D7C9":"#FFF6D4"} opacity={tod.name==="night"?.44:.84}/>
-
-        {/* Whole-platform contact shadow grounds the classroom display */}
-        {(() => {
-          const g = gridSize - 1;
-          const cx = originX, cy = isoY(g, g) + CELL*0.28 + 30*Math.max(tScale,0.6);
-          const rx = (g+1.2) * CELL * 0.58, ry = (g+1.2) * CELL * 0.15;
-          return <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="#000" opacity={0.13} filter={`url(#${gardenSvgId}-soft)`}/>;
-        })()}
-
-        {/* Classroom display platform — alternating warm wood tiles preserve
-            every legacy isometric saved position. */}
-        {slots.map(({r,c}) => {
-          const x = isoX(c, r);
-          const y = isoY(c, r);
-          const hw = CELL * 0.6;
-          const hh = CELL * 0.28;
-          const top    = `${x},${y}`;
-          const right  = `${x+hw},${y+hh}`;
-          const bottom = `${x},${y+hh*2}`;
-          const left   = `${x-hw},${y+hh}`;
-          return (
-            <g key={`tile-${r}-${c}`}>
-              <polygon points={`${top} ${right} ${bottom} ${left}`}
-                fill={`url(#${gardenSvgId}-${(r+c)%2===0?"grass-a":"grass-b"})`}/>
-              <polyline points={`${left} ${top} ${right}`} fill="none"
-                stroke="#FFF0CF" strokeWidth={0.6} opacity={0.3}/>
-            </g>
-          );
-        })}
-
-
-        {/* Raised timber skirt — the old soil geometry is retained so saved
-            layouts and hit areas do not move. */}
-        {(() => {
-          const hw = CELL * 0.6, hh = CELL * 0.28, D = 16 * Math.max(tScale, 0.6);
-          const g = gridSize - 1;
-          // Corner points of the plot
-          const S  = { x: isoX(g, g),   y: isoY(g, g) + hh*2 };  // south (front)
-          const E  = { x: isoX(g, 0)+hw, y: isoY(g, 0) + hh };   // east (right)
-          const Wt = { x: isoX(0, g)-hw, y: isoY(0, g) + hh };   // west (left)
-          const grassRim = 6 * Math.max(tScale, 0.6);
-          const stones = [];
-          for (let i = 0; i < gridSize; i++) {
-            const t = (i + 0.5) / gridSize;
-            // right face stones
-            stones.push({ x: S.x + (E.x - S.x) * t, y: S.y + (E.y - S.y) * t + D*0.55, rx: 3.4*tScale, k:`r${i}` });
-            // left face stones
-            stones.push({ x: S.x + (Wt.x - S.x) * t, y: S.y + (Wt.y - S.y) * t + D*0.55, rx: 3.4*tScale, k:`l${i}` });
-          }
-          return (
-            <g>
-              {/* polished timber rim */}
-              <polygon points={`${E.x},${E.y} ${S.x},${S.y} ${E.x},${E.y+grassRim} ${S.x},${S.y+grassRim}`} fill={grassDark}/>
-              <polygon points={`${Wt.x},${Wt.y} ${S.x},${S.y} ${Wt.x},${Wt.y+grassRim} ${S.x},${S.y+grassRim}`} fill={grassDark}/>
-              {/* timber faces */}
-              <polygon points={`${E.x},${E.y+grassRim} ${S.x},${S.y+grassRim} ${S.x},${S.y+grassRim+D} ${E.x},${E.y+grassRim+D}`} fill={`url(#${gardenSvgId}-soil-r)`}/>
-              <polygon points={`${Wt.x},${Wt.y+grassRim} ${S.x},${S.y+grassRim} ${S.x},${S.y+grassRim+D} ${Wt.x},${Wt.y+grassRim+D}`} fill={`url(#${gardenSvgId}-soil-l)`}/>
-              {/* subtle brass joinery */}
-              {stones.map(st=>(
-                <ellipse key={st.k} cx={st.x} cy={st.y+grassRim} rx={st.rx} ry={st.rx*0.7}
-                  fill="#D0A65C" opacity={0.38}/>
-              ))}
-            </g>
-          );
-        })()}
-
-        {/* Books, notebooks and pencils add classroom detail to a few empty
-            positions without changing their selectable placement keys. */}
-        {slots.map(({r,c}) => {
-          if (slotTree.has(`${r}-${c}`)) return null;
-          if (slotDecor.has(`${r}-${c}`)) return null;
-          if ((r*5 + c*11 + 3) % 3 !== 0) return null;
-          const x = isoX(c, r), y = isoY(c, r) + CELL*0.28;
-          const s = tScale;
-          return (
-            <g key={`study-detail-${r}-${c}`} opacity={0.62} transform={`rotate(${((r+c)%3-1)*7} ${x} ${y})`}>
-              <rect x={x-6*s} y={y-3.4*s} width={10*s} height={5.5*s} rx={1*s} fill={(r+c)%2?"#6F8DA5":"#B76566"}/>
-              <path d={`M${x-4.5*s} ${y-1.9*s} H${x+2.5*s}`} stroke="#F4EEDC" strokeWidth={.65*s} opacity=".7"/>
-              <rect x={x+3*s} y={y-5*s} width={1.2*s} height={9*s} rx={.6*s} fill="#E2B84E" transform={`rotate(28 ${x+3*s} ${y-5*s})`}/>
-            </g>
-          );
-        })}
-
-        {/* Trees + decorations — placed at scattered slots, drawn back-to-front */}
-        {slots.map(({r,c}) => {
-          // A decoration may live on this tile instead of a tree
-          const decor = slotDecor.get(`${r}-${c}`);
-          if (decor) {
-            const dx = isoX(c, r);
-            const dy = isoY(c, r) + CELL * 0.28;
-            return (
-              <g key={`decor-${r}-${c}`}>
-                {!renderBudget.veryDense&&<ellipse cx={dx} cy={dy+2} rx={12*tScale} ry={4*tScale} fill="#000" opacity={0.12}
-                  filter={renderBudget.dense?undefined:`url(#${gardenSvgId}-soft)`}/>} 
-                {drawDecoration(decor.kind, dx, dy, tScale)}
-              </g>
-            );
-          }
-          const tIdx = slotTree.get(`${r}-${c}`);
-          if (tIdx === undefined) return null;
-          const completedSession=trees[tIdx];
-          const completedSkin=skinById.get(completedSession.skin)||null;
-          const completedStage=getSavedCharacterStageIndex(completedSession,completedSkin);
-          const completedImage=getCharacterProgressionImage(completedSkin,completedStage)||completedSkin?.characterImage;
-          const characterHeight=Math.max(42,62*tScale);
-          // Each occupied classroom tile now holds the exact character stage
-          // reached on completion. There are deliberately no labels, tooltips
-          // or legacy tree fallbacks in this scene.
-          if(completedSession.skin===STUDIO)return <AvatarArt key={`character-${r}-${c}`} data-classroom-character="true" appearance={completedSession.avatar} stage={completedStage}
-            x={isoX(c,r)-characterHeight*.34} y={isoY(c,r)+CELL*.28-characterHeight+2} width={characterHeight*.68} height={characterHeight}/>;
-          return completedImage ? <g key={`character-${r}-${c}`} data-classroom-character="true">
-            <ellipse cx={isoX(c,r)} cy={isoY(c,r)+CELL*0.28+1} rx={characterHeight*.27} ry={characterHeight*.075} fill="#000" opacity={0.15}/>
-            <image href={completedImage} x={isoX(c,r)-characterHeight*.34} y={isoY(c,r)+CELL*0.28-characterHeight+2}
-              width={characterHeight*.68} height={characterHeight} preserveAspectRatio="xMidYMax meet"/>
-          </g> : null;
-          const tree  = trees[tIdx];
-          const x     = isoX(c, r);
-          const y     = isoY(c, r) + CELL * 0.28; // sit in tile centre
-          const subj  = subjectById.get(tree.subject) || { color:"#56B68B" };
-          const skinDef = skinById.get(tree.skin) || null;
-          const shape = skinDef?.shape || "round";
-          const footprint=getSkinFootprint(tree.skin,enhancements[tree.skin||"default"]||0);
-          // Colour: skins with their own canopy colour use it; plain skins use subject colour
-          const color = skinDef?.canopy || subj.color;
-          const trunkC = skinDef?.trunk || "#8B6340";
-          const isHov = hovered === tIdx;
-          const scale = (isHov ? 1.12 : 1)*(footprint.scale||1);
-          const h     = (18 + Math.min(tree.secs / 300, 1) * 12) * tScale*(footprint.trunkScale||1);
-          const cr    = (8  + Math.min(tree.secs / 300, 1) * 6) * tScale*(footprint.canopyScale||1);
-          const ty    = y - h;
-
-          // Build the crown for this tree's shape, and the exact point (on
-          // that shape's own geometry) where a Radiant companion should sit.
-          let crown;
-          let perchPoint = null;
-          if(shape==="pine"){
-            const frostedG = !!skinDef?.frosted;
-            perchPoint = { x: x+cr*0.858, y: ty+h*0.5-cr*0.9, face:1 }; // right corner of the 2nd tier
-            crown = (
-              <g>
-                {[0,1,2].map(i=>{
-                  const ly = ty + h*0.5 - i*cr*0.9;
-                  const lw = cr*2.2*(1 - i*0.22);
-                  return <polygon key={i} points={`${x},${ly-cr*1.4} ${x-lw/2},${ly} ${x+lw/2},${ly}`} fill={color} opacity={0.9}/>;
-                })}
-                <polygon points={`${x},${ty+h*0.5-2*cr*0.9-cr*1.4} ${x-cr*0.5},${ty+h*0.5-2*cr*0.9-cr*0.5} ${x+cr*0.1},${ty+h*0.5-2*cr*0.9-cr*0.5}`} fill="#fff" opacity={0.18}/>
-                {frostedG && [0,1,2].map(i=>{
-                  const ly = ty + h*0.5 - i*cr*0.9;
-                  const lw = cr*2.2*(1 - i*0.22);
-                  return <polyline key={`f${i}`} points={`${x-lw*0.3},${ly-cr*1.05} ${x-lw*0.08},${ly-cr*1.28} ${x},${ly-cr*1.36} ${x+lw*0.1},${ly-cr*1.26} ${x+lw*0.28},${ly-cr*1.02}`}
-                    stroke="#F2FAF6" strokeWidth={cr*0.12} fill="none" strokeLinecap="round" opacity={0.85}/>;
-                })}
-              </g>
-            );
-          } else if(shape==="palm"){
-            // Coconut Palm — leaning trunk (drawn in the trunk section below,
-            // suppressing the default trunk) topped with a burst of fronds.
-            const lean = h*0.30, topCx = x+lean, topCy = ty;
-            perchPoint = { x: topCx, y: topCy-cr*0.1, face:1 };
-            const frondAngles = [-165,-128,-92,-58,-22,10,42];
-            crown = (
-              <g>
-                {frondAngles.map((deg,i)=>{
-                  const rad = deg*Math.PI/180;
-                  const len = cr*(0.98+(i%2)*0.12);
-                  const dx = Math.cos(rad), dy = Math.sin(rad)*0.7;
-                  const droop = Math.abs(dx)*len*0.55;
-                  const tipX = topCx+dx*len, tipY = topCy+dy*len+droop;
-                  const midX = topCx+dx*len*0.5, midY = topCy+dy*len*0.5-len*0.14;
-                  const w = len*0.15;
-                  const plen = Math.hypot(tipX-topCx, tipY-topCy)||1;
-                  const px = -(tipY-topCy)/plen, py=(tipX-topCx)/plen;
-                  return <path key={i} d={`M${topCx} ${topCy} Q${midX+px*w*0.5} ${midY+py*w*0.5} ${tipX} ${tipY} Q${midX-px*w*0.5} ${midY-py*w*0.5} ${topCx} ${topCy} Z`}
-                    fill={color} opacity={0.94-(i%2)*0.08}/>;
-                })}
-                <circle cx={topCx-cr*0.08} cy={topCy+cr*0.07} r={cr*0.09} fill="#6B4423"/>
-                <circle cx={topCx+cr*0.07} cy={topCy+cr*0.1} r={cr*0.085} fill="#5A3A1E"/>
-                <circle cx={topCx-cr*0.005} cy={topCy+cr*0.13} r={cr*0.08} fill="#6B4423"/>
-              </g>
-            );
-          } else if(shape==="banana"){
-            const topY = ty;
-            perchPoint = { x: x-cr*0.3, y: topY-cr*0.08, face:-1 };
-            const leafAngles = [-150,-105,-55,-15,35];
-            crown = (
-              <g>
-                {leafAngles.map((deg,i)=>{
-                  const rad = deg*Math.PI/180;
-                  const len = cr*(1.05+(i%2)*0.08);
-                  const tipX = x+Math.cos(rad)*len;
-                  const tipY = topY+Math.sin(rad)*len*0.62-len*0.05;
-                  const perpX = -Math.sin(rad), perpY = Math.cos(rad)*0.62;
-                  const w = len*0.34;
-                  const cxr = x+Math.cos(rad)*len*0.5, cyr = topY+Math.sin(rad)*len*0.5*0.62;
-                  return <path key={i} d={`M${x} ${topY} Q${cxr+perpX*w} ${cyr+perpY*w} ${tipX} ${tipY} Q${cxr-perpX*w} ${cyr-perpY*w} ${x} ${topY} Z`}
-                    fill={color} opacity={0.95-(i%2)*0.1}/>;
-                })}
-                {(()=>{
-                  const bx=x+cr*0.13, by=topY+cr*0.28;
-                  const offs=[[-cr*0.08,0],[0,cr*0.04],[cr*0.08,0],[-cr*0.04,cr*0.12],[cr*0.04,cr*0.12]];
-                  return <g>{offs.map(([dx,dy],i)=>(
-                    <path key={i} d={`M${bx+dx-cr*0.04} ${by+dy} Q${bx+dx} ${by+dy+cr*0.12} ${bx+dx+cr*0.04} ${by+dy} Q${bx+dx+cr*0.016} ${by+dy+cr*0.04} ${bx+dx-cr*0.016} ${by+dy+cr*0.04} Z`} fill="#F2C744"/>
-                  ))}</g>;
-                })()}
-              </g>
-            );
-          } else if(shape==="bamboo"){
-            // Golden Bamboo — three stalks replace the trunk entirely.
-            const stalkDefs = [
-              { dx:-cr*0.35, hMul:0.62, w:cr*0.13 },
-              { dx:0,         hMul:0.86, w:cr*0.16 },
-              { dx:cr*0.33,   hMul:0.5,  w:cr*0.12 },
-            ];
-            { const tallH = h*0.9 + cr*1.35*0.86; perchPoint = { x, y: y-tallH-cr*0.06, face:1 }; }
-            crown = (
-              <g>
-                {stalkDefs.map((s,si)=>{
-                  const sh_ = h*0.9 + cr*1.35*s.hMul;
-                  const topYs = y-sh_;
-                  const w = s.w;
-                  const nodeCount = Math.max(2, Math.round(sh_/(cr*0.42||1)));
-                  const leafAngles = [-140,-90,-40,10];
-                  return (
-                    <g key={si}>
-                      <rect x={x+s.dx-w/2} y={topYs} width={w} height={sh_} rx={w*0.4} fill={trunkC}/>
-                      {Array.from({length:nodeCount-1}).map((_,n)=>{
-                        const ny = topYs + (sh_/nodeCount)*(n+1);
-                        return <path key={n} d={`M${x+s.dx-w/2-0.5} ${ny} Q${x+s.dx} ${ny-w*0.3} ${x+s.dx+w/2+0.5} ${ny}`}
-                          stroke={shade(trunkC,-0.35)} strokeWidth={1} fill="none" opacity={0.7}/>;
-                      })}
-                      {leafAngles.map((deg,i)=>{
-                        const rad=deg*Math.PI/180, len=cr*(0.3+(si%2)*0.06);
-                        const tipX=x+s.dx+Math.cos(rad)*len, tipY=topYs+Math.sin(rad)*len*0.7-cr*0.05;
-                        return <path key={i} d={`M${x+s.dx} ${topYs+w*0.2} Q${x+s.dx+Math.cos(rad)*len*0.5} ${topYs+Math.sin(rad)*len*0.35} ${tipX} ${tipY} Q${x+s.dx+Math.cos(rad)*len*0.3} ${topYs+Math.sin(rad)*len*0.2+cr*0.03} ${x+s.dx} ${topYs+w*0.2} Z`}
-                          fill={color} opacity={0.9}/>;
-                      })}
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          } else if(shape==="blossom"){
-            perchPoint = { x: x+cr*0.5, y: ty+h*0.18-cr*0.6, face:1 };
-            crown = (
-              <g>
-                <circle cx={x} cy={ty+h*0.3} r={cr} fill={color} opacity={0.65}/>
-                <circle cx={x-cr*0.5} cy={ty+h*0.18} r={cr*0.6} fill={color} opacity={0.8}/>
-                <circle cx={x+cr*0.5} cy={ty+h*0.18} r={cr*0.6} fill={color} opacity={0.8}/>
-                <circle cx={x} cy={ty} r={cr*0.7} fill={color} opacity={0.95}/>
-                <circle cx={x-cr*0.3} cy={ty+h*0.1} r={cr*0.12} fill="#F47CA8"/>
-                <circle cx={x+cr*0.35} cy={ty-cr*0.1} r={cr*0.12} fill="#F47CA8"/>
-                <circle cx={x+cr*0.2} cy={ty-cr*0.15} r={cr*0.26} fill="#fff" opacity={0.22}/>
-              </g>
-            );
-          } else if(shape==="willow"){
-            perchPoint = { x:x-cr*.82, y:ty-cr*.72, face:-1 };
-            crown = <WillowCrown cx={x} baseY={y} canopyY={ty+h*.05} r={cr}
-              canopyColor={color} trunkColor={trunkC} opacity={.94} pond={skinDef?.id==="willow"}/>;
-          } else if(shape==="maple"){
-            perchPoint = { x: x+cr*0.45, y: ty+h*0.05-cr*0.7, face:1 };
-            crown = (
-              <g>
-                <circle cx={x} cy={ty+h*0.3} r={cr*1.05} fill={color} opacity={0.65}/>
-                <circle cx={x-cr*0.45} cy={ty+h*0.05} r={cr*0.7} fill={color} opacity={0.8}/>
-                <circle cx={x+cr*0.45} cy={ty+h*0.05} r={cr*0.7} fill={color} opacity={0.85}/>
-                <circle cx={x} cy={ty-cr*0.1} r={cr*0.6} fill={color} opacity={0.95}/>
-                <circle cx={x+cr*0.2} cy={ty-cr*0.2} r={cr*0.28} fill="#fff" opacity={0.2}/>
-              </g>
-            );
-          } else if(shape==="muffin"||shape==="cupcake"||shape==="cake"){
-            const bw = cr*1.6;
-            if(shape==="cake"){
-              crown = (
-                <g>
-                  {[[bw*1.2,ty+h*0.35,color],[bw*0.9,ty+h*0.05,"#FFE3EC"],[bw*0.6,ty-cr*0.25,color]].map(([w,y0,f],i)=>(
-                    <g key={i}>
-                      <rect x={x-w/2} y={y0} width={w} height={cr*0.7} rx={2} fill={f}/>
-                      <rect x={x-w/2} y={y0} width={w} height={cr*0.2} rx={2} fill="#fff" opacity={0.25}/>
-                      {[0.25,0.75].map(t=><circle key={t} cx={x-w/2+w*t} cy={y0+cr*0.22} r={cr*0.09} fill="#fff" opacity={0.6}/>)}
-                    </g>
-                  ))}
-                  <circle cx={x} cy={ty-cr*0.32} r={cr*0.14} fill="#E5484D"/>
-                </g>
-              );
-            } else {
-              const darkG = shape==="muffin" ? "#5A3F8A" : "#D9426F";
-              crown = (
-                <g>
-                  {/* pleated wrapper with rim + side shade */}
-                  <polygon points={`${x-bw*0.5},${ty+h*0.35} ${x+bw*0.5},${ty+h*0.35} ${x+bw*0.36},${y-1} ${x-bw*0.36},${y-1}`} fill={trunkC}/>
-                  <polygon points={`${x+bw*0.26},${ty+h*0.35} ${x+bw*0.5},${ty+h*0.35} ${x+bw*0.36},${y-1} ${x+bw*0.2},${y-1}`} fill="#000" opacity={0.08}/>
-                  <rect x={x-bw*0.5} y={ty+h*0.35-0.8} width={bw} height={1.6} rx={0.8} fill="#fff" opacity={0.3}/>
-                  {/* frosting with drip edge */}
-                  <ellipse cx={x} cy={ty+h*0.32} rx={bw*0.55} ry={cr*0.5} fill={color}/>
-                  {[-0.34,0,0.34].map((t,i)=><circle key={i} cx={x+bw*t} cy={ty+h*0.42} r={cr*0.14} fill={color}/>)}
-                  <circle cx={x-cr*0.4} cy={ty+h*0.12} r={cr*0.42} fill={color}/>
-                  <circle cx={x+cr*0.4} cy={ty+h*0.12} r={cr*0.42} fill={color}/>
-                  <circle cx={x} cy={ty-cr*0.1} r={cr*0.45} fill={color}/>
-                  {/* shine + berries/sprinkles */}
-                  <circle cx={x-cr*0.16} cy={ty-cr*0.22} r={cr*0.13} fill="#fff" opacity={0.35}/>
-                  {shape==="muffin"
-                    ? [[-0.3,-0.1],[0.28,-0.16],[0.04,0.14]].map(([tx,ty2],i)=>
-                        <circle key={i} cx={x+cr*tx} cy={ty+cr*ty2} r={cr*0.12} fill={darkG}/>)
-                    : [[-0.3,-0.1,"#FFD34D"],[0.26,-0.18,"#7FB86A"],[0.05,0.12,"#5B8DEF"],[-0.1,-0.3,"#fff"]].map(([tx,ty2,sc],i)=>
-                        <rect key={i} x={x+cr*tx} y={ty+cr*ty2} width={cr*0.16} height={cr*0.06} rx={cr*0.03} fill={sc} transform={`rotate(${i*40} ${x+cr*tx} ${ty+cr*ty2})`}/>)}
-                </g>
-              );
-            }
-          } else {
-            // round (oak + colour skins) — clustered lobes matching TreeSVG.
-            // Rainbow Tree swaps the flat fill for a spectrum gradient.
-            const isRainbowG = !!skinDef?.magic?.rainbow;
-            const rbgId = `rbg-${r}-${c}`;
-            const fillG = isRainbowG ? `url(#${rbgId})` : color;
-            perchPoint = { x: x+cr*0.58, y: ty+h*0.2-cr*0.5, face:1 };
-            crown = (
-              <>
-                {isRainbowG && (
-                  <defs>
-                    <linearGradient id={rbgId} x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%"   stopColor="#FF5C7A"/>
-                      <stop offset="20%"  stopColor="#FF9C4A"/>
-                      <stop offset="40%"  stopColor="#FFD34D"/>
-                      <stop offset="60%"  stopColor="#6FCF7A"/>
-                      <stop offset="80%"  stopColor="#4FA8E8"/>
-                      <stop offset="100%" stopColor="#A16FE8"/>
-                    </linearGradient>
-                  </defs>
-                )}
-                <ellipse cx={x} cy={ty+h*0.32} rx={cr*1.05} ry={cr*0.88} fill={fillG} opacity={0.6}/>
-                <circle cx={x-cr*0.55} cy={ty+h*0.22} r={cr*0.55} fill={fillG} opacity={0.8}/>
-                <circle cx={x+cr*0.58} cy={ty+h*0.2}  r={cr*0.5}  fill={fillG} opacity={0.8}/>
-                <circle cx={x} cy={ty+h*0.06} r={cr*0.72} fill={fillG} opacity={0.95}/>
-                <circle cx={x-cr*0.3} cy={ty-h*0.04} r={cr*0.38} fill={fillG} opacity={0.95}/>
-                <circle cx={x+cr*0.24} cy={ty-h*0.02} r={cr*0.3} fill="#fff" opacity={0.22}/>
-                <circle cx={x-cr*0.5} cy={ty+h*0.14} r={cr*0.2} fill="#fff" opacity={0.15}/>
-                <ellipse cx={x} cy={ty+h*0.42} rx={cr*0.68} ry={cr*0.24} fill="#000" opacity={0.07}/>
-              </>
-            );
-          }
-          const isFood = shape==="muffin"||shape==="cupcake"||shape==="cake";
-          const isBambooG = shape==="bamboo";
-          const isPalmG = shape==="palm";
-          // Enhancement tier is per-SKIN on the account, so it applies to every
-          // existing tree of this type retroactively — the whole forest ripens.
-          const eTier = Math.max(0, Math.min(3, enhancements[tree.skin||"default"]||0));
-          const isFlagshipG = !!skinDef?.flagship;
-          const isMythicalG = skinDef?.collection==="mystical";
-          const hasSignatureG = isFlagshipG || isMythicalG;
-          // Whole-tree sway was the largest grove animation multiplier, so the
-          // planted trees stay rooted. Every crown moves in ordinary groves;
-          // dense scenes sample them, and tapping any tree wakes its details.
-          const animateDetails = isHov || (!renderBudget.motionOff&&(!renderBudget.dense||tIdx%renderBudget.detailStride===0));
-          const animateCanopy = !renderBudget.motionOff&&(isHov||tIdx%renderBudget.canopyStride===0);
-          const eDeep = eTier>=1 ? shade(color,-0.22) : null;
-          const ePart = eTier>=2 ? enhanceParticle(skinDef||TREE_SKINS[0]) : null;
-          const showFall = !hasSignatureG && eTier>=2 && (tIdx%renderBudget.particleStride===0);
-          const eEvening = !hasSignatureG && eTier>=3 && (tod.name==="dusk"||tod.name==="night");
-
-          return (
-            <g key={`tree-${r}-${c}`} data-garden-tree="true"
-              transform={`translate(${x},${y}) scale(${scale}) translate(${-x},${-y})`}
-              style={{cursor:"pointer",transition:"transform 0.15s"}}
-              onMouseEnter={()=>setHovered(tIdx)}
-              onMouseLeave={()=>setHovered(null)}
-              onTouchStart={()=>setHovered(tIdx)}
-              onTouchEnd={()=>setTimeout(()=>setHovered(null),1400)}>
-              {/* Per-tree blur is expensive when repeated hundreds of times;
-                  the whole-plot shadow still grounds very dense forests. */}
-              {!renderBudget.veryDense&&<ellipse cx={x} cy={y+1} rx={cr*1.25} ry={cr*0.42} fill="#000" opacity={0.16}
-                filter={renderBudget.dense?undefined:`url(#${gardenSvgId}-soft)`}/>} 
-              {/* Magical glow behind the canopy (premium skins) */}
-              {skinDef?.magic && (
-                <ellipse cx={x} cy={ty+h*0.15} rx={cr*Math.min(1.82,1.48+(footprint.effectBounds||1)*.24)}
-                  ry={cr*Math.min(1.52,1.24+(footprint.effectBounds||1)*.2)} fill={skinDef.magic.glow} opacity={0.22}>
-                  {animateDetails&&<animate attributeName="opacity" values="0.12;0.28;0.12" dur="4s" repeatCount="indefinite"/>}
-                </ellipse>
-              )}
-              {/* Radiant tier: soft warm halo after dusk */}
-              {eEvening && !skinDef?.magic && (
-                <ellipse cx={x} cy={ty+h*0.12} rx={cr*1.7} ry={cr*1.4} fill="#FFE9B8" opacity={0.15}>
-                  {animateDetails&&<animate attributeName="opacity" values="0.08;0.2;0.08" dur="5s" repeatCount="indefinite" begin={`${(tIdx%3)*0.8}s`}/>} 
-                </ellipse>
-              )}
-              {/* Rooted tree group. Individual skin details can still animate,
-                  but the whole grove no longer runs one sway timeline per tree. */}
-              <g data-garden-tree-art="true" style={{transformOrigin:`${x}px ${y}px`}}>
-                {/* Signature backdrops live inside the same base-pivot group as
-                    the trunk and canopy, so every attached tier moves as one. */}
-                {isFlagshipG && <FlagshipTreeDetails theme={skinDef.premiumTheme} cx={x} baseY={y}
-                  canopyY={ty+h*0.15} r={cr} trunkH={h} tier={eTier} paused={!animateDetails} layer="back" seed={tIdx}/>} 
-                {isMythicalG && <MythicalTreeDetails skinId={skinDef.id} cx={x} baseY={y}
-                  canopyY={ty+h*0.15} r={cr} trunkH={h} tier={eTier} paused={!animateDetails} layer="back" seed={tIdx}/>} 
-                {/* Trunk (hidden for food items; bamboo's stalks and palm's
-                    leaning trunk are drawn as part of the crown/below instead) */}
-                {!isFood && !isBambooG && !isPalmG && <path d={`M${x-1.5*tScale} ${ty+h*0.5} Q${x-2*tScale} ${ty+h*0.78} ${x-2.6*tScale} ${y-1.5} L${x-4*tScale} ${y} L${x+4*tScale} ${y} L${x+2.6*tScale} ${y-1.5} Q${x+2*tScale} ${ty+h*0.78} ${x+1.5*tScale} ${ty+h*0.5} Z`} fill={trunkC} opacity={0.95}/>}
-                {isPalmG && (()=>{
-                  const lean = h*0.30, bw=cr*0.24, tw=cr*0.1;
-                  const topX = x+lean, topYp = ty;
-                  const ctrlX = x+lean*0.32, ctrlY = ty+h*0.42;
-                  return <path d={`M${x-bw/2} ${y} Q${ctrlX-bw*0.3} ${ctrlY} ${topX-tw/2} ${topYp} L${topX+tw/2} ${topYp} Q${ctrlX+bw*0.3} ${ctrlY} ${x+bw/2} ${y} Z`} fill={trunkC} opacity={0.95}/>;
-                })()}
-                <g data-garden-canopy="true">
-                  {animateCanopy&&((isBambooG||isFood)
-                    ? <animateTransform attributeName="transform" type="rotate"
-                        values={`0 ${x} ${y};0 ${x} ${y};${0.9*(footprint.motionIntensity||.65)*((tIdx%2)?-1:1)} ${x} ${y};${-0.62*(footprint.motionIntensity||.65)*((tIdx%2)?-1:1)} ${x} ${y};0 ${x} ${y};0 ${x} ${y}`}
-                        keyTimes="0;0.24;0.42;0.6;0.8;1" dur={`${7.5+(tIdx%4)}s`} begin={`${(tIdx%5)*-1.35}s`} repeatCount="indefinite"/>
-                    : <animateTransform attributeName="transform" type="translate"
-                        values={`0 0;0 0;${1.2*(footprint.motionIntensity||.65)*((tIdx%2)?-1:1)*tScale} ${-0.38*(footprint.motionIntensity||.65)*tScale};${-0.82*(footprint.motionIntensity||.65)*((tIdx%2)?-1:1)*tScale} ${-0.08*tScale};0 0;0 0`}
-                        keyTimes="0;0.24;0.42;0.6;0.8;1" dur={`${7.5+(tIdx%4)}s`} begin={`${(tIdx%5)*-1.35}s`} repeatCount="indefinite"/>
-                  )}
-                  {crown}
-                </g>
-                {/* Enchanted Tree: ivy up the trunk + a toadstool ring at the base */}
-                {skinDef?.magic?.enchanted && (
-                  <g opacity={0.9}>
-                    <path d={`M${x-cr*0.16} ${y} Q${x-cr*0.26} ${y-h*0.3} ${x-cr*0.1} ${y-h*0.5} Q${x+cr*0.06} ${y-h*0.7} ${x-cr*0.13} ${y-h*0.9}`}
-                      stroke="#4F8F5A" strokeWidth={cr*0.05} fill="none" opacity={0.75}/>
-                    {[[-cr*0.4,cr*0.12],[cr*0.34,cr*0.09]].map(([dx,s],i)=>(
-                      <path key={i} d={`M${x+dx-4*s} ${y} Q${x+dx-4*s} ${y-5*s} ${x+dx} ${y-5*s} Q${x+dx+4*s} ${y-5*s} ${x+dx+4*s} ${y} Z`} fill="#E8557A"/>
-                    ))}
-                  </g>
-                )}
-                {/* Magical overlay: crescent moon + gold stars */}
-                {skinDef?.magic && (()=>{
-                  const m=skinDef.magic, my=ty+h*0.1;
-                  return (
-                    <g>
-                      {m.moon && (
-                        <g>
-                          <circle cx={x} cy={my} r={cr*0.5} fill="#FFF3C4"/>
-                          <circle cx={x+cr*0.18} cy={my-cr*0.08} r={cr*0.44} fill={color}/>
-                        </g>
-                      )}
-                      {m.stars && [[-0.6,-0.1],[0.55,-0.35],[-0.2,-0.55],[0.3,0.15]].map(([dx,dy],i)=>{
-                        const sx=x+dx*cr, sy=my+dy*cr, sr=cr*0.16;
-                        return <path key={i} d={`M${sx},${sy-sr} L${sx+sr*0.3},${sy-sr*0.3} L${sx+sr},${sy} L${sx+sr*0.3},${sy+sr*0.3} L${sx},${sy+sr} L${sx-sr*0.3},${sy+sr*0.3} L${sx-sr},${sy} L${sx-sr*0.3},${sy-sr*0.3} Z`} fill="#FFD34D" opacity={animateDetails?undefined:0.72}>
-                          {animateDetails&&<animate attributeName="opacity" values="0.5;1;0.5" dur={`${2+(i%3)}s`} repeatCount="indefinite" begin={`${(i%3)*0.4}s`}/>} 
-                        </path>;
-                      })}
-                      {m.enchanted && [[-0.5,-0.1],[0.5,-0.4],[-0.1,-0.6]].map(([dx,dy],i)=>{
-                        const fx=x+dx*cr, fy=my+dy*cr;
-                        return <circle key={`ff${i}`} cx={fx} cy={fy} r={cr*0.05} fill="#D8F5A2" opacity={animateDetails?0.9:0.62}>
-                          {animateDetails&&<animate attributeName="opacity" values="0.35;0.95;0.35" dur={`${3+i*0.6}s`} repeatCount="indefinite" begin={`${i*0.5}s`}/>} 
-                        </circle>;
-                      })}
-                      {m.storm && (()=>{
-                        const boltX = x+cr*0.1;
-                        const d = `M${boltX-cr*0.08} ${my-cr*0.5} L${boltX+cr*0.08} ${my-cr*0.1} L${boltX-cr*0.04} ${my+cr*0.3} L${boltX+cr*0.09} ${my+cr*0.55} L${boltX-cr*0.03} ${y-2}`;
-                        return (
-                          <g opacity={animateDetails?0:0.18}>
-                            {animateDetails&&<animate attributeName="opacity" values="0;0;1;0.3;1;0;0;0" keyTimes="0;0.38;0.4;0.43;0.46;0.49;0.75;1" dur={`${5.5+(tIdx%3)}s`} repeatCount="indefinite" begin={`${(tIdx%5)*0.4}s`}/>} 
-                            <path d={d} stroke="#EAF2FF" strokeWidth={cr*0.05} fill="none" strokeLinejoin="round" strokeLinecap="round"/>
-                          </g>
-                        );
-                      })()}
-                    </g>
-                  );
-                })()}
-                {/* Flourish: richer lobes so upgraded trees read at a glance */}
-                {!hasSignatureG && eTier>=1 && !isFood && (
-                  <g>
-                    <circle cx={x-cr*0.38} cy={ty+h*0.24} r={cr*0.36} fill={eDeep} opacity={0.5}/>
-                    <circle cx={x+cr*0.42} cy={ty+h*0.18} r={cr*0.32} fill={eDeep} opacity={0.45}/>
-                    <circle cx={x-cr*0.12} cy={ty-cr*0.28} r={cr*0.26} fill="#fff" opacity={0.28}/>
-                  </g>
-                )}
-                {/* Radiant: a companion suited to THIS skin (or the shape's
-                    default bird/garnish), resting on the real anchor point
-                    computed above — same logic as the large TreeSVG preview. */}
-                {!hasSignatureG && eTier>=3 && (tIdx%2===0) && (()=>{
-                  const perch = perchFor(shape);
-                  const companion = SKIN_COMPANIONS[skinDef?.id];
-                  const kind = companion ? companion.kind : perch.kind;
-                  const isGround = !!companion?.ground;
-                  let ax, ay, f;
-                  if (isGround) {
-                    ax = x - cr*0.55; ay = y - 1; f = 1;
-                  } else if (kind === "garnish") {
-                    ax = x + perch.ax*cr*1.6; ay = ty + h*0.1 + perch.ay*cr*0.9; f = perch.face;
-                  } else if (perchPoint) {
-                    ax = perchPoint.x; ay = perchPoint.y; f = perchPoint.face;
-                  } else {
-                    ax = x + perch.ax*cr*1.6; ay = ty + h*0.1 + perch.ay*cr*0.9; f = perch.face;
-                  }
-                  return renderCompanionSmall(kind, ax, ay, f, cr, animateDetails);
-                })()}
-                {/* Front ornaments share the exact same sway transform too. */}
-                <CollectibleTreeFinish skinId={skinDef?.id||"default"} shape={shape} cx={x} baseY={y}
-                  canopyY={ty+h*.15} r={cr} canopyColor={color} trunkColor={trunkC}/>
-                {isFlagshipG && <FlagshipTreeDetails theme={skinDef.premiumTheme} cx={x} baseY={y}
-                  canopyY={ty+h*0.15} r={cr} trunkH={h} tier={eTier} paused={!animateDetails} layer="front" seed={tIdx}/>} 
-                {isMythicalG && <MythicalTreeDetails skinId={skinDef.id} cx={x} baseY={y}
-                  canopyY={ty+h*0.15} r={cr} trunkH={h} tier={eTier} paused={!animateDetails} layer="front" seed={tIdx}/>} 
-                <ClassicTreeDetails skinId={skinDef?.id} cx={x} baseY={y} canopyY={ty+h*0.15} r={cr} tier={eTier}/>
-                <TreeThemeDetails skinId={skinDef?.id||"default"} shape={shape} cx={x} baseY={y}
-                  canopyY={ty+h*0.15} r={cr} tier={eTier}/>
-              </g>
-              {/* Living: something gently falls from the crown */}
-              {showFall && (()=>{
-                const dur = 6 + (tIdx%3)*1.5, delay = (tIdx%5)*1.4;
-                const px = x + ((tIdx%2)?-1:1)*cr*0.3, py = ty + h*0.15, sz = Math.max(1.6, cr*0.16);
-                const shapeEl = ePart.kind==="petal"
-                  ? <path d={`M${px} ${py} q${sz} -${sz*0.8} 0 -${sz*1.7} q-${sz} ${sz} 0 ${sz*1.7}`} fill={ePart.color}/>
-                  : ePart.kind==="star"
-                    ? <path d={`M${px},${py-sz} L${px+sz*0.35},${py-sz*0.35} L${px+sz},${py} L${px+sz*0.35},${py+sz*0.35} L${px},${py+sz} L${px-sz*0.35},${py+sz*0.35} L${px-sz},${py} L${px-sz*0.35},${py-sz*0.35} Z`} fill={ePart.color}/>
-                    : ePart.kind==="sparkle"
-                      ? <circle cx={px} cy={py} r={sz*0.55} fill={ePart.color}/>
-                      : <path d={`M${px} ${py} q${sz*0.9} -${sz*0.9} 0 -${sz*1.9} q-${sz*0.9} ${sz} 0 ${sz*1.9}`} fill={ePart.color}/>;
-                return (
-                  <g opacity="0">
-                    <animate attributeName="opacity" values="0;0.8;0.8;0" keyTimes="0;0.15;0.75;1" dur={`${dur}s`} begin={`${delay}s`} repeatCount="indefinite"/>
-                    <animateTransform attributeName="transform" type="translate"
-                      values={`0 0; ${cr*0.4} ${(y-py)*0.55}; ${-cr*0.2} ${y-py}`} keyTimes="0;0.5;1"
-                      dur={`${dur}s`} begin={`${delay}s`} repeatCount="indefinite"
-                      calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>
-                    {shapeEl}
-                  </g>
-                );
-              })()}
-            </g>
-          );
-        })}
-
-        {/* Two small paper-plane routes replace the outdoor bird flock. They
-            reuse the bounded transform-only flight paths, keeping the room
-            lively without introducing another animation system. */}
-        {renderBudget.ambientFlock&&[0,1].map(flight=>{
-          const bodyColor=tod.name==="night"?"#D3E3F1":tod.name==="dusk"?"#FFF0D8":"#F7F2E2";
-          const foldColor=tod.name==="night"?"#8FAFD3":tod.name==="dusk"?"#C9927F":"#92A99C";
-          const flockScale=(renderBudget.veryDense ? .7 : renderBudget.dense ? .76 : .84)*(flight ? .9 : 1);
-          const direction=flight?-1:1;
-          return <g key={`flock-${flight}`} data-garden-flock="true"
-            className={`sg-garden-flock sg-garden-flock--${flight?"b":"a"}`}
-            style={{"--sg-flight-duration":`${flockSeconds+flight*5}s`,"--sg-flight-delay":`${flight?-flockSeconds*.56:-flockSeconds*.08}s`}}>
-            <g opacity={tod.name==="night" ? .68 : tod.name==="dusk" ? .82 : .8}
-              transform={`translate(0 ${31+flight*16}) scale(${direction*flockScale} ${flockScale})`}>
-              {GARDEN_BIRD_SPECS.slice(0,renderBudget.ambientBirdsPerFlight).map((bird,index)=><g
-                key={`bird-${flight}-${index}`} data-garden-bird="true" transform={`translate(${bird.x} ${bird.y}) scale(${bird.scale})`}>
-                <g className="sg-garden-bird-motion" style={{
-                  "--sg-bird-bob":`${-bird.bob}px`,"--sg-bob-duration":`${bird.bobDur+flight*.45}s`,
-                  "--sg-bob-delay":`${bird.bobDelay-flight*.35}s`,"--sg-bird-tilt-a":bird.tiltA,"--sg-bird-tilt-b":bird.tiltB,
-                }}>
-                  <path d="M-10 -4 L10 0 L-10 4 L-5 .2 Z" fill={bodyColor} stroke={foldColor} strokeWidth=".6" strokeLinejoin="round"/>
-                  <path d="M-5 .2 L10 0 L-1 2.3 Z" fill={foldColor} opacity=".72"/>
-                  <path d="M-9 -3.2 L-2 -.1" stroke="#fff" strokeWidth=".7" opacity=".7"/>
-                </g>
-              </g>)}
-            </g>
-          </g>;
-        })}
-
-        {/* One shared daytime butterfly route adds life to uncrowded groves
-            without multiplying an effect per tree. Premium/tree-specific
-            particles remain handled by each skin's existing renderer. */}
-        {tod.name!=="night"&&renderBudget.ambientButterfly&&<g data-garden-butterfly="true" opacity=".72" pointerEvents="none">
-          <animateTransform attributeName="transform" type="translate"
-            values="42 158;96 139;156 151;226 126;304 145;356 116"
-            keyTimes="0;.18;.39;.62;.82;1" dur="21s" repeatCount="indefinite"
-            calcMode="spline" keySplines=".35 0 .65 1;.35 0 .65 1;.35 0 .65 1;.35 0 .65 1;.35 0 .65 1"/>
-          <g>
-            <ellipse cx="-2.2" cy="-1" rx="3" ry="1.8" fill="#E7B85A" transform="rotate(-28)">
-              <animateTransform attributeName="transform" type="rotate" values="-35 0 0;-8 0 0;-35 0 0" dur="1.15s" repeatCount="indefinite"/>
-            </ellipse>
-            <ellipse cx="2.2" cy="-1" rx="3" ry="1.8" fill="#F0CB77" transform="rotate(28)">
-              <animateTransform attributeName="transform" type="rotate" values="35 0 0;8 0 0;35 0 0" dur="1.15s" begin="-.17s" repeatCount="indefinite"/>
-            </ellipse>
-            <ellipse rx=".7" ry="2.1" fill="#755A38"/>
-          </g>
-        </g>}
-
-        {/* Every crown receives a very faint sparkle, but all sparkles share
-            one or two opacity timelines. Alternating isometric rows creates a
-            gentle wave without adding per-tree animation work. */}
-        {Array.from({length:renderBudget.treeShimmerPhases}).map((_,phase)=><g key={`tree-glints-${phase}`}
-          opacity="0" pointerEvents="none">
-          <animate attributeName="opacity" values="0;0.08;0.32;0.1;0"
-            keyTimes="0;0.24;0.43;0.66;1" dur="10s" begin={`${phase*4.6}s`} repeatCount="indefinite"/>
-          {treeEffectPoints.filter(point=>point.phase===phase).map(point=>{
-            const {x,y,size}=point;
-            return <path key={point.key}
-              d={`M${x} ${y-size*1.8} L${x+size*0.42} ${y-size*0.42} L${x+size*1.8} ${y} L${x+size*0.42} ${y+size*0.42} L${x} ${y+size*1.8} L${x-size*0.42} ${y+size*0.42} L${x-size*1.8} ${y} L${x-size*0.42} ${y-size*0.42} Z`}
-              fill={tod.name==="night"?"#FFF0A8":tod.name==="dusk"?"#FFE2B8":"#FFFBEA"}/>
-          })}
-        </g>)}
-
-        {/* Tooltip */}
-        {hovered !== null && trees[hovered] && (() => {
-          const tree  = trees[hovered];
-          const subj  = subjectById.get(tree.subject)||{emoji:"🌱",label:"Session",color:"#56B68B"};
-          const slotKey=treePositions[treeIds[hovered]];
-          const [slotR,slotC]=(slotKey||"0-0").split("-").map(Number);
-          const slot={r:slotR,c:slotC};
-          const tx    = isoX(slot?.c??3, slot?.r??3);
-          const ty    = isoY(slot?.c??3, slot?.r??3) - 40 * tScale;
-          const date  = new Date(tree.ts).toLocaleDateString("en-AU",{day:"numeric",month:"short"});
-          return (
-            <g className="sg-tip-fade">
-              <rect x={tx-50} y={ty-28} width={100} height={32} rx={8} fill="#1a1a2e" opacity={0.92}/>
-              <text x={tx} y={ty-16} textAnchor="middle" fill="#fff" fontSize={10} fontWeight="600">
-                {subj.emoji} {subj.label}
-              </text>
-              <text x={tx} y={ty-4} textAnchor="middle" fill="#aaa" fontSize={9}>
-                {fmtMins(tree.secs)} · {date}
-              </text>
-            </g>
-          );
-        })()}
-
-        {/* A shared sweep of sticky notes adds a brief classroom moment. */}
-        {tod.name!=="night"&&renderBudget.ambientGust&&<g opacity="0.72">
-          <animateTransform attributeName="transform" type="translate"
-            values={`0 -90;0 -90;28 ${H+80};28 ${H+80}`}
-            keyTimes={`0;${secondEventStart};${secondEventEnd};1`} dur={ambientCycle} repeatCount="indefinite"/>
-          {[
-            [45,0,-28,"#E9A987"],[132,-32,18,"#F1CF73"],[226,-7,42,"#C6A1C9"],[318,-44,-12,"#9EC7A7"]
-          ].map(([x,y,rot,fill],i)=><g key={`gust${i}`} transform={`translate(${x} ${y}) rotate(${rot})`}>
-            <rect x="-5" y="-8" width="10" height="13" rx="1.2" fill={fill}/><path d="M-3 -4 H3 M-3 -1 H2" stroke="#fff" strokeWidth=".7" opacity=".62"/>
-          </g>) }
-        </g>}
-
-        {/* Night events share the same schedule: fireflies rise first, then a
-            tiny sampled star group twinkles. Neither creates per-dot timers. */}
-        {tod.name==="night"&&renderBudget.ambientNightFireflies&&<g opacity="0.86">
-          <animateTransform attributeName="transform" type="translate"
-            values={`0 42;8 -45;0 ${H+90};0 ${H+90}`}
-            keyTimes={`0;${firstEventEnd};${firstEventEnd+0.001};1`} dur={ambientCycle} repeatCount="indefinite"/>
-          {[[72,145,1.4],[115,173,1],[246,153,1.5],[292,188,1.1]].map(([x,y,r],i)=><circle key={`firefly${i}`} cx={x} cy={y} r={r} fill="#FFE98A" opacity={0.55+(i%2)*0.25}/>) }
-        </g>}
-        {tod.name==="night"&&renderBudget.ambientNightTwinkle&&<g opacity="0">
-          <animate attributeName="opacity" values="0;0;0.95;0.28;0;0"
-            keyTimes={`0;${firstEventEnd};${secondEventStart};${(secondEventStart+secondEventEnd)/2};${secondEventEnd};1`}
-            dur={ambientCycle} repeatCount="indefinite"/>
-          {[[58,34,1.7],[186,24,1.4],[327,49,1.6]].map(([x,y,r],i)=><path key={`twinkle${i}`}
-            d={`M${x} ${y-r*2} L${x+r*0.45} ${y-r*0.45} L${x+r*2} ${y} L${x+r*0.45} ${y+r*0.45} L${x} ${y+r*2} L${x-r*0.45} ${y+r*0.45} L${x-r*2} ${y} L${x-r*0.45} ${y-r*0.45} Z`}
-            fill="#FFF4C2"/>) }
-        </g>}
-
-        {/* Final event: one large, filter-free light/shadow band crosses the
-            whole scene. Dawn/dusk warm it; day uses a quiet cloud shadow. */}
-        {renderBudget.ambientSweep&&!(tod.name==="night"&&renderBudget.constrained)&&<g
-          opacity={tod.name==="night"?0.07:tod.name==="day"?0.055:0.085}
-          style={{mixBlendMode:tod.name==="day"?"multiply":"screen"}}>
-          <animateTransform attributeName="transform" type="translate"
-            values={`-190 0;-190 0;${W+210} 0;${W+210} 0`}
-            keyTimes={`0;${sweepEventStart};0.995;1`} dur={ambientCycle} repeatCount="indefinite"/>
-          <ellipse cx="0" cy={H*0.58} rx="105" ry="210"
-            fill={tod.name==="night"?"#AFCBFF":tod.name==="day"?"#395C55":"#FFD38A"}/>
-        </g>}
-
-        {/* Ambient colour wash for dawn/dusk/night */}
-        {tod.ambA>0 && <rect x="-20" y="-20" width={W+40} height={H+100} fill={tod.amb} opacity={tod.ambA} style={{mixBlendMode:"soft-light"}}/>}
-
-        {/* Vignette for depth */}
-        <rect x="-20" y="-20" width={W+40} height={H+100} fill={`url(#${gardenSvgId}-vig)`}/>
-      </svg>
-
-    </div>
-  );
-}
-
-const fg = {
-  wrap:{background:"#0f1f1a",borderRadius:18,padding:0,marginBottom:16,overflow:"auto",maxHeight:"min(68vh,560px)",boxShadow:"inset 0 0 0 1px rgba(255,255,255,0.06), 0 8px 24px rgba(0,0,0,0.18)",position:"relative",contain:"layout paint style",WebkitOverflowScrolling:"touch",cursor:"grab",touchAction:"none",userSelect:"none"},
-  zoomControls:{position:"sticky",top:8,left:"calc(50% - 34px)",width:68,display:"flex",gap:5,zIndex:4,margin:"8px auto -38px",pointerEvents:"auto"},
-  zoomButton:{display:"grid",placeItems:"center",padding:0,minHeight:0,boxSizing:"border-box",flexShrink:0,width:31,height:31,border:0,borderRadius:9,background:"var(--sg-theme-neutral,rgba(255,255,255,.92))",boxShadow:"0 2px 8px rgba(37,48,38,.22)",color:"#315E4F",fontSize:21,fontWeight:750,lineHeight:1,cursor:"pointer"},
-  footer:{display:"flex",justifyContent:"center",gap:20,padding:"8px 0 12px",background:"rgba(0,0,0,0.18)",backdropFilter:"blur(4px)"},
-  stat:{fontSize:12,color:"rgba(255,255,255,0.82)",fontWeight:600},
-};
-
-// ── Garden editor ──────────────────────────────────────────────────────────────
-const GARDEN_LAYOUT_PRESETS = [
-  {id:"natural",label:"Open Classroom",icon:"🏫"},
-  {id:"paths",label:"Study Aisles",icon:"↔"},
-  {id:"showcase",label:"Front Row",icon:"✦"},
-  {id:"ring",label:"Study Circle",icon:"◯"},
-  {id:"trail",label:"Learning Path",icon:"〰"},
-  {id:"clusters",label:"Subject Groups",icon:"📚"},
-  {id:"compact",label:"Compact Class",icon:"▦"},
-];
-
-function buildGardenPresetPositions(presetId,placement){
-  const size=placement.gridSize;
-  const center=(size-1)/2;
-  const hash=slot=>(slot.r*73+slot.c*151+13)%997;
-  const distance=slot=>Math.hypot(slot.r-center,slot.c-center);
-  const manhattan=slot=>Math.abs(slot.r-center)+Math.abs(slot.c-center);
-  const middleCells=new Set([Math.floor(center),Math.ceil(center)]);
-  const trailDistance=slot=>{
-    const trailColumn=center+Math.sin((slot.r/(Math.max(1,size-1)))*Math.PI*2.2)*Math.max(1,size*.2);
-    return Math.abs(slot.c-trailColumn);
-  };
-  const order=[...placement.slots];
-
-  order.sort((a,b)=>{
-    if(presetId==="paths"){
-      const aPath=middleCells.has(a.r)||middleCells.has(a.c);
-      const bPath=middleCells.has(b.r)||middleCells.has(b.c);
-      return Number(aPath)-Number(bPath)||hash(a)-hash(b)||a.key.localeCompare(b.key);
-    }
-    if(presetId==="showcase"){
-      const score=slot=>Math.abs(slot.c-center)*1.35+Math.abs(slot.r-center)*.55;
-      return score(a)-score(b)||distance(a)-distance(b)||hash(a)-hash(b);
-    }
-    if(presetId==="ring"){
-      const radius=Math.max(1.35,size*.34);
-      return Math.abs(distance(a)-radius)-Math.abs(distance(b)-radius)||hash(a)-hash(b);
-    }
-    if(presetId==="trail"){
-      const aTrail=trailDistance(a)<.7;
-      const bTrail=trailDistance(b)<.7;
-      return Number(aTrail)-Number(bTrail)||hash(a)-hash(b)||a.key.localeCompare(b.key);
-    }
-    if(presetId==="clusters"){
-      const quadrant=slot=>(slot.r<center?0:2)+(slot.c<center?0:1);
-      return quadrant(a)-quadrant(b)||distance(a)-distance(b)||hash(a)-hash(b);
-    }
-    if(presetId==="compact"){
-      return manhattan(a)-manhattan(b)||distance(a)-distance(b)||hash(a)-hash(b);
-    }
-    return hash(a)-hash(b)||a.key.localeCompare(b.key);
-  });
-
-  const treeEntries=placement.treeIds.map((id,index)=>({id,index,tree:placement.trees[index]}));
-  if(presetId==="clusters"){
-    treeEntries.sort((a,b)=>{
-      const aGroup=`${a.tree?.skin||"default"}:${a.tree?.subject||""}`;
-      const bGroup=`${b.tree?.skin||"default"}:${b.tree?.subject||""}`;
-      return aGroup.localeCompare(bGroup)||a.index-b.index;
-    });
-  }
-  const treePositions={};
-  const decorPositions={};
-  let cursor=0;
-  treeEntries.forEach(({id})=>{
-    const slot=order[cursor++];
-    if(slot) treePositions[id]=slot.key;
-  });
-  placement.ownedDecor.forEach(decor=>{
-    const slot=order[cursor++];
-    if(slot) decorPositions[decor.id]=slot.key;
-  });
-  return {treePositions,decorPositions};
-}
-
-function GardenEditor({ sessions, subjects, decorations, layout, range, enhancements={}, onSave, onClose }) {
-  const seed=buildGardenPlacement({sessions,decorations,layout,range,enhancements});
-  const [draft,setDraft]=useState(()=>({
-    ...layout,
-    treePositions:{...(layout?.treePositions||{}),...seed.treePositions},
-    decorPositions:{...(layout?.decorPositions||{}),...seed.decorPositions},
-    removedDecor:[...new Set([...(layout?.removedDecor||[]),...(layout?.hiddenDecor||[])])],
-  }));
-  const [selected,setSelected]=useState(null);
-  const [activePreset,setActivePreset]=useState("");
-  const [presetRowRef]=useHScroll(String(GARDEN_LAYOUT_PRESETS.length));
-  const placement=buildGardenPlacement({sessions,decorations,layout:draft,range,enhancements});
-
-  const moveItem=(item,targetSlot)=>{
-    if(!item||!targetSlot) return;
-    const sourceMap=item.type==="tree"?placement.treePositions:placement.decorPositions;
-    const sourceSlot=sourceMap[item.id];
-    if(sourceSlot===targetSlot){setSelected(null);return;}
-    const treeIndex=placement.slotTree.get(targetSlot);
-    const decorDef=placement.slotDecor.get(targetSlot);
-    const occupant=treeIndex!==undefined
-      ? {type:"tree",id:placement.treeIds[treeIndex]}
-      : decorDef ? {type:"decor",id:decorDef.id} : null;
-
-    setDraft(prev=>{
-      const treePositions={...(prev.treePositions||{}),...placement.treePositions};
-      const decorPositions={...(prev.decorPositions||{}),...placement.decorPositions};
-      const targetMap=item.type==="tree"?treePositions:decorPositions;
-      targetMap[item.id]=targetSlot;
-      if(occupant&&sourceSlot){
-        const occupantMap=occupant.type==="tree"?treePositions:decorPositions;
-        occupantMap[occupant.id]=sourceSlot;
-      }
-      return {...prev,treePositions,decorPositions,hiddenTrees:[]};
-    });
-    setActivePreset("");
-    setSelected(null);
-  };
-
-  const removeDecor=id=>{
-    setDraft(prev=>{
-      const decorPositions={...(prev.decorPositions||{})};
-      delete decorPositions[id];
-      return {
-        ...prev,
-        decorPositions,
-        removedDecor:[...new Set([...(prev.removedDecor||[]),id])],
-      };
-    });
-    setActivePreset("");
-    setSelected(cur=>cur?.type==="decor"&&cur.id===id?null:cur);
-  };
-
-  const applyPreset=presetId=>{
-    const nextPositions=buildGardenPresetPositions(presetId,placement);
-    setDraft(prev=>{
-      const treePositions={...(prev.treePositions||{})};
-      const decorPositions={...(prev.decorPositions||{})};
-      placement.treeIds.forEach(id=>delete treePositions[id]);
-      placement.ownedDecor.forEach(decor=>delete decorPositions[decor.id]);
-      return {
-        ...prev,
-        treePositions:{...treePositions,...nextPositions.treePositions},
-        decorPositions:{...decorPositions,...nextPositions.decorPositions},
-        hiddenTrees:[],
-      };
-    });
-    setSelected(null);
-    setActivePreset(presetId);
-  };
-
-  const save=()=>{
-    const finalPlacement=buildGardenPlacement({sessions,decorations,layout:draft,range,enhancements});
-    const next={
-      ...draft,
-      treePositions:{...(draft.treePositions||{}),...finalPlacement.treePositions},
-      decorPositions:{...(draft.decorPositions||{}),...finalPlacement.decorPositions},
-      hiddenTrees:[],hiddenDecor:[],treeOrder:[],decorOrder:[],
-    };
-    onSave(next);
-  };
-
-  const chooseOrMove=(e,item,key)=>{
-    e.stopPropagation();
-    if(selected && (selected.type!==item.type || selected.id!==item.id)) moveItem(selected,key);
-    else setSelected(item);
-  };
-  const dragStart=(e,item)=>{
-    e.dataTransfer.effectAllowed="move";
-    const payload=JSON.stringify(item);
-    e.dataTransfer.setData("text/plain",payload);
-    e.dataTransfer.setData("application/json",payload);
-    setSelected(item);
-  };
-  const drop=(e,key)=>{
-    e.preventDefault();
-    let item=selected;
-    try{item=JSON.parse(e.dataTransfer.getData("application/json")||e.dataTransfer.getData("text/plain"))||item;}catch{}
-    moveItem(item,key);
-  };
-  const editorSlots=[...placement.slots].sort((a,b)=>a.r-b.r||a.c-b.c);
-
-  return <div style={sd.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <div style={{...sd.modal,maxHeight:"92vh",overflowY:"auto"}} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-      <div style={ge.header}>
-        <div><div style={sd.kicker}>CLASSROOM LAYOUT</div><h3 style={ge.title}>Arrange your classroom</h3></div>
-        <button style={ge.iconBtn} onClick={onClose} aria-label="Close">×</button>
-      </div>
-      <p style={ge.help}>Drag a growth marker or decor onto another grid tile. On mobile, tap an item and then tap its destination.</p>
-      <div style={ge.legend}><span>Growth markers show each style</span><span>× removes decor from view</span></div>
-      <div style={ge.presetSection}>
-        <div style={ge.presetHeading}>
-          <span>Quick layouts</span>
-          <span style={ge.presetHint}>Choose, then fine-tune</span>
-        </div>
-        <div style={ge.presetScroller}>
-          <div ref={presetRowRef} style={ge.presets} role="group" aria-label="Classroom layout presets">
-            {GARDEN_LAYOUT_PRESETS.map(preset=><button type="button" key={preset.id}
-              style={{...ge.presetBtn,...(activePreset===preset.id?ge.presetBtnActive:{})}}
-              aria-pressed={activePreset===preset.id}
-              onClick={()=>applyPreset(preset.id)}>
-              <span aria-hidden="true" style={ge.presetIcon}>{preset.icon}</span>
-              <span>{preset.label}</span>
-            </button>)}
-          </div>
-        </div>
-      </div>
-
-      <div style={{...ge.grid,gridTemplateColumns:`repeat(${placement.gridSize},minmax(0,1fr))`}}>
-        {editorSlots.map(({key})=>{
-          const tIndex=placement.slotTree.get(key);
-          const tree=tIndex!==undefined?placement.trees[tIndex]:null;
-          const decor=placement.slotDecor.get(key);
-          const item=tree?{type:"tree",id:placement.treeIds[tIndex]}:decor?{type:"decor",id:decor.id}:null;
-          const isSelected=item&&selected?.type===item.type&&selected?.id===item.id;
-          const subj=tree?(subjects.find(x=>x.id===tree.subject)||{emoji:"✏️",color:"#56B68B"}):null;
-          const skinDef=tree?(TREE_SKINS.find(skin=>skin.id===(tree.skin||"default"))||TREE_SKINS[0]):null;
-          const stageIndex=tree?getSavedCharacterStageIndex(tree,skinDef):0;
-          const characterImage=tree?(getCharacterProgressionImage(skinDef,stageIndex)||skinDef?.characterImage):null;
-          return <div key={key} style={{...ge.tile,...(isSelected?ge.tileSelected:{})}}
-            onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect="move";}}
-            onDrop={e=>drop(e,key)}
-            onClick={()=>selected&&moveItem(selected,key)}>
-            {tree&&<div draggable style={ge.item} onDragStart={e=>dragStart(e,item)} onClick={e=>chooseOrMove(e,item,key)}
-              title={`${tree.skin===STUDIO?"Custom avatar":skinDef.name} — drag or tap to move`} role="button" tabIndex={0}
-              aria-label={`Move ${tree.skin===STUDIO?"custom avatar":skinDef.name} growth marker`}
-              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();chooseOrMove(e,item,key);}}}>
-              <span style={{...ge.treeThumb,background:`linear-gradient(160deg,${subj.color}20,#F7FBF5)`}}>
-                {tree.skin===STUDIO?<AvatarArt appearance={tree.avatar} stage={stageIndex} style={{width:"100%",height:"100%"}}/>:characterImage&&<ImageAsset src={characterImage} alt="" loading="lazy" fetchPriority="low" style={{width:"100%",height:"100%",objectFit:"contain",objectPosition:"center bottom"}}/>}
-              </span>
-              <span style={ge.itemSub}>{subj.emoji}</span>
-            </div>}
-            {decor&&<div draggable style={ge.item} onDragStart={e=>dragStart(e,item)} onClick={e=>chooseOrMove(e,item,key)} title={`Drag ${decor.name}`}>
-              <span style={ge.decorEmoji}>{decor.emoji||"🌿"}</span>
-              <button style={ge.removeBtn} onClick={e=>{e.stopPropagation();removeDecor(decor.id);}} aria-label={`Remove ${decor.name}`}>×</button>
-            </div>}
-          </div>;
-        })}
-      </div>
-
-      <p style={ge.removeNote}>Removed decor stays owned. Add it back from Classroom Decor whenever you like.</p>
-      <div style={ge.actions}>
-        <button style={ge.cancelBtn} onClick={onClose}>Cancel</button>
-        <button style={ge.saveBtn} onClick={save}>Save layout</button>
-      </div>
-    </div>
-  </div>;
-}
-
-const ge={
-  header:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12},
-  title:{fontSize:19,fontWeight:750,color:"#1a1a2e",margin:"3px 0 0",letterSpacing:"-0.3px"},
-  iconBtn:{width:32,height:32,borderRadius:10,border:"1px solid #E7ECE5",background:"var(--sg-theme-neutral,#F8FAF7)",color:"#738078",fontSize:20,cursor:"pointer",lineHeight:1},
-  help:{fontSize:12.5,color:"#758078",lineHeight:1.55,margin:"12px 0 10px"},
-  legend:{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",fontSize:10.5,color:"#8A958C",marginBottom:12},
-  presetSection:{margin:"0 0 12px"},
-  presetHeading:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,fontSize:11.5,fontWeight:750,color:"#526159",margin:"0 2px 7px"},
-  presetHint:{fontSize:10,fontWeight:550,color:"#929B95"},
-  presetScroller:{position:"relative",width:"100%",minWidth:0,overflow:"hidden"},
-  presets:{display:"flex",width:"100%",gap:7,overflowX:"auto",overflowY:"hidden",scrollbarWidth:"none",overscrollBehaviorInline:"contain",padding:"1px 1px 6px",cursor:"grab",scrollSnapType:"x proximity",WebkitOverflowScrolling:"touch"},
-  presetFadeLeft:{position:"absolute",left:0,top:0,bottom:6,width:28,background:"linear-gradient(90deg,#fff,rgba(255,255,255,0))",pointerEvents:"none"},
-  presetFadeRight:{position:"absolute",right:0,top:0,bottom:6,width:28,background:"linear-gradient(270deg,#fff,rgba(255,255,255,0))",pointerEvents:"none"},
-  presetBtn:{flex:"0 0 auto",minHeight:40,display:"inline-flex",alignItems:"center",gap:6,padding:"7px 11px",border:"1px solid #DDE7DA",borderRadius:18,background:"var(--sg-theme-neutral,#fff)",color:"#657169",fontSize:11,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap",scrollSnapAlign:"start"},
-  presetBtnActive:{borderColor:"var(--sg-theme-border,#77AA88)",background:"var(--sg-theme-accent-wash,#EAF5ED)",color:"var(--sg-theme-accent-strong,#2D6A4F)",boxShadow:"0 0 0 2px rgba(45,106,79,.08)"},
-  presetIcon:{fontSize:13,lineHeight:1},
-  grid:{display:"grid",gap:5,padding:10,background:"linear-gradient(155deg,#F1DEC1,#DAB98E)",border:"1px solid #D4B78E",borderRadius:16,overflow:"hidden",width:"100%",maxWidth:404,margin:"0 auto",boxShadow:"inset 0 0 0 1px rgba(255,255,255,.42)"},
-  tile:{aspectRatio:"1 / 1",minWidth:0,border:"1px solid rgba(132,89,50,.18)",borderRadius:8,background:"linear-gradient(145deg,#EACB98,#C99863)",display:"flex",alignItems:"center",justifyContent:"center",position:"relative",transition:"transform .12s,border-color .12s,box-shadow .12s",cursor:"pointer"},
-  tileSelected:{border:"2px solid var(--sg-theme-accent,#2D6A4F)",boxShadow:"0 0 0 2px rgba(45,106,79,.14)",transform:"scale(.96)"},
-  item:{width:"88%",height:"88%",display:"flex",alignItems:"center",justifyContent:"center",position:"relative",cursor:"grab",userSelect:"none"},
-  treeThumb:{width:"88%",height:"88%",borderRadius:7,display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",boxShadow:"inset 0 0 0 1px rgba(255,255,255,.5),0 2px 5px rgba(0,0,0,.12)",pointerEvents:"none"},
-  itemSub:{position:"absolute",right:0,bottom:-1,fontSize:10,background:"var(--sg-theme-neutral,rgba(255,255,255,.88))",borderRadius:8,padding:"1px 3px"},
-  decorEmoji:{fontSize:20,filter:"drop-shadow(0 2px 2px rgba(0,0,0,.14))"},
-  removeBtn:{position:"absolute",top:-5,right:-5,width:18,height:18,borderRadius:"50%",border:"1px solid #E3E7E1",background:"var(--sg-theme-neutral,#fff)",color:"#8B5E58",fontSize:13,lineHeight:1,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0},
-  removeNote:{fontSize:10.5,color:"#7C887F",lineHeight:1.45,margin:"10px 2px 0"},
-  actions:{display:"flex",gap:8,marginTop:16},
-  cancelBtn:{flex:1,padding:"12px 0",border:"1px solid #E3E8E1",background:"var(--sg-theme-neutral,#F8FAF7)",borderRadius:12,fontSize:13,fontWeight:650,color:"#6E7971",cursor:"pointer"},
-  saveBtn:{flex:1,padding:"12px 0",border:"none",background:"var(--sg-theme-accent,#2D6A4F)",borderRadius:12,fontSize:13,fontWeight:700,color:"#fff",cursor:"pointer",boxShadow:"0 3px 10px rgba(45,106,79,.18)"},
-};
-
-// ── Analytics ─────────────────────────────────────────────────────────────────
-function StatsClassroom({sessions,subjects,decorations,enhancements={},gardenLayout={},onSaveGardenLayout}) {
-  const [range,setRange]=useState("week");
-  const [editing,setEditing]=useState(false);
-  const now=new Date();
-  const start=range==="week"?startOfWeek(now):range==="month"?startOfMonth(now):new Date(now.getFullYear(),0,1);
-  const inRange=sessions.filter(session=>session.ts>=+start);
-  return <div>
-    <div className="sg-stats-segments" role="group" aria-label="Classroom period">
-      {[["week","Week"],["month","Month"],["year","Year"]].map(([id,label])=><button key={id} aria-pressed={range===id} onClick={()=>setRange(id)}>{label}</button>)}
-    </div>
-    <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0"}}><button onClick={()=>setEditing(true)}>Arrange classroom</button></div>
-    <ForestGarden sessions={inRange} subjects={subjects} range={range} decorations={decorations} enhancements={enhancements} layout={gardenLayout}/>
-    {editing&&<GardenEditor sessions={inRange} subjects={subjects} decorations={decorations} layout={gardenLayout} range={range} enhancements={enhancements} onClose={()=>setEditing(false)} onSave={next=>{onSaveGardenLayout(next);setEditing(false);}}/>}
-  </div>;
-}
-
-
-
 // ── Leaderboard ───────────────────────────────────────────────────────────────
 // Build the {year-Wnn} key + a friendly label for a week N weeks ago
 function weekKeyForOffset(offset, now=new Date()){
@@ -10694,98 +9040,7 @@ function weekKeyForOffset(offset, now=new Date()){
   };
 }
 
-// ── Visit a friend's garden ───────────────────────────────────────────────────
-// Clash-of-Clans style: tap anyone on the leaderboard to walk through their
-// grove. Loads their sessions + prefs (their subjects colour their trees, their
-// skins render, their decorations show). Read-only, smooth sheet.
-function VisitGarden({ username, viewerSubjects, onClose, onProfile }) {
-  const [load,setLoad]=useState({status:"loading",data:null,error:""});
-  const [attempt,setAttempt]=useState(0);
-  useEffect(()=>{
-    let off=false;
-    let timer=null;
-    const visitUser=canonUsername(username);
-    setLoad({status:"loading",data:null,error:""});
-    const timeout=new Promise((_,reject)=>{
-      timer=setTimeout(()=>reject(new Error("timeout")),12000);
-    });
-    Promise.race([
-      Promise.all([fbLoadHistory(visitUser),fbLoadPrefs(visitUser)]),
-      timeout,
-    ]).then(([hist,prefs])=>{
-      if(off)return;
-      clearTimeout(timer);
-      // A repaired/imported history row can contain malformed values. Do not
-      // let one bad friend's row crash the whole mobile sheet.
-      const history=(Array.isArray(hist)?hist:[])
-        .filter(s=>s&&Number.isFinite(Number(s.ts))&&Number.isFinite(Number(s.secs)))
-        .map(s=>({...s,ts:Number(s.ts),secs:Math.max(0,Number(s.secs))}));
-      setLoad({status:"ready",error:"",data:{
-        history,
-        decorations:(prefs&&Array.isArray(prefs.decorations))?prefs.decorations:[],
-        subjects:(prefs&&Array.isArray(prefs.subjects)&&prefs.subjects.length)?prefs.subjects:viewerSubjects,
-        enhancements:(prefs&&prefs.enhancements&&typeof prefs.enhancements==="object"&&!Array.isArray(prefs.enhancements))?prefs.enhancements:{},
-        gardenLayout:(prefs&&prefs.gardenLayout&&typeof prefs.gardenLayout==="object"&&!Array.isArray(prefs.gardenLayout))?prefs.gardenLayout:{},
-      }});
-    }).catch(err=>{
-      if(off)return;
-      clearTimeout(timer);
-      console.error("Friend grove load error:",err);
-      setLoad({status:"error",data:null,error:"Their classroom took too long to load. Check your connection and try again."});
-    });
-    return()=>{off=true;clearTimeout(timer);};
-  },[username,attempt]);
-
-  const data=load.data;
-  const hist=data?.history||[];
-  const lifeSecs=hist.reduce((a,s)=>a+s.secs,0);
-  const monthStart=startOfMonth(new Date());
-  const inMonth=hist.filter(s=>new Date(s.ts)>=monthStart);
-
-  return (
-    <div style={sd.overlay} className="sg-overlay-anim" onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
-      <div style={{...sd.modal,boxSizing:"border-box",maxHeight:"min(92dvh,760px)",WebkitOverflowScrolling:"touch",overscrollBehavior:"contain",paddingBottom:"calc(24px + env(safe-area-inset-bottom))"}}
-        className="sg-sheet-anim" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${username}'s Classroom`}>
-        <div style={{...sd.header,gap:12,marginBottom:12}}>
-          <div style={{minWidth:0,flex:1}}>
-            <div style={sd.kicker}>VISITING</div>
-            <h3 style={{...sd.title,overflowWrap:"anywhere"}}>🏫 {username}'s Classroom</h3>
-            {onProfile&&<button type="button" className="sg-classroom-profile-link" onClick={onProfile} aria-label={`View ${username}'s study profile`}>
-              <span>View study profile</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-            </button>}
-          </div>
-          <button style={sd.x} onClick={onClose} aria-label="Close friend's classroom">✕</button>
-        </div>
-        {load.status==="loading" ? (
-          <div style={{textAlign:"center",padding:"30px 0"}} aria-live="polite">
-            <div className="sg-skeleton" style={{height:180,width:"100%",borderRadius:18,marginBottom:12}}/>
-            <p style={{color:"#888",margin:0}}>Joining the classroom… 🏫</p>
-          </div>
-        ) : load.status==="error" ? (
-          <div style={{textAlign:"center",padding:"24px 8px"}} role="alert">
-            <div style={{fontSize:30,marginBottom:8}}>🌧️</div>
-            <p style={{color:"#667067",fontSize:13,lineHeight:1.55,margin:"0 0 14px"}}>{load.error}</p>
-            <button style={{...sd.doneBtn,width:"auto",margin:"0 auto",padding:"11px 22px"}} onClick={()=>setAttempt(n=>n+1)}>Try again</button>
-          </div>
-        ) : hist.length===0 ? (
-          <p style={{textAlign:"center",color:"#888",padding:"36px 0",lineHeight:1.6}}>Their classroom journey is just getting started ✨</p>
-        ) : (
-          <>
-            <ForestGarden sessions={inMonth} subjects={data.subjects} range="month" decorations={data.decorations} enhancements={data.enhancements} layout={data.gardenLayout}/>
-            <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
-              <span style={{fontSize:12,fontWeight:700,color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#EAF3EC)",borderRadius:16,padding:"7px 13px"}}>✨ {inMonth.length} growth moments this month</span>
-              <span style={{fontSize:12,fontWeight:700,color:"#666",background:"#F0F2EE",borderRadius:16,padding:"7px 13px"}}>⏳ {fmtHrs(lifeSecs)} all time</span>
-            </div>
-          </>
-        )}
-        <button style={sd.doneBtn} onClick={onClose}>Back to my classroom 🏫</button>
-      </div>
-    </div>
-  );
-}
-
-function LeaderboardRows({entries,currentUser,subjects,onVisit,loading=false,emptyTitle="No study time yet",emptyBody="Complete a session to appear here."}){
+function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel,loading=false,emptyTitle="No study time yet",emptyBody="Complete a session to appear here."}){
   const podiumStyles=[gl.rankGold,gl.rankSilver,gl.rankBronze];
   if(loading&&!entries.length)return <div style={gl.loadingRows}>{[0,1,2,3].map(i=><div key={i} style={gl.loadingRow}>
     <div className="sg-skeleton" style={{width:30,height:30,borderRadius:10}}/>
@@ -10798,16 +9053,19 @@ function LeaderboardRows({entries,currentUser,subjects,onVisit,loading=false,emp
     const isMe=canonUsername(entry.username)===canonUsername(currentUser);
     const topId=Object.entries(entry.subjects||{}).sort((a,b)=>b[1]-a[1])[0]?.[0];
     const topSubj=subjects.find(subject=>subject.id===topId);
-    return <div key={entry.username} style={{...gl.boardRow,...(i<3?podiumStyles[i]:{}),...(isMe?gl.boardRowMe:{}),cursor:"pointer"}}
-      className="sg-tap-card" onClick={()=>onVisit?.(entry.username)} title={`Visit ${entry.username}'s classroom`}>
-      <div style={{...gl.rankBadge,...(i<3?gl.rankBadgePodium:{})}}>{i<3?["🥇","🥈","🥉"][i]:i+1}</div>
+    return <button key={entry.username} type="button"
+      style={{...gl.boardRow,...(i<3?podiumStyles[i]:{}),...(isMe?gl.boardRowMe:{})}}
+      className="sg-tap-card sg-board-profile-button"
+      onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel})}
+      aria-label={"View "+entry.username+"'s study profile"}>
+      <span style={{...gl.rankBadge,...(i<3?gl.rankBadgePodium:{})}}>{i<3?["🥇","🥈","🥉"][i]:i+1}</span>
       <span aria-hidden="true">🌱</span>
-      <div style={gl.boardIdentity}>
-        <div style={{...gl.boardUsername,color:isMe?"var(--sg-theme-accent-strong,#2D6A4F)":"#1A2E22"}}>{entry.username}{isMe&&<span style={gl.youTag}>you</span>}</div>
-        <div style={gl.boardMeta}>{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&<span> · {topSubj.emoji} {topSubj.label}</span>}</div>
-      </div>
-      <div style={gl.focusTime}><strong style={{fontSize:13,color:"#23372A"}}>{fmtMins(entry.totalSecs)}</strong><span style={{fontSize:8.5,color:"#9AA39C"}}>focused</span></div>
-    </div>;
+      <span style={gl.boardIdentity}>
+        <span style={{...gl.boardUsername,color:isMe?"var(--sg-theme-accent-strong,#2D6A4F)":"#1A2E22"}}>{entry.username}{isMe&&<span style={gl.youTag}>you</span>}</span>
+        <span style={{...gl.boardMeta,display:"block"}}>{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&<span> · {topSubj.emoji} {topSubj.label}</span>}</span>
+      </span>
+      <span style={gl.focusTime}><strong style={{fontSize:13,color:"#23372A"}}>{fmtMins(entry.totalSecs)}</strong><span style={{fontSize:8.5,color:"#9AA39C"}}>focused</span></span>
+    </button>;
   });
 }
 
@@ -10833,12 +9091,12 @@ function WeeklyGroupRewardCard({group,weeklyEntries,rewardDate=new Date(),histor
   const eligibility=groupRewardEligibility(group,weeklyEntries);
   const rewardMode=getWeeklyRewardMode(rewardDate);
   const rewardPlan=getWeeklyRewardPlan(rewardDate);
-  const title=rewardMode==="skin"?"Mystery character week":rewardMode==="classroom"?"Classroom collection week":"Coin reward week";
+  const title=rewardMode==="skin"?"Mystery character week":rewardMode==="classroom"?"Collection reward week":"Coin reward week";
   return <div style={{...S.rewardCard,marginBottom:10}}>
     <div style={S.rewardCardTop}><div style={S.rewardCardTitle}>{title}</div><div style={S.rewardCycleBadge}>3-week rotation</div></div>
     <div style={S.rewardPrizeRow}>{rewardPlan.map(prize=><div key={prize.place} style={{...S.rewardPrize,...(prize.type!=="coins"?S.rewardPrizeSkin:{})}}>
       <span style={S.rewardMedal}>{prize.medal}</span><span style={S.rewardPlace}>{prize.place}</span>
-      <span style={prize.type!=="coins"?S.rewardSkin:S.rewardCoins}>{prize.type==="skin"?"🎁 Random style":prize.type==="background"?"🌙 Background":prize.type==="decoration"?"🏫 Classroom décor":`+${prize.coins} 🪙`}</span>
+      <span style={prize.type!=="coins"?S.rewardSkin:S.rewardCoins}>{prize.type==="skin"?"🎁 Random style":prize.type==="background"?"🌙 Background":prize.type==="decoration"?"🎁 Collection item":`+${prize.coins} 🪙`}</span>
     </div>)}</div>
     {rewardMode==="skin"&&<p>First place earns an unowned character. A complete collection earns 300 coins.</p>}
     <div style={{...gl.rewardEligibility,...(eligibility.eligible?gl.rewardEligible:{})}}>
@@ -10850,7 +9108,7 @@ function WeeklyGroupRewardCard({group,weeklyEntries,rewardDate=new Date(),histor
   </div>;
 }
 
-function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode }) {
+function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode, onOpenProfile }) {
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
@@ -10886,8 +9144,9 @@ function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode }) {
       <span>Request sent to {request.username}</span>
       <button type="button" disabled={busy} onClick={()=>run(()=>fbCancelFriendRequest(request.id))}>Cancel</button>
     </div>)}
-    {network.friends.map(friend=><div key={friend.id} style={gl.memberRow}>
-      <span>🌱 {friend.username}</span>
+    {network.friends.map(friend=><div key={friend.id} className="sg-friend-profile-row" style={gl.memberRow}>
+      <button type="button" className="sg-friend-profile-button" onClick={()=>onOpenProfile(friend.username)}
+        aria-label={"View "+friend.username+"'s study profile"}><span aria-hidden="true">🌱 </span>{friend.username}</button>
       <UserSafety username={friend.username}/>
       <button type="button" disabled={busy} onClick={()=>run(()=>fbRemoveFriend(currentUser,friend))}>Remove friend</button>
     </div>)}
@@ -10921,7 +9180,7 @@ const fr={
   notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
 };
 
-function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey }) {
+function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile }) {
   const initialCode=()=>new URLSearchParams(location.search).get("groupInvite")||new URLSearchParams(location.search).get("group")||"";
   const [groups,setGroups]=useState([]);
   const [activeId,setActiveId]=useState("");
@@ -11003,7 +9262,8 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey }) {
       {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
       {boardError&&<p role="alert">{boardError}</p>}
       {!boardError&&!boardLoading&&view!=="allTime"&&<WeeklyGroupRewardCard group={active} weeklyEntries={rows} rewardDate={week.weekStart} historical={view==="past"}/>}
-      {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}/>}
+      {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}
+        periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
     </>}
     {groups.length<GROUP_MAX_PER_USER&&<>
       <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
@@ -11021,7 +9281,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey }) {
   </section>;
 }
 
-function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork}){
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile}){
   const [section,setSection]=useState("groups");
   return <><CommunityAccess>{account=><>
     <div style={S.toggleRow}>
@@ -11030,8 +9290,8 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
       <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
         aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
     </div>
-    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}/>
-      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode}/>}
+    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile}/>
+      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode} onOpenProfile={onOpenProfile}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
 }
 
@@ -11295,7 +9555,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
   const onboardingStepRef=useRef(onboardingStep);
   onboardingStepRef.current=onboardingStep;
-  const [onboardingDirection,setOnboardingDirection]=useState(1);
   const [onboardingAnswers,setOnboardingAnswers]=useState(()=>{
     const saved=lsGet(LS_ONBOARDING_ANSWERS,{});
     return {
@@ -11323,12 +9582,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [toast,setToast]=useState(null);
   const showToastRef=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
-  const [showAddModal,setShowAddModal]=useState(false);
-  const [editMode,setEditMode]=useState(false);
-  const [editingSubject,setEditingSubject]=useState(null);
-  const [pendingSubjectDelete,setPendingSubjectDelete]=useState(null);
+  const [subjectDialog,setSubjectDialog]=useState(null);
+  const closeSubjectDialog=()=>setSubjectDialog(null);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
-  const [subjScrollRef] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
+  const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
@@ -11367,9 +9624,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [presence,setPresence]=useState([]);                        // accepted friends online now
   const [friendNetwork,setFriendNetwork]=useState({friends:[],incoming:[],outgoing:[],loading:true,error:""});
   const [friendNetworkAttempt,setFriendNetworkAttempt]=useState(0);
-  const [showTargets,setShowTargets]=useState(false);
   const [decorations,setDecorations]=useState(()=>lsGet(LS_DECOR,[]));   // owned decoration ids
-  const [gardenLayout,setGardenLayout]=useState(()=>lsGet(LS_GARDEN_LAYOUT,{}));
   const [tasks,setTasks]=useState([]);
   const [tasksLoading,setTasksLoading]=useState(false);
   const [tasksError,setTasksError]=useState("");
@@ -11403,7 +9658,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return {summary:parts.join(" · "),detail,urgent:overdueCount>0||upcomingAssessments.some(exam=>exam.days<=3)||dueTasks.some(task=>task.days<=1)};
   },[exams,tasks]);
   const [badges,setBadges]=useState(()=>lsGet(LS_BADGES,[]));            // unlocked badge ids
-  const [showGardenShop,setShowGardenShop]=useState(false);
   const [showBackgroundShop,setShowBackgroundShop]=useState(false);
   const [showBadges,setShowBadges]=useState(false);
   const [showMenu,setShowMenu]=useState(false);       // header overflow menu
@@ -11435,15 +9689,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(!saved)throw new Error('Could not save your character. Please check your connection and try again.');
     setCharacterAvatar(next);setActiveSkin(skinId);lsSetR(LS_SKIN,skinId);lsSet('lumora_character_avatar_'+user,next);lsRemove('lumora_character_avatar_draft');setShowCharacterEditor(false);
   };
-  const [profileUser,setProfileUser]=useState(null);
-  const [profileAchievementGallery,setProfileAchievementGallery]=useState(false);
+  const [profileSelection,setProfileSelection]=useState(null);
+  const openStudyProfile=useCallback((username,sharedStats=null)=>{
+    setProfileSelection({username,sharedStats});
+  },[]);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
   useEffect(()=>setShowFeedback(false),[user]);
   const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
   const [ageGate,setAgeGate]=useState(false);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
-  const [visiting,setVisiting]=useState(null);        // username whose garden we're viewing
   const [accountFromMenu,setAccountFromMenu]=useState(false);
   const [menuAccountExpanded,setMenuAccountExpanded]=useState(false);
   const [sessionsFromMenu,setSessionsFromMenu]=useState(false);
@@ -11497,7 +9752,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // During a redirect Firebase briefly reports no current user before
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
-        if(localStorage.getItem("lumora_social_redirect_pending"))return;
+        if(!isIOSWebView&&localStorage.getItem("lumora_social_redirect_pending"))return;
         setUser(null);setRedirectSocialUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       setAuthReady(false);
@@ -11539,16 +9794,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return ()=>{active=false;unsubscribe();};
   },[authHydrationAttempt]);
 
-  // Lumora uses a single light appearance across the app and backgrounds.
-  useEffect(()=>{
-    const pageBackground=onboardingStep?"#fff":renderedBackgroundAppearance.baseColor;
+  // Match the document and status bar to the surface currently in view.
+  useLayoutEffect(()=>{
+    const accountSurface=!authReady||ageGate||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
+    const pageBackground=accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme", "light");
-    document.documentElement.style.background=pageBackground;
-    document.body.style.background=pageBackground;
-    document.body.style.transition = "background 0.25s ease";
-    const themeMeta=document.querySelector('meta[name="theme-color"]');
-    if(themeMeta)themeMeta.setAttribute("content",pageBackground);
-  },[renderedBackgroundAppearance,user,onboardingStep]);
+    document.documentElement.style.backgroundColor=pageBackground;
+    document.body.style.backgroundColor=pageBackground;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content",pageBackground);
+  },[authReady,ageGate,prefsReady,renderedBackgroundAppearance,user,onboardingStep]);
 
   useEffect(()=>{
     const media=window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -12050,7 +10304,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     pomodoroRef.current=result.state;setPomodoro(result.state);
     if(result.finished){
       soundEffects.play('studyCompleted');goalChimedRef.current=true;
-      cuePomodoroBoundary("All focus rounds complete — your classroom has grown.");
+      cuePomodoroBoundary("All focus rounds complete.");
       clearInterval(intervalRef.current);
       startTimeRef.current=null;baseElapsed.current=0;setElapsed(0);setRunning(false);setPaused(false);
       await finishSession(result.state.completedFocusSeconds,{timerMode:"pomodoro",pomodoro:result.state});
@@ -12227,7 +10481,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const startSession=()=>{
     // A shop preview is temporary and must never carry into an active session.
     setPreviewBackgroundId(null);
-    setShowShop(false);setShowGardenShop(false);setShowBackgroundShop(false);
+    setShowShop(false);setShowBackgroundShop(false);
     // Re-check fresh at the moment of the click (not just the polled/eventual
     // `otherTabActive` state) — this is the one check that actually prevents
     // two tabs from ever crediting the same real hour of studying twice.
@@ -12354,6 +10608,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Processing it inside LoginScreen creates a deadlock because that screen is
   // not mounted until Firebase auth initialization has already completed.
   useEffect(()=>{
+    if(isIOSWebView)return;
     let active=true;
     const redirectWasPending=Boolean(localStorage.getItem("lumora_social_redirect_pending"));
     fbGetSocialRedirectResult().then(result=>{
@@ -12396,16 +10651,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     rewardCheckedWeekRef.current="";rewardClaimBusyRef.current=false;
     setPrefsReady(false);setUser(null);setRunning(false);setPaused(false);setElapsed(0);setDuration(25*60);
     setTimerStyle("standard");const freshPomo=createPomodoroState({});setPomodoro(freshPomo);pomodoroRef.current=freshPomo;
-    setSubjects(DEFAULT_SUBJECTS);setSubject("math");setCoins(0);setClaimedMilestoneRewards([]);setExams([]);setTargets({});
+    closeSubjectDialog();setSubjects(DEFAULT_SUBJECTS);setSubject("math");setCoins(0);setClaimedMilestoneRewards([]);setExams([]);setTargets({});
     setOwnedSkins(["default",...STARTER_SKIN_IDS]);setActiveSkin(DEFAULT_STARTER_SKIN);setStudioData(null);setWardrobe([]);setEnhancements({});
     setAnimationMode("device");setAdminRoleVerified(false);
     setPrivacyPrefs({sharePresence:false});
     setOwnedBackgrounds([DEFAULT_BACKGROUND_ID]);setActiveBackground(DEFAULT_BACKGROUND_ID);setPreviewBackgroundId(null);
-    setDecorations([]);setGardenLayout({});setTasks([]);setTasksError("");setTasksLoading(false);setSelectedTaskId("");
+    setDecorations([]);setTasks([]);setTasksError("");setTasksLoading(false);setSelectedTaskId("");
     setBadges([]);setHistory(null);setTodaySecs(0);setStreak(0);
     setPresence([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
-    setShowComplete(null);setShowShop(false);setShowGardenShop(false);setShowBackgroundShop(false);setShowBadges(false);
-    setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setVisiting(null);setProfileUser(null);setProfileAchievementGallery(false);setShowMenu(false);
+    setShowComplete(null);setShowShop(false);setShowBackgroundShop(false);setShowBadges(false);
+    setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setProfileSelection(null);setShowMenu(false);
     setShowSoundSettings(false);setShowFeedback(false);setShowCharacterEditor(false);setCharacterAvatar(DEFAULT_CHARACTER);soundEffects.stop();setBoardOpenedUser(null);
   };
 
@@ -12426,23 +10681,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     navigateOnboarding(0);
   };
   const changeSubject=id=>{if(running)return;setSubject(id);lsSetR(LS_SUBJECT,id);};
-  const addSubject=s=>{
-    const normalized={...s,label:capitalizeSubjectLabel(s.label)};
-    const u=[...subjects,normalized];setSubjects(u);lsSet(LS_SUBJECTS,u);
-    fbSavePrefs(user,{subjects:u});
-    setShowAddModal(false);showToast(`✅ ${normalized.emoji} ${normalized.label} added`);
-  };
-  const updateSubject=updated=>{
-    const next=subjects.map(item=>item.id===updated.id?updated:item);
+  const saveSubjects=async next=>{
+    if(!await fbSavePrefs(user,{subjects:next}))return false;
     setSubjects(next);lsSet(LS_SUBJECTS,next);
-    fbSavePrefs(user,{subjects:next});
-    setEditingSubject(null);showToast(`${updated.emoji} ${updated.label} updated`);
+    return true;
   };
-  const removeSubject=id=>{
-    if(subjects.length<=1){showToast("Need at least one subject");return;}
-    const u=subjects.filter(s=>s.id!==id);setSubjects(u);lsSet(LS_SUBJECTS,u);
-    fbSavePrefs(user,{subjects:u});
-    if(subject===id){setSubject(u[0].id);lsSetR(LS_SUBJECT,u[0].id);}
+  const addSubject=async added=>{
+    if(!await saveSubjects([...subjects,added]))return false;
+    showToast(added.emoji+" "+added.label+" added");
+    return true;
+  };
+  const updateSubject=async updated=>{
+    if(!await saveSubjects(subjects.map(item=>item.id===updated.id?updated:item)))return false;
+    showToast(updated.emoji+" "+updated.label+" updated");
+    return true;
+  };
+  const removeSubject=async id=>{
+    const next=subjects.filter(item=>item.id!==id);
+    if(!next.length||!await saveSubjects(next))return false;
+    if(subject===id){setSubject(next[0].id);lsSetR(LS_SUBJECT,next[0].id);}
+    return true;
   };
   const switchMode=m=>{if(running)return;setMode(m);setElapsed(0);lsSetR(LS_MODE,m);};
 
@@ -12493,19 +10751,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const adminUnlockAll = async () => {
     const nextSkins=[...new Set([...ownedSkins,...TREE_SKINS.map(s=>s.id)])];
     const nextBackgrounds=normalizeOwnedBackgrounds([...ownedBackgrounds,...BACKGROUND_CATALOGUE.map(item=>item.id)]);
-    const nextDecorations=[...new Set([...decorations,...DECORATIONS.map(item=>item.id)])];
-    const ok=await fbSavePrefs(user,{ownedSkins:nextSkins,ownedBackgrounds:nextBackgrounds,decorations:nextDecorations});
+    const ok=await fbSavePrefs(user,{ownedSkins:nextSkins,ownedBackgrounds:nextBackgrounds});
     if(!ok){showToast("Couldn’t sync admin unlocks");return false;}
     setOwnedSkins(nextSkins);lsSet("studygrove_owned_skins",nextSkins);
     setOwnedBackgrounds(nextBackgrounds);lsSet(ownedBackgroundsCacheKey(user),nextBackgrounds);
-    setDecorations(nextDecorations);lsSet(LS_DECOR,nextDecorations);
     showToast("🛠 All test cosmetics unlocked");return true;
-  };
-  const handleBuyDecoration=async(id)=>{
-    const result=await fbPurchaseDecoration(user,id);
-    if(typeof result.coinBalance==="number"){setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);}
-    if(Array.isArray(result.decorations)){setDecorations(result.decorations);lsSet(LS_DECOR,result.decorations);}
-    return !!result.ok;
   };
   const handleBuyBackground=async id=>{
     const result=await fbPurchaseBackground(user,id);
@@ -12537,16 +10787,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setOwnedBackgrounds(nextOwned);lsSet(ownedBackgroundsCacheKey(user),nextOwned);
     setActiveBackground(result.activeBackground);lsSetR(cacheKey,result.activeBackground);
     return result;
-  };
-  const handleRestoreDecoration=(id)=>{
-    const nextLayout={...gardenLayout,removedDecor:(gardenLayout.removedDecor||[]).filter(x=>x!==id),hiddenDecor:(gardenLayout.hiddenDecor||[]).filter(x=>x!==id)};
-    setGardenLayout(nextLayout); lsSet(LS_GARDEN_LAYOUT,nextLayout);
-    fbSavePrefs(user,{gardenLayout:nextLayout});
-  };
-  const handleSaveGardenLayout=(next)=>{
-    setGardenLayout(next); lsSet(LS_GARDEN_LAYOUT,next);
-    fbSavePrefs(user,{gardenLayout:next});
-    showToast("Classroom layout saved");
   };
   // Badge ownership + its coin reward settle in one transaction. This is safe
   // under React StrictMode and across tabs/devices: a repeated eligibility
@@ -12617,9 +10857,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(Array.isArray(prefs.decorations)){
           setDecorations(prefs.decorations); lsSet(LS_DECOR, prefs.decorations);
         }
-        if(prefs.gardenLayout && typeof prefs.gardenLayout==="object"){
-          setGardenLayout(prefs.gardenLayout); lsSet(LS_GARDEN_LAYOUT,prefs.gardenLayout);
-        }
         if(Array.isArray(prefs.badges)){
           setBadges(prefs.badges); lsSet(LS_BADGES, prefs.badges);
         }
@@ -12672,7 +10909,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         else {const draft=lsGet("lumora_character_avatar_draft",null);if(draft){const next=normalizeCharacter(draft);setCharacterAvatar(next);lsSet(`lumora_character_avatar_${user}`,next);await fbSavePrefs(user,{characterAvatar:next});lsRemove("lumora_character_avatar_draft");}}
       } else {
         setActiveSkin(DEFAULT_STARTER_SKIN);
-        await withTimeout(fbSavePrefs(user, { subjects, exams, targets, gardenLayout, activeSkin:DEFAULT_STARTER_SKIN,
+        await withTimeout(fbSavePrefs(user, { subjects, exams, targets, activeSkin:DEFAULT_STARTER_SKIN,
           activeBackground:canEquipBackground(activeBackground,ownedBackgrounds)?activeBackground:DEFAULT_BACKGROUND_ID,
           timerStyle,pomodoroSettings:sanitizePomodoroConfig(pomodoroRef.current),selectedTaskId,animationMode,soundEffects:normalizeSoundPreferences(lsGet(`lumora_sounds_${user}`,{})),characterAvatar:normalizeCharacter(lsGet("lumora_character_avatar_draft",DEFAULT_CHARACTER)),
           privacy:{presenceOptIn:false} }),8000,"Initial account preferences sync timed out.");
@@ -12737,7 +10974,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           } else if(r.backgroundId){
             showToast(`🥇 Last week's #1 prize: ${r.backgroundName||"Mystery"} background unlocked`);
           } else if(r.decorationId){
-            showToast(`🥈 Last week's #2 prize: ${r.decorationName||"Mystery"} classroom décor unlocked`);
+            showToast(`🥈 Last week's #2 prize: ${r.decorationName||"Mystery"} saved to your collection`);
           } else {
             const completedCollection=r.skinFallback||r.backgroundFallback||r.decorationFallback;
             showToast(`${r.rank===1?"🥇":r.rank===2?"🥈":"🥉"} Last week's #${r.rank}: +${r.reward} coins${completedCollection?" (collection complete)":""}`);
@@ -12839,17 +11076,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[history, streak, decorations, subjects, user, prefsReady]);
 
+  useLayoutEffect(()=>{
+    const strip=subjScrollRef.current;
+    const selected=strip?.querySelector('[aria-pressed="true"]');
+    if(!selected)return;
+    const bounds=strip.getBoundingClientRect();
+    const chip=selected.getBoundingClientRect();
+    if(chip.right>bounds.right-4)strip.scrollLeft+=chip.right-bounds.right+4;
+    else if(chip.left<bounds.left+4)strip.scrollLeft+=chip.left-bounds.left-4;
+  },[subject,subjects,prefsReady,tab,running,paused,subjScrollRef]);
+
   if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
-  if(!authReady)return (
-    <div className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme}/>
-      <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
-        <div style={{display:"flex",alignItems:"center",gap:8,fontSize:24,fontWeight:800,color:"var(--sg-theme-accent-strong,#2D6A4F)"}}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:28,height:28,flexShrink:0,overflow:"hidden",borderRadius:6,background:"var(--sg-theme-accent)"}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high" style={{display:"block",width:28,height:28,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</div>
-      </div>
-    </div>
-  );
+  if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   if(onboardingStep)return (
     <>
@@ -12908,9 +11147,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user&&accountHydrationError)return (
-    <div className="sg-shell" style={appBackgroundStyle}>
+    <div className="sg-shell lumora-auth-shell" style={appBackgroundStyle}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
       <main className="lumora-auth-stage">
         <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
           <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
@@ -12924,9 +11162,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user)return (
-    <div ref={onboardingMotion.ref} className="sg-shell" style={{margin:"0 auto"}}>
+    <div ref={onboardingMotion.ref} className="sg-shell lumora-auth-shell" style={{margin:"0 auto"}}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
       <LoginScreen flow="create" initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
     </div>
   );
@@ -12934,39 +11171,27 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Firestore is the account source of truth. Keep account-scoped controls
   // behind a short loading shell so a previous user's cached wallet, skins or
   // subjects can never flash or be acted on while the new account hydrates.
-  if(!prefsReady)return (
-    <div ref={onboardingMotion.ref} className="sg-shell" style={appBackgroundStyle}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} animationMode={animationMode}/>
-      <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
-        <div style={{width:"100%",maxWidth:300,textAlign:"center"}}>
-          <div role="status" style={{fontSize:14,fontWeight:700,color:"var(--sg-theme-muted,#788177)",marginBottom:18}}>Loading your saved workspace…</div>
-          <div className="sg-skeleton" style={{height:14,width:"42%",margin:"0 auto 10px"}}/>
-          <div className="sg-skeleton" style={{height:54,width:"100%",marginBottom:8}}/>
-          <div className="sg-skeleton" style={{height:54,width:"100%"}}/>
-        </div>
-      </div>
-    </div>
-  );
+  if(!prefsReady)return <LoadingBrand message="Loading your saved workspace"/>;
 
   return (
-    <div ref={onboardingMotion.ref} className="sg-shell" style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
+    <div ref={onboardingMotion.ref} className={tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell"} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode}/>
-      {toast&&<div style={S.toast}>{toast}</div>}
-      {showAddModal&&<AddSubjectModal onAdd={addSubject} onClose={()=>setShowAddModal(false)} existing={subjects}/>}
-      {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
-      {pendingSubjectDelete&&<div style={am.overlay} role="presentation" onClick={()=>setPendingSubjectDelete(null)}><div role="alertdialog" aria-modal="true" aria-labelledby="delete-subject-title" style={{...am.modal,maxWidth:320}} onClick={event=>event.stopPropagation()}><h3 id="delete-subject-title" style={am.title}>Remove {pendingSubjectDelete.label}?</h3><p style={{fontSize:13,lineHeight:1.5,color:"#685B70"}}>This subject will be removed from your list.</p><div style={{display:"flex",gap:8,marginTop:18}}><button type="button" style={am.cancelBtn} onClick={()=>setPendingSubjectDelete(null)}>Cancel</button><button type="button" style={{...am.addBtn,background:"#A34D44"}} onClick={()=>{removeSubject(pendingSubjectDelete.id);setPendingSubjectDelete(null);}}>Remove subject</button></div></div></div>}
+      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
+      {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
+      {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
+        onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
+        onEdit={item=>setSubjectDialog({page:"edit",subject:item})}
+        onAdd={()=>setSubjectDialog({page:"add"})}
+        onTargets={()=>setSubjectDialog({page:"targets"})}
+        onClose={closeSubjectDialog}/>}
+      {subjectDialog?.page==="add"&&<AddSubjectModal onAdd={addSubject} onClose={closeSubjectDialog} existing={subjects}/>}
+      {subjectDialog?.page==="edit"&&<AddSubjectModal key={subjectDialog.subject.id} subject={subjectDialog.subject} onSave={updateSubject}
+        onRemove={subjects.length>1?removeSubject:null} onClose={closeSubjectDialog} existing={subjects}
+        onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
-        onOpenDecorations={()=>{setShowShop(false);setShowGardenShop(true);}}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
         onBack={cameFromMenu?()=>{setShowShop(false);setShowMenu(true);}:null}/>}
-      {showGardenShop&&<GardenShop coins={walletCoins} owned={decorations} removed={[...new Set([...(gardenLayout.removedDecor||[]),...(gardenLayout.hiddenDecor||[])])]}
-        onBuy={handleBuyDecoration} onRestore={handleRestoreDecoration} onClose={()=>setShowGardenShop(false)}
-        onOpenTrees={()=>{setShowGardenShop(false);setShowShop(true);}}
-        onOpenBackgrounds={()=>{setShowGardenShop(false);setShowBackgroundShop(true);}}
-        onBack={()=>{setShowGardenShop(false);setShowMenu(true);}}/>}
       {showBackgroundShop&&<BackgroundShop
         coins={walletCoins}
         theme={theme}
@@ -12977,13 +11202,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onPreview={setPreviewBackgroundId}
         onClose={()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);}}
         onOpenTrees={()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowShop(true);}}
-        onOpenDecorations={()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowGardenShop(true);}}
         onBack={cameFromMenu?()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowMenu(true);}:null}
       />}
-      {showBadges&&<BadgesModal unlocked={badges} history={history} claimedRewards={claimedMilestoneRewards} onClaimReward={handleClaimMilestoneReward} onAddToProfile={()=>{setShowBadges(false);setProfileAchievementGallery(true);setProfileUser(user);}} onClose={()=>setShowBadges(false)}
+      {showBadges&&<BadgesModal unlocked={badges} history={history} claimedRewards={claimedMilestoneRewards} onClaimReward={handleClaimMilestoneReward} onClose={()=>setShowBadges(false)}
         onBack={()=>{setShowBadges(false);setShowMenu(true);}}/>}
-      {visiting&&<VisitGarden username={visiting} viewerSubjects={subjects} onClose={()=>setVisiting(null)} onProfile={()=>{setProfileAchievementGallery(false);setProfileUser(visiting);}}/>}
-      {profileUser&&<StudyProfile key={profileUser} username={profileUser} currentUser={user} skinId={profileUser===user?activeSkin:null} avatar={profileUser===user?characterAvatar:null} badges={badges} badgeCatalog={BADGES} history={history||[]} openAchievementGallery={profileAchievementGallery} onClose={()=>{setProfileUser(null);setProfileAchievementGallery(false);}}/>}
+      {profileSelection&&<StudyProfile
+        key={profileSelection.username}
+        username={profileSelection.username}
+        owner={canonUsername(profileSelection.username)===canonUsername(user)}
+        skinId={activeSkin} avatar={characterAvatar} history={history}
+        sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
+        onClose={()=>setProfileSelection(null)}
+      />}
       {showSessions&&<MySessionsPanel user={user} history={history} subjects={subjects} onEdit={handleSessionEdited}
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
@@ -13011,7 +11241,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onBack={adminFromMenu?()=>{setShowAdmin(false);setAdminFromMenu(false);setShowMenu(true);}:null}/>}
       {showExamModal&&<ExamCountdownModal exams={exams} subjects={subjects} editIndex={editingAssessmentIndex}
         onSave={handleSaveExams} onClose={()=>{setShowExamModal(false);setEditingAssessmentIndex(null);}}/>}
-      {showTargets&&<WeeklyTargetsModal subjects={subjects} targets={targets} onSave={handleSaveTargets} onClose={()=>setShowTargets(false)}/>}
+      {subjectDialog?.page==="targets"&&<WeeklyTargetsModal subjects={subjects} targets={targets} onSave={handleSaveTargets} onClose={closeSubjectDialog}/>}
 
       {running||paused ? (
         <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
@@ -13039,7 +11269,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           <header className="sg-main-header" style={S.header}>
             <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</span>
-            <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div className="lumora-study-header-actions">
+              {tab==="timer"&&<span className="lumora-study-coins" title="Coin balance">
+                <span aria-hidden="true">🪙</span>
+                <span>{walletCoins.toLocaleString()}<span className="lumora-study-coins-unit"> coins</span></span>
+              </span>}
               <button
                 className="sg-main-menu-button"
                 onClick={()=>{setMenuAccountExpanded(false);setShowMenu(true);}}
@@ -13075,10 +11309,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               animationMode={animationMode}
               onAnimationModeChange={changeAnimationMode}
               onTreeShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowShop(true);}}
-              onGardenShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowGardenShop(true);}}
               onBadges={()=>{setShowMenu(false);setShowBadges(true);}}
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
-              onProfile={()=>{setShowMenu(false);setProfileAchievementGallery(false);setProfileUser(user);}}
+              onProfile={()=>{setShowMenu(false);openStudyProfile(user);}}
               onAccount={()=>{setMenuAccountExpanded(true);setShowMenu(false);setAccountFromMenu(true);setShowAccount(true);}}
               onPrivacyData={()=>{setShowMenu(false);setPrivacyFromMenu(true);setShowPrivacyData(true);}}
               onSoundSettings={()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowSoundSettings(true);}} onCharacterEditor={()=>{setShowMenu(false);setShowCharacterEditor(true);}}
@@ -13093,118 +11326,115 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             />
           )}
 
-          {tab==="timer"&&(
-            <div style={S.timerView} className={`sg-view-anim lumora-focus-view${timerStyle==="standard"&&mode==="stopwatch"?" lumora-focus-stopwatch":""}`} key="view-timer">
-              {/* Studying now — passive accountability */}
-              <StudyingNow presence={presence} currentUser={user}/>
+          {tab==="timer"&&<>
+            <div className="sg-view-anim lumora-focus-view">
+              <div className="lumora-focus-controls">
+                {/* Studying now — passive accountability */}
+                <StudyingNow presence={presence} currentUser={user}/>
 
-              {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
-              <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
-                <button style={S.modePickBtn} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
-                  <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
-                  <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
-                </button>
-                {modePickerOpen && (
-                  <>
-                    <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
-                    <div style={S.modePop} className="sg-pop-anim">
-                      {[["timer","⏳","Timer","Count down and plant when done"],
-                        ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
-                        ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
-                        const selected=m==="pomodoro"?timerStyle==="pomodoro":timerStyle==="standard"&&mode===m;
-                        return (
-                        <button key={m}
-                          style={{...S.modeOpt,...(selected?{background:subjectObj.color+"14"}:{})}}
-                          onClick={()=>{
-                            if(m==="pomodoro")chooseTimerStyle("pomodoro");
-                            else{chooseTimerStyle("standard");switchMode(m);}
-                            setModePickerOpen(false);
-                          }}>
-                          <span style={{fontSize:20}}>{ic}</span>
-                          <span style={{flex:1,textAlign:"left"}}>
-                            <span style={{...S.modeOptLbl,color:selected?subjectObj.color:"#1a1a2e"}}>{lbl}</span>
-                            <span style={S.modeOptDesc}>{desc}</span>
-                          </span>
-                          {selected && <span style={{color:subjectObj.color,fontWeight:800}}>✓</span>}
-                        </button>
-                      )})}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {timerStyle==="pomodoro"&&<section style={S.pomodoroSetup} aria-label="Pomodoro settings">
-                <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
-                  {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
-                    aria-pressed={pomodoro.preset===preset.id}
-                    onClick={()=>{
-                      const values=preset.id==="custom"
-                        ? {preset:"custom"}
-                        : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
-                      setPomodoroConfig(values);
-                    }}>{preset.label}</button>)}
-                </div>
-                <div className="sg-pomo-grid">
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-focus">Focus</label>
-                    <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
-                      disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
-                      aria-label="Focus interval in minutes"
-                      onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
-                  </div>
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-break">Break</label>
-                    <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
-                      disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
-                      aria-label="Break interval in minutes"
-                      onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
-                  </div>
-                  <div className="sg-pomo-field">
-                    <label htmlFor="sg-pomo-rounds">Rounds</label>
-                    <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
-                      aria-label="Number of focus rounds"
-                      onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
-                      {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div style={S.pomodoroOptions}>
-                  <label style={S.pomodoroOption}>
-                    <input type="checkbox" checked={pomodoro.autoStartNext}
-                      onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
-                    Auto-start next focus
-                  </label>
-                  <label style={S.pomodoroOption}>
-                    <input type="checkbox" checked={pomodoro.intervalCues}
-                      onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
-                    Vibrate at intervals
-                  </label>
-                </div>
-              </section>}
-
-              {/* Subject pills — label moved into the row, actions shrunk to icons */}
-              <div className="lumora-subject-scroll-wrap" style={S.subjScrollWrap}>
-                <div className="sg-subject-scroll" style={S.subjScroll} ref={subjScrollRef}>
-                  {subjects.map(s=>{
-                    const sel = subject===s.id;
-                    return (
-                      <div key={s.id} style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}>
-                        <button
-                          style={{...S.subjPill,...(sel?{borderColor:s.color,background:s.color+"18",color:s.color,fontWeight:700}:{})}}
-                          onClick={()=>changeSubject(s.id)}>
-                          <span style={{...S.subjDot,background:s.color}}/>
-                          <span style={{fontSize:15}}>{s.emoji}</span>
-                          <span style={{fontSize:14}}>{s.label}</span>
-                        </button>
-                        {editMode&&<button type="button" style={S.subjectEditAction} onClick={()=>setEditingSubject(s)} aria-label={`Edit ${s.label}`} title={`Edit ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg></button>}
-                        {editMode&&subjects.length>1&&<button type="button" style={S.subjectRemoveAction} onClick={()=>setPendingSubjectDelete(s)} aria-label={`Remove ${s.label}`} title={`Remove ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>}
+                {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
+                <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
+                  <button style={S.modePickBtn} type="button" aria-expanded={modePickerOpen} aria-controls={modePickerOpen?"lumora-timer-modes":undefined} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
+                    <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
+                    <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
+                  </button>
+                  {modePickerOpen && (
+                    <>
+                      <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
+                      <div id="lumora-timer-modes" style={S.modePop} className="sg-pop-anim">
+                        {[["timer","⏳","Timer","Count down and plant when done"],
+                          ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
+                          ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
+                          const selected=m==="pomodoro"?timerStyle==="pomodoro":timerStyle==="standard"&&mode===m;
+                          return (
+                          <button key={m}
+                            style={{...S.modeOpt,...(selected?{background:subjectObj.color+"14"}:{})}}
+                            onClick={()=>{
+                              if(m==="pomodoro")chooseTimerStyle("pomodoro");
+                              else{chooseTimerStyle("standard");switchMode(m);}
+                              setModePickerOpen(false);
+                            }}>
+                            <span style={{fontSize:20}}>{ic}</span>
+                            <span style={{flex:1,textAlign:"left"}}>
+                              <span style={{...S.modeOptLbl,color:selected?subjectObj.color:"#1a1a2e"}}>{lbl}</span>
+                              <span style={S.modeOptDesc}>{desc}</span>
+                            </span>
+                            {selected && <span style={{color:subjectObj.color,fontWeight:800}}>✓</span>}
+                          </button>
+                        )})}
                       </div>
-                    );
-                  })}
-                  <button style={S.subjAddPill} onClick={()=>setShowAddModal(true)} title="Add subject">＋</button>
-                  <button style={S.subjIconBtn} onClick={()=>setShowTargets(true)} title="Weekly targets">🎯</button>
-                  <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
-                    onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"} aria-label={editMode?"Done editing subjects":"Edit subjects"}>{editMode?"✓":"✎"}</button>
+                    </>
+                  )}
+                </div>
+
+                {timerStyle==="pomodoro"&&<details className="lumora-pomodoro-settings">
+                  <summary>Pomodoro settings</summary>
+                  <section style={S.pomodoroSetup} aria-label="Pomodoro settings">
+                    <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
+                      {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
+                        aria-pressed={pomodoro.preset===preset.id}
+                        onClick={()=>{
+                          const values=preset.id==="custom"
+                            ? {preset:"custom"}
+                            : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
+                          setPomodoroConfig(values);
+                        }}>{preset.label}</button>)}
+                    </div>
+                    <div className="sg-pomo-grid">
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-focus">Focus</label>
+                        <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
+                          disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
+                          aria-label="Focus interval in minutes"
+                          onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
+                      </div>
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-break">Break</label>
+                        <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
+                          disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
+                          aria-label="Break interval in minutes"
+                          onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
+                      </div>
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-rounds">Rounds</label>
+                        <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
+                          aria-label="Number of focus rounds"
+                          onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
+                          {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
+                        </select>
+                      </div>
+                    </div>
+                    <div style={S.pomodoroOptions}>
+                      <label style={S.pomodoroOption}>
+                        <input type="checkbox" checked={pomodoro.autoStartNext}
+                          onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
+                        Auto-start next focus
+                      </label>
+                      <label style={S.pomodoroOption}>
+                        <input type="checkbox" checked={pomodoro.intervalCues}
+                          onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
+                        Vibrate at intervals
+                      </label>
+                    </div>
+                  </section>
+                </details>}
+
+                <div className="lumora-subject-toolbar">
+                  <div className="sg-subject-scroll" ref={subjScrollRef} role="group" aria-label="Subjects"
+                    data-more-left={!subjectScrollEdge.atStart} data-more-right={!subjectScrollEdge.atEnd}>
+                    {subjects.map(item=>{
+                      const selected=subject===item.id;
+                      return <button key={item.id} type="button" aria-pressed={selected}
+                        style={{...S.subjPill,"--lumora-subject-accent":item.color}}
+                        onClick={()=>changeSubject(item.id)} title={item.label}>
+                        <span aria-hidden="true" style={{...S.subjDot,background:item.color}}/>
+                        <span aria-hidden="true">{item.emoji}</span>
+                        <span className="lumora-subject-name">{item.label}</span>
+                      </button>;
+                    })}
+                  </div>
+                  <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
+                    aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
                 </div>
               </div>
 
@@ -13214,7 +11444,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div style={S.todayWrap} className="lumora-today-wrap">
                   <div style={S.todayLabel}>TODAY</div>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
-                    <div className="lumora-today-time" style={{...S.todayTime,color:todaySecs>0?subjectObj.color:"#ccc"}}>
+                    <div className="lumora-today-time" style={S.todayTime}>
                       {todaySecs>0?fmtMins(todaySecs):"—"}
                     </div>
                     {streak>0 && (
@@ -13226,45 +11456,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </div>
 
                 {/* A calm, static learner stage keeps the focus tab distinct from StudyGrove. */}
-                <div style={S.plantStage} className="lumora-learner-stage">
-                  <div style={{...S.plantHalo,background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
-                  <div style={S.treeWrap} className="lumora-learner-art">
+                <div className="lumora-learner-stage">
+                  <div className="lumora-learner-halo" style={{background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
+                  <div className="lumora-learner-art">
                     {loginStageImage
                       ? STARTER_SKIN_IDS.includes(loginSkin.id)?<CharacterFullBody value={{...characterAvatar,model:loginSkin.id.endsWith("woman")?"woman":"man"}} stage={durationStageIndex} style={S.loginStageImage}/>:<ImageAsset src={loginStageImage} alt={`${loginSkin.name} ${loginSkin.progressionStages?.[durationStageIndex]||"stage preview"}`} fetchPriority="high" style={S.loginStageImage}/>
                       : <TreeSVG progress={0.85} color={subjectObj.color} paused={false} large skin={activeSkin} enhance={enhancements[activeSkin]||0}/>
                     }
                   </div>
-                  <div style={{...S.plantMound,background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
+                  <div className="lumora-learner-mound" style={{background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
                 </div>
-
-                {timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" style={{fontSize:11,textAlign:"center",color:"#706477",margin:"-2px 0 5px"}}>Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
-                <div style={S.timerCopy} className="lumora-timer-copy">
-                  <div className="lumora-timer-value" style={{...S.timerDisplay,color:subjectObj.color}}>
-                    {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
-                  </div>
-                  <div style={S.timerLabel}>
-                    {timerStyle==="pomodoro"
-                      ? `${pomodoro.plannedRounds} focus ${pomodoro.plannedRounds===1?"round":"rounds"} · ${pomodoro.breakLengthMinutes} min breaks`
-                      : mode==="timer"?"Set a duration and grow your learner":"Tap start — stopwatch counts up"}
-                  </div>
-                </div>
-                {timerStyle==="standard"&&mode==="timer"&&(
-                  <div style={S.durationSliderWrap} className="lumora-duration-control">
-                    <div style={S.durationScale}><span>5 min</span><span>3 hr</span></div>
-                    <input className="sg-duration-slider" type="range" min="5" max="180" step="5"
-                      value={Math.round(duration/60)} aria-label="Study duration in minutes"
-                      aria-valuetext={`${Math.round(duration/60)} minutes`}
-                      style={{"--sg-slider-color":subjectObj.color,"--sg-slider-progress":`${((duration/60-5)/175)*100}%`}}
-                      onChange={event=>{setDuration(Number(event.target.value)*60);setElapsed(0);}}/>
-                  </div>
-                )}
-                {otherTabActive && (
-                  <div style={S.otherTabBanner}>⏳ A session is already running in another tab</div>
-                )}
-                <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
-                  onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}>
-                  {!LAUNCH_SERVICES_ENABLED?"Study session saving unavailable":otherTabActive?"⏳ Running elsewhere":timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
-                </button>
 
                 {/* Weekly target progress (only if set) */}
                 {targets[subject]>0 && (()=> {
@@ -13283,13 +11484,46 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 })()}
               </div>
             </div>
-          )}
+            <div className="lumora-focus-action">
+              {timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" className="lumora-stage-progress">Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
+              <div className="lumora-timer-copy">
+                <div className="lumora-timer-value" style={S.timerDisplay}>
+                  {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
+                </div>
+                {otherTabActive||!LAUNCH_SERVICES_ENABLED
+                  ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
+                    {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
+                  </div>
+                  : <div className="lumora-timer-description">
+                    {timerStyle==="pomodoro"
+                      ? (pomodoro.plannedRounds===1?"1 focus round":pomodoro.plannedRounds+" focus rounds")+" · "+pomodoro.breakLengthMinutes+" min breaks"
+                      : mode==="timer"?"Set a duration and grow your learner":"Counts up until you end the session"}
+                  </div>}
+              </div>
+              {timerStyle==="standard"&&mode==="timer"&&(
+                <div style={S.durationSliderWrap} className="lumora-duration-control">
+                  <div style={S.durationScale}><span>5 min</span><span>3 hr</span></div>
+                  <input className="sg-duration-slider" type="range" min="5" max="180" step="5"
+                    value={Math.round(duration/60)} aria-label="Study duration in minutes"
+                    aria-valuetext={`${Math.round(duration/60)} minutes`}
+                    style={{"--sg-slider-color":subjectObj.color,"--sg-slider-progress":`${((duration/60-5)/175)*100}%`}}
+                    onChange={event=>{setDuration(Number(event.target.value)*60);setElapsed(0);}}/>
+                </div>
+              )}
+
+              <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
+                onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}
+                aria-describedby={otherTabActive||!LAUNCH_SERVICES_ENABLED?"lumora-study-status":undefined}>
+                {timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
+              </button>
+            </div>
+          </>}
 
           {(tab==="leaderboard"||boardOpenedUser===user)&&(
             <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board">
               <StudyingNow presence={presence} currentUser={user}/>
               <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
-                onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}/>
+                onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}/>
             </div>
           )}
 
@@ -13310,17 +11544,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             </div>
           )}
 
-          {(tab==="stats"||tab==="garden")&&(
+          {tab==="stats"&&(
             <div style={S.boardView} className="sg-view-anim" key="view-stats">
-              <StatsPage destination={tab==="garden"?"garden":"analytics"} user={user} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
+              <StatsPage user={user} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
                 onPlan={({subjectId,minutes})=>{
                   if(running||paused){showToast("Finish your current session before setting up another.");return;}
                   if(subjects.some(item=>item.id===subjectId)){setSubject(subjectId);lsSetR(LS_SUBJECT,subjectId);}
                   setTimerStyle("standard");lsSetR(LS_TIMER_STYLE,"standard");
                   setMode("timer");lsSetR(LS_MODE,"timer");setDuration(minutes*60);setElapsed(0);setTab("timer");
-                }}>
-                {sessions=><StatsClassroom sessions={sessions} subjects={subjects} decorations={decorations} enhancements={enhancements} gardenLayout={gardenLayout} onSaveGardenLayout={handleSaveGardenLayout}/>}
-              </StatsPage>
+                }}/>
             </div>
           )}
         </>
@@ -13343,7 +11575,6 @@ const S = {
   nav:{display:"flex",gap:4,padding:"10px 12px 8px",borderBottom:"1px dotted #C6D4C3"},
   navBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:10,fontSize:12,fontWeight:500,color:"#888",cursor:"pointer"},
   navBtnActive:{background:"var(--sg-theme-panel-solid,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:700,boxShadow:"0 3px 12px var(--sg-theme-shadow,rgba(0,0,0,.08))"},
-  timerView:{minHeight:"calc(100dvh - 64px)",boxSizing:"border-box",display:"flex",flexDirection:"column",padding:"10px 16px 12px"},
   modeRow:{display:"flex",gap:8,marginBottom:12},
   modeBtn:{flex:1,padding:"8px 0",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:20,fontSize:13,fontWeight:500,color:"#888",cursor:"pointer"},
   modeBtnActive:{fontWeight:700},
@@ -13351,13 +11582,10 @@ const S = {
   subjLabelRow:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
   subjLabelTitle:{fontSize:12,fontWeight:700,color:"#888",textTransform:"uppercase",letterSpacing:"0.5px"},
   subjActionBtn:{fontSize:11,fontWeight:600,color:"#888",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DC",borderRadius:16,padding:"4px 10px",cursor:"pointer"},
-  subjScrollWrap:{position:"relative",marginBottom:14},
-  subjScroll:{display:"flex",gap:8,overflowX:"auto",padding:"0 2px 7px",WebkitOverflowScrolling:"touch",scrollBehavior:"smooth",cursor:"grab"},
   subjFadeL:{position:"absolute",left:0,top:0,bottom:6,width:24,background:"linear-gradient(to right,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjFadeR:{position:"absolute",right:0,top:0,bottom:6,width:24,background:"linear-gradient(to left,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjPill:{display:"flex",alignItems:"center",gap:7,padding:"12px 16px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#666",fontWeight:500,whiteSpace:"nowrap",transition:"all 0.15s"},
   subjDot:{width:8,height:8,borderRadius:"50%",flexShrink:0},
-  subjAddPill:{display:"flex",alignItems:"center",padding:"12px 16px",border:"1.5px dashed var(--sg-theme-border,#C8D8C4)",background:"transparent",borderRadius:24,cursor:"pointer",color:"var(--sg-theme-accent-strong,#7AA56B)",fontWeight:600,whiteSpace:"nowrap",flexShrink:0},
   targetCard:{background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"12px 14px",marginBottom:12,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},
   targetTop:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
   targetLabel:{fontSize:12,fontWeight:600,color:"#888"},
@@ -13366,26 +11594,17 @@ const S = {
   targetFill:{height:"100%",borderRadius:8,transition:"width 0.5s ease"},
   subjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",padding:"9px 4px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,cursor:"pointer"},
   subjectBtnActive:{fontWeight:600},
-  subjectEditAction:{width:30,height:30,border:0,borderRadius:9,background:"var(--sg-theme-accent-wash,#F0E7F5)",color:"var(--sg-theme-accent-strong,#63317D)",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
-  subjectRemoveAction:{width:30,height:30,border:0,borderRadius:9,background:"#FAEBE8",color:"#A34D44",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
   addSubjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"9px 4px",border:"1.5px dashed #C8D8C4",background:"var(--sg-theme-neutral,#f9fbf8)",borderRadius:12,cursor:"pointer",fontSize:20,color:"#888",minHeight:56},
-  plantStage:{position:"relative",zIndex:1,flex:"1 1 auto",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end",margin:"8px 0 2px",minHeight:272},
-  plantHalo:{position:"absolute",top:24,left:"50%",transform:"translateX(-50%)",width:240,height:240,borderRadius:"50%",pointerEvents:"none"},
-  plantMound:{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:165,height:43,borderRadius:"50%",pointerEvents:"none"},
-  treeWrap:{position:"relative",display:"flex",flexDirection:"column",alignItems:"center",transform:"scale(1.22)",transformOrigin:"bottom center"},
   loginStageImage:{width:182,height:228,objectFit:"contain",objectPosition:"center bottom",filter:"drop-shadow(0 11px 13px rgba(29,49,35,.18))"},
   todayWrap:{position:"relative",zIndex:3,display:"flex",flexDirection:"column",alignItems:"center",marginBottom:2},
-  todayLabel:{fontSize:10,fontWeight:700,color:"#bbb",letterSpacing:"1.6px",textTransform:"uppercase"},
+  todayLabel:{fontSize:10,fontWeight:700,letterSpacing:"1.6px",textTransform:"uppercase"},
   todayTime:{fontSize:26,fontWeight:800,letterSpacing:"-0.5px",transition:"color 0.3s"},
   streakChip:{fontSize:12.5,fontWeight:800,color:"#B0B8B0",background:"#F5F7F2",border:"1.5px solid #E8ECE6",borderRadius:14,padding:"3px 9px",letterSpacing:"-0.2px",transition:"all 0.3s"},
   streakChipLit:{color:"#B8741A",background:"linear-gradient(180deg,#FFF4E0,#FFE9C4)",borderColor:"#F4C04B"},
-  timerCopy:{flexShrink:0},
   timerDisplay:{textAlign:"center",fontSize:48,fontWeight:800,letterSpacing:"-2px",margin:"0 0 4px"},
-  timerLabel:{textAlign:"center",fontSize:13,color:"#888",marginBottom:0},
   durationSliderWrap:{width:"min(100%,330px)",margin:"0 auto 18px",padding:"4px 3px 6px"},
   durationScale:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,fontSize:10.5,color:"#A3AAA1",marginBottom:11},
   plantBtn:{display:"block",width:"100%",marginTop:8,padding:"16px 0",border:"none",borderRadius:16,fontSize:17,fontWeight:800,color:"#fff",cursor:"pointer",boxShadow:"0 4px 20px rgba(0,0,0,0.15)",letterSpacing:"-0.3px"},
-  otherTabBanner:{textAlign:"center",fontSize:12.5,fontWeight:600,color:"#8A6D2F",background:"#FFF6E0",border:"1px solid #F0DFA0",borderRadius:12,padding:"9px 12px",marginBottom:10},
   // ── Calm Focus layout ──
   segWrap:{display:"flex",gap:3,background:"var(--sg-theme-control-track,#EAF0E8)",borderRadius:22,padding:3,marginBottom:12},
   segBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:20,fontSize:13,fontWeight:700,color:"#8A968A",cursor:"pointer",transition:"all 0.2s"},
@@ -13399,14 +11618,12 @@ const S = {
   pomodoroSetup:{background:"rgba(255,255,255,.72)",border:"1px solid #E1E9DE",borderRadius:14,padding:"9px 10px 10px",marginBottom:12},
   pomodoroOptions:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginTop:9},
   pomodoroOption:{display:"inline-flex",alignItems:"center",gap:6,minHeight:32,fontSize:10.5,fontWeight:650,color:"#68736A",cursor:"pointer"},
-  subjIconBtn:{display:"flex",alignItems:"center",justifyContent:"center",width:44,padding:"12px 0",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#888",fontSize:16,flexShrink:0},
-  focusCore:{flex:1,display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
+  focusCore:{display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
   focusMeta:{display:"flex",alignItems:"center",justifyContent:"center",gap:16,marginTop:14,flexWrap:"wrap"},
   focusMetaItem:{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#999",fontWeight:600},
   metaTrack:{width:54,height:5,background:"#EEF2EC",borderRadius:6,overflow:"hidden"},
   metaFill:{height:"100%",borderRadius:6,transition:"width 0.5s ease"},
   boardView:{padding:"16px 16px 40px"},
-  arrangeGardenBtn:{display:"inline-flex",alignItems:"center",gap:6,padding:"7px 11px",border:"1px solid #DDE6DA",background:"var(--sg-theme-neutral,#fff)",borderRadius:10,fontSize:12,fontWeight:650,color:"#56645A",cursor:"pointer",boxShadow:"0 1px 2px rgba(0,0,0,.035)"},
   rewardCard:{background:"linear-gradient(180deg,#FFFDF7,#FFF9E9)",border:"1px solid #F0E1B8",borderRadius:15,padding:"12px 12px 10px",margin:"10px 0 12px"},
   rewardCardTop:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:9},
   rewardCardTitle:{fontSize:11,fontWeight:750,color:"#786434",textTransform:"uppercase",letterSpacing:".6px"},
@@ -13434,7 +11651,7 @@ const S = {
   boardRank:{width:32,fontSize:18,textAlign:"center"},
   empty:{textAlign:"center",color:"#aaa",fontSize:14,marginTop:40},
   onboardingWelcome:{minHeight:"100dvh",background:"#fff",color:"#2B1D2F",display:"flex",justifyContent:"center",fontFamily:"inherit"},
-  onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"clamp(42px,8vh,76px) 24px max(24px,env(safe-area-inset-bottom))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
+  onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(42px,8dvh,76px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
   onboardingWelcomeCopy:{width:"100%",maxWidth:410,textAlign:"center",position:"relative",zIndex:1},
   onboardingEyebrow:{display:"block",fontSize:12,fontWeight:800,letterSpacing:"0.18em",color:"#9A5CAF",marginBottom:10},
   onboardingTitle:{fontSize:"clamp(42px,11vw,58px)",lineHeight:.98,fontWeight:850,letterSpacing:"-0.055em",color:"#3B0A4A",margin:"0 0 20px"},
@@ -13445,12 +11662,12 @@ const S = {
   onboardingNextButtonDisabled:{background:"#E8DEE9",color:"#9A8D9D",cursor:"not-allowed",boxShadow:"none"},
   onboardingNextArrow:{fontSize:22,lineHeight:1,marginTop:-1},
   onboardingActions:{width:"100%",maxWidth:410,display:"flex",alignItems:"stretch",gap:10,marginTop:16},
-  onboardingBackButton:{flex:"0 0 116px",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
+  onboardingBackButton:{flex:"0 0 clamp(88px,27vw,116px)",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
   onboardingBackArrow:{fontSize:21,lineHeight:1,marginTop:-2},
-  onboardingQuestionInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"clamp(30px,5vh,52px) 24px max(24px,env(safe-area-inset-bottom))",display:"flex",flexDirection:"column",alignItems:"center"},
+  onboardingQuestionInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(30px,5dvh,52px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center"},
   onboardingQuestionCopy:{width:"100%",maxWidth:410,textAlign:"center"},
   onboardingQuestionTitle:{fontSize:"clamp(24px,5.8vw,29px)",lineHeight:1.18,fontWeight:850,letterSpacing:"-0.03em",color:"#3B0A4A",margin:0},
-  onboardingQuestionMascotWrap:{width:"100%",height:320,display:"flex",alignItems:"flex-end",justifyContent:"center",margin:"12px 0 14px",overflow:"hidden"},
+  onboardingQuestionMascotWrap:{width:"100%",height:"clamp(150px,34dvh,320px)",display:"flex",alignItems:"flex-end",justifyContent:"center",margin:"12px 0 14px",overflow:"hidden"},
   onboardingQuestionMascot:{display:"block",width:"min(100%,320px)",height:"100%",objectFit:"contain",objectPosition:"center bottom",mixBlendMode:"multiply"},
   onboardingOptions:{width:"100%",maxWidth:410,display:"flex",flexDirection:"column",gap:9},
   onboardingOption:{width:"100%",minHeight:50,padding:"10px 14px 10px 17px",border:"1.5px solid #E5D8E9",borderRadius:14,background:"#fff",color:"#3D3041",display:"flex",alignItems:"center",justifyContent:"space-between",gap:14,fontSize:15,fontWeight:700,textAlign:"left",cursor:"pointer",boxShadow:"0 2px 8px rgba(59,10,74,.045)",WebkitTapHighlightColor:"transparent"},
@@ -13471,5 +11688,5 @@ const S = {
   recBox:{background:"#FBF7FC",border:"1px solid #E8DDEB",borderRadius:12,padding:"12px",margin:"4px 0 8px",textAlign:"left"},
   recHint:{fontSize:11,color:"#888",margin:"0 0 8px",lineHeight:1.5},
   recSelect:{width:"100%",padding:"10px",border:"1.5px solid #E8DDEB",borderRadius:10,fontSize:13,marginBottom:8,outline:"none",background:"var(--sg-theme-neutral,#fff)",color:"#333"},
-  toast:{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:"#1a1a2e",color:"#fff",padding:"10px 20px",borderRadius:24,fontSize:13,fontWeight:500,boxShadow:"0 4px 16px rgba(0,0,0,0.2)",zIndex:400,whiteSpace:"nowrap"},
+  toast:{position:"fixed",left:"50%",transform:"translateX(-50%)",background:"#1a1a2e",color:"#fff",padding:"10px 20px",borderRadius:24,fontSize:13,fontWeight:500,boxShadow:"0 4px 16px rgba(0,0,0,0.2)",zIndex:400},
 };
