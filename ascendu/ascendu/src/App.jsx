@@ -5466,53 +5466,101 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
-function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave }) {
-  useEffect(()=>{
-    const elements=[document.documentElement,document.body];
-    const previous=elements.map(el=>({overflow:el.style.overflow,overscrollBehavior:el.style.overscrollBehavior}));
-    elements.forEach(el=>{el.style.overflow="hidden";el.style.overscrollBehavior="none";});
-    return()=>elements.forEach((el,index)=>Object.assign(el.style,previous[index]));
-  },[]);
+function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave, onRemove }) {
+  const dialogRef=useRef(null);
+  const headingRef=useRef(null);
+  const removeConfirmRef=useRef(null);
   const [customColourOpen,setCustomColourOpen]=useState(false);
-  const [label,setLabel]=useState(subject?.label||""); const [emoji,setEmoji]=useState(subject?.emoji||"📝");
-  const [color,setColor]=useState(subject?.color||"#00FF8E"); const [err,setErr]=useState("");
-  const handle=()=>{
+  const [label,setLabel]=useState(subject?.label||"");
+  const [emoji,setEmoji]=useState(subject?.emoji||"📝");
+  const [color,setColor]=useState(subject?.color||"#00FF8E");
+  const [err,setErr]=useState("");
+  const [confirmRemove,setConfirmRemove]=useState(false);
+  const [busy,setBusy]=useState(false);
+
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    dialog.showModal();
+    headingRef.current.focus();
+    return ()=>{if(dialog.open)dialog.close();};
+  },[]);
+
+  useEffect(()=>{
+    if(confirmRemove)removeConfirmRef.current?.focus();
+  },[confirmRemove]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if(busy||confirmRemove)return;
     const t=capitalizeSubjectLabel(label);
-    if(!t){setErr("Enter a name");return;}
-    if(t.length>18){setErr("Max 18 chars");return;}
-    if(existing.some(s=>s.id!==subject?.id&&s.label.toLowerCase()===t.toLowerCase())){setErr("Already exists");return;}
-    if(subject)onSave({...subject,label:t,emoji,color});
-    else onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
-  };
+    if(!t){setErr("Enter a name.");return;}
+    if(t.length>18){setErr("Use 18 characters or fewer.");return;}
+    if(existing.some(item=>item.id!==subject?.id&&item.label.toLowerCase()===t.toLowerCase())){
+      setErr("A subject with that name already exists.");return;
+    }
+    setErr("");setBusy(true);
+    const saved=subject
+      ? await onSave({...subject,label:t,emoji,color})
+      : await onAdd({id:"custom_"+Date.now(),label:t,emoji,color});
+    if(saved){onClose();return;}
+    setBusy(false);setErr("Couldn’t save the subject. Try again.");
+  }
+
+  async function remove() {
+    if(!onRemove||busy)return;
+    setErr("");setBusy(true);
+    if(await onRemove(subject.id)){onClose();return;}
+    setBusy(false);setErr("Couldn’t remove the subject. Try again.");
+  }
+
   return (
-    <div style={am.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={am.modal} className="sg-pop-anim sg-add-subject-modal" onClick={e=>e.stopPropagation()}>
-        <h3 style={am.title}>{subject?"Edit subject":"Add subject"}</h3>
-        <input style={{...am.input,...(err?am.inputErr:{})}} placeholder="e.g. Chemistry"
-          value={label} onChange={e=>{setLabel(e.target.value);setErr("");}}
-          onKeyDown={e=>e.key==="Enter"&&handle()} autoFocus maxLength={19}/>
-        {err&&<p style={am.err}>{err}</p>}
-        <p style={am.lbl}>Emoji</p>
-        <div style={am.emojiGrid}>{EMOJI_OPTIONS.map(em=>(
-          <button key={em} style={{...am.emojiBtn,...(emoji===em?am.emojiOn:{})}} onClick={()=>setEmoji(em)}>{em}</button>
-        ))}</div>
-        <p style={am.lbl}>Colour</p>
-        <div style={am.colorRow}>{COLOR_OPTIONS.map(c=>(
-          <button key={c} aria-label={`Select colour ${c}`} aria-pressed={color.toLowerCase()===c.toLowerCase()} style={{...am.swatch,background:c,...(color.toLowerCase()===c.toLowerCase()?am.swatchOn:{})}} onClick={()=>{setColor(c);setCustomColourOpen(false);}}/>
-        ))}<button type="button" aria-label="Choose custom colour" aria-expanded={customColourOpen} title="Choose custom colour" onClick={()=>setCustomColourOpen(open=>!open)} style={{...am.swatch,background:'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)',border:0,padding:0,appearance:'none',flexShrink:0,aspectRatio:'1',borderRadius:'50%',overflow:'hidden',clipPath:'circle(50%)'}}/></div>
-        {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
-        <div style={{display:"flex",gap:8,marginTop:20}}>
-          <button style={am.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={{...am.addBtn,background:color}} onClick={handle}>{subject?"Save changes":"Add"}</button>
-        </div>
-      </div>
-    </div>
+    <dialog ref={dialogRef} className="sg-add-subject-modal lumora-subject-dialog"
+      aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}
+      onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose();}}>
+      <form className="lumora-subject-form" onSubmit={submit}>
+        <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
+          {subject?"Edit subject":"Add subject"}
+        </h2>
+        {confirmRemove?<div className="lumora-subject-confirm">
+          <p ref={removeConfirmRef} tabIndex={-1}><strong>Remove {subject.label}?</strong></p>
+          <p>Your past study sessions will stay in your history.</p>
+          <div className="lumora-subject-form-actions">
+            <button type="button" style={am.cancelBtn} disabled={busy}
+              onClick={()=>{setConfirmRemove(false);setErr("");headingRef.current.focus();}}>Keep subject</button>
+            <button type="button" className="lumora-subject-remove" disabled={busy} onClick={remove}>Remove subject</button>
+          </div>
+        </div>:<>
+          <label htmlFor="lumora-subject-name" style={am.lbl}>Name</label>
+          <input id="lumora-subject-name" style={{...am.input,...(err?am.inputErr:{})}} placeholder="e.g. Chemistry"
+            disabled={busy} value={label} onChange={event=>{setLabel(event.target.value);setErr("");}} maxLength={18}/>
+          <p style={am.lbl}>Emoji</p>
+          <div role="group" aria-label="Subject emoji" style={am.emojiGrid}>{EMOJI_OPTIONS.map(em=>(
+            <button type="button" key={em} aria-pressed={emoji===em} disabled={busy}
+              style={{...am.emojiBtn,...(emoji===em?am.emojiOn:{})}} onClick={()=>setEmoji(em)}>{em}</button>
+          ))}</div>
+          <p style={am.lbl}>Colour</p>
+          <div role="group" aria-label="Subject colour" style={am.colorRow}>{COLOR_OPTIONS.map(c=>(
+            <button type="button" key={c} aria-label={"Select colour "+c} disabled={busy}
+              aria-pressed={color.toLowerCase()===c.toLowerCase()} style={{...am.swatch,background:c,...(color.toLowerCase()===c.toLowerCase()?am.swatchOn:{})}}
+              onClick={()=>{setColor(c);setCustomColourOpen(false);}}/>
+          ))}<button type="button" aria-label="Choose custom colour" aria-expanded={customColourOpen} disabled={busy}
+            onClick={()=>setCustomColourOpen(open=>!open)}
+            style={{...am.swatch,background:"conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"}}/></div>
+          {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
+          <div className="lumora-subject-form-actions">
+            <button type="button" style={am.cancelBtn} disabled={busy} onClick={onClose}>Cancel</button>
+            <button type="submit" className="lumora-subject-submit" style={am.addBtn} disabled={busy}>{busy?"Saving…":subject?"Save changes":"Add subject"}</button>
+          </div>
+          {onRemove&&<button type="button" className="lumora-subject-remove-link" disabled={busy}
+            onClick={()=>{setConfirmRemove(true);setErr("");}}>Remove subject</button>}
+        </>}
+        {err&&<p role="alert" style={am.err}>{err}</p>}
+      </form>
+    </dialog>
   );
 }
 
 const am = {
-  overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300,padding:20},
-  modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:20,padding:"24px 20px",width:"100%",maxWidth:340,maxHeight:"calc(100dvh - 40px)",overflowY:"auto",overscrollBehavior:"contain",boxShadow:"0 8px 32px rgba(0,0,0,0.18)"},
   title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:"0 0 14px"},
   lbl:{fontSize:12,fontWeight:600,color:"#888",margin:"12px 0 6px"},
   input:{display:"block",width:"100%",padding:"10px 12px",border:"1.5px solid #E0E8DC",borderRadius:10,fontSize:14,outline:"none",boxSizing:"border-box"},
@@ -5525,7 +5573,7 @@ const am = {
   swatch:{width:28,height:28,borderRadius:"50%",border:"2px solid transparent",cursor:"pointer"},
   swatchOn:{border:"3px solid #1a1a2e",transform:"scale(1.2)"},
   cancelBtn:{flex:1,padding:"11px 0",background:"#f5f5f5",border:"none",borderRadius:12,fontSize:14,fontWeight:600,color:"#666",cursor:"pointer"},
-  addBtn:{flex:2,padding:"11px 0",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",cursor:"pointer"},
+  addBtn:{flex:2,padding:"11px 0",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",background:"var(--sg-theme-accent-strong,#63317D)",cursor:"pointer"},
 };
 
 // ── Coin Shop ─────────────────────────────────────────────────────────────────
@@ -9459,11 +9507,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const showToastRef=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
-  const [editMode,setEditMode]=useState(false);
   const [editingSubject,setEditingSubject]=useState(null);
-  const [pendingSubjectDelete,setPendingSubjectDelete]=useState(null);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
-  const [subjScrollRef] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
+  const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
@@ -10561,23 +10607,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     navigateOnboarding(0);
   };
   const changeSubject=id=>{if(running)return;setSubject(id);lsSetR(LS_SUBJECT,id);};
-  const addSubject=s=>{
-    const normalized={...s,label:capitalizeSubjectLabel(s.label)};
-    const u=[...subjects,normalized];setSubjects(u);lsSet(LS_SUBJECTS,u);
-    fbSavePrefs(user,{subjects:u});
-    setShowAddModal(false);showToast(`✅ ${normalized.emoji} ${normalized.label} added`);
-  };
-  const updateSubject=updated=>{
-    const next=subjects.map(item=>item.id===updated.id?updated:item);
+  const saveSubjects=async next=>{
+    if(!await fbSavePrefs(user,{subjects:next}))return false;
     setSubjects(next);lsSet(LS_SUBJECTS,next);
-    fbSavePrefs(user,{subjects:next});
-    setEditingSubject(null);showToast(`${updated.emoji} ${updated.label} updated`);
+    return true;
   };
-  const removeSubject=id=>{
-    if(subjects.length<=1){showToast("Need at least one subject");return;}
-    const u=subjects.filter(s=>s.id!==id);setSubjects(u);lsSet(LS_SUBJECTS,u);
-    fbSavePrefs(user,{subjects:u});
-    if(subject===id){setSubject(u[0].id);lsSetR(LS_SUBJECT,u[0].id);}
+  const addSubject=async added=>{
+    if(!await saveSubjects([...subjects,added]))return false;
+    showToast(added.emoji+" "+added.label+" added");
+    return true;
+  };
+  const updateSubject=async updated=>{
+    if(!await saveSubjects(subjects.map(item=>item.id===updated.id?updated:item)))return false;
+    showToast(updated.emoji+" "+updated.label+" updated");
+    return true;
+  };
+  const removeSubject=async id=>{
+    const next=subjects.filter(item=>item.id!==id);
+    if(!next.length||!await saveSubjects(next))return false;
+    if(subject===id){setSubject(next[0].id);lsSetR(LS_SUBJECT,next[0].id);}
+    return true;
   };
   const switchMode=m=>{if(running)return;setMode(m);setElapsed(0);lsSetR(LS_MODE,m);};
 
@@ -11069,8 +11118,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode}/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showAddModal&&<AddSubjectModal onAdd={addSubject} onClose={()=>setShowAddModal(false)} existing={subjects}/>}
-      {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
-      {pendingSubjectDelete&&<div style={am.overlay} role="presentation" onClick={()=>setPendingSubjectDelete(null)}><div role="alertdialog" aria-modal="true" aria-labelledby="delete-subject-title" style={{...am.modal,maxWidth:320}} onClick={event=>event.stopPropagation()}><h3 id="delete-subject-title" style={am.title}>Remove {pendingSubjectDelete.label}?</h3><p style={{fontSize:13,lineHeight:1.5,color:"#685B70"}}>This subject will be removed from your list.</p><div style={{display:"flex",gap:8,marginTop:18}}><button type="button" style={am.cancelBtn} onClick={()=>setPendingSubjectDelete(null)}>Cancel</button><button type="button" style={{...am.addBtn,background:"#A34D44"}} onClick={()=>{removeSubject(pendingSubjectDelete.id);setPendingSubjectDelete(null);}}>Remove subject</button></div></div></div>}
+      {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject}
+        onRemove={subjects.length>1?removeSubject:null} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
@@ -11206,21 +11255,21 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           {tab==="timer"&&<>
-            <div className={`sg-view-anim lumora-focus-view${timerStyle==="standard"&&mode==="stopwatch"?" lumora-focus-stopwatch":""}`} key="view-timer">
+            <div className="sg-view-anim lumora-focus-view">
               <div className="lumora-focus-controls">
                 {/* Studying now — passive accountability */}
                 <StudyingNow presence={presence} currentUser={user}/>
 
                 {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
                 <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
-                  <button style={S.modePickBtn} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
+                  <button style={S.modePickBtn} type="button" aria-expanded={modePickerOpen} aria-controls={modePickerOpen?"lumora-timer-modes":undefined} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
                     <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
                     <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
                   </button>
                   {modePickerOpen && (
                     <>
                       <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
-                      <div style={S.modePop} className="sg-pop-anim">
+                      <div id="lumora-timer-modes" style={S.modePop} className="sg-pop-anim">
                         {[["timer","⏳","Timer","Count down and plant when done"],
                           ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
                           ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
@@ -11246,78 +11295,79 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   )}
                 </div>
 
-                {timerStyle==="pomodoro"&&<section style={S.pomodoroSetup} aria-label="Pomodoro settings">
-                  <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
-                    {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
-                      aria-pressed={pomodoro.preset===preset.id}
-                      onClick={()=>{
-                        const values=preset.id==="custom"
-                          ? {preset:"custom"}
-                          : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
-                        setPomodoroConfig(values);
-                      }}>{preset.label}</button>)}
-                  </div>
-                  <div className="sg-pomo-grid">
-                    <div className="sg-pomo-field">
-                      <label htmlFor="sg-pomo-focus">Focus</label>
-                      <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
-                        disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
-                        aria-label="Focus interval in minutes"
-                        onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
+                {timerStyle==="pomodoro"&&<details className="lumora-pomodoro-settings">
+                  <summary>Pomodoro settings</summary>
+                  <section style={S.pomodoroSetup} aria-label="Pomodoro settings">
+                    <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
+                      {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
+                        aria-pressed={pomodoro.preset===preset.id}
+                        onClick={()=>{
+                          const values=preset.id==="custom"
+                            ? {preset:"custom"}
+                            : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
+                          setPomodoroConfig(values);
+                        }}>{preset.label}</button>)}
                     </div>
-                    <div className="sg-pomo-field">
-                      <label htmlFor="sg-pomo-break">Break</label>
-                      <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
-                        disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
-                        aria-label="Break interval in minutes"
-                        onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
+                    <div className="sg-pomo-grid">
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-focus">Focus</label>
+                        <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
+                          disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
+                          aria-label="Focus interval in minutes"
+                          onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
+                      </div>
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-break">Break</label>
+                        <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
+                          disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
+                          aria-label="Break interval in minutes"
+                          onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
+                      </div>
+                      <div className="sg-pomo-field">
+                        <label htmlFor="sg-pomo-rounds">Rounds</label>
+                        <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
+                          aria-label="Number of focus rounds"
+                          onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
+                          {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
+                        </select>
+                      </div>
                     </div>
-                    <div className="sg-pomo-field">
-                      <label htmlFor="sg-pomo-rounds">Rounds</label>
-                      <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
-                        aria-label="Number of focus rounds"
-                        onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
-                        {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
-                      </select>
+                    <div style={S.pomodoroOptions}>
+                      <label style={S.pomodoroOption}>
+                        <input type="checkbox" checked={pomodoro.autoStartNext}
+                          onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
+                        Auto-start next focus
+                      </label>
+                      <label style={S.pomodoroOption}>
+                        <input type="checkbox" checked={pomodoro.intervalCues}
+                          onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
+                        Vibrate at intervals
+                      </label>
                     </div>
-                  </div>
-                  <div style={S.pomodoroOptions}>
-                    <label style={S.pomodoroOption}>
-                      <input type="checkbox" checked={pomodoro.autoStartNext}
-                        onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
-                      Auto-start next focus
-                    </label>
-                    <label style={S.pomodoroOption}>
-                      <input type="checkbox" checked={pomodoro.intervalCues}
-                        onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
-                      Vibrate at intervals
-                    </label>
-                  </div>
-                </section>}
+                  </section>
+                </details>}
 
-                {/* Subject pills — label moved into the row, actions shrunk to icons */}
-                <div className="lumora-subject-scroll-wrap" style={S.subjScrollWrap}>
-                  <div className="sg-subject-scroll" style={S.subjScroll} ref={subjScrollRef}>
-                    {subjects.map(s=>{
-                      const sel = subject===s.id;
-                      return (
-                        <div key={s.id} style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0}}>
-                          <button
-                            style={{...S.subjPill,...(sel?{borderColor:s.color,background:s.color+"18",color:s.color,fontWeight:700}:{})}}
-                            onClick={()=>changeSubject(s.id)}>
-                            <span style={{...S.subjDot,background:s.color}}/>
-                            <span style={{fontSize:15}}>{s.emoji}</span>
-                            <span style={{fontSize:14}}>{s.label}</span>
-                          </button>
-                          {editMode&&<button type="button" style={S.subjectEditAction} onClick={()=>setEditingSubject(s)} aria-label={`Edit ${s.label}`} title={`Edit ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/></svg></button>}
-                          {editMode&&subjects.length>1&&<button type="button" style={S.subjectRemoveAction} onClick={()=>setPendingSubjectDelete(s)} aria-label={`Remove ${s.label}`} title={`Remove ${s.label}`}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v7m4-7v7M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button>}
-                        </div>
-                      );
+                <div className="lumora-subject-toolbar">
+                  <div className="sg-subject-scroll" ref={subjScrollRef} role="group" aria-label="Subjects"
+                    data-more-left={!subjectScrollEdge.atStart} data-more-right={!subjectScrollEdge.atEnd}>
+                    {subjects.map(item=>{
+                      const selected=subject===item.id;
+                      return <button key={item.id} type="button" aria-pressed={selected}
+                        style={{...S.subjPill,"--lumora-subject-accent":item.color}}
+                        onClick={()=>changeSubject(item.id)} title={item.label}>
+                        <span aria-hidden="true" style={{...S.subjDot,background:item.color}}/>
+                        <span aria-hidden="true">{item.emoji}</span>
+                        <span className="lumora-subject-name">{item.label}</span>
+                      </button>;
                     })}
-                    <button style={S.subjAddPill} onClick={()=>setShowAddModal(true)} title="Add subject">＋</button>
-                    <button style={S.subjIconBtn} onClick={()=>setShowTargets(true)} title="Weekly targets">🎯</button>
-                    <button style={{...S.subjIconBtn,...(editMode?{color:"#E07B54",borderColor:"#E07B54"}:{})}}
-                      onClick={()=>setEditMode(e=>!e)} title={editMode?"Done editing":"Edit subjects"} aria-label={editMode?"Done editing subjects":"Edit subjects"}>{editMode?"✓":"✎"}</button>
+                  </div>
+                  <div className="lumora-subject-tools" role="group" aria-label="Subject actions">
+                    <button type="button" style={S.subjAddPill} onClick={()=>setShowAddModal(true)}
+                      aria-label="Add subject" title="Add subject">＋</button>
+                    <button type="button" style={S.subjIconBtn} onClick={()=>setShowTargets(true)}
+                      aria-label="Weekly targets" title="Weekly targets">🎯</button>
+                    <button type="button" style={S.subjIconBtn} onClick={()=>setEditingSubject(subjectObj)}
+                      aria-label={"Edit "+subjectObj.label} title={"Edit "+subjectObj.label}>✎</button>
                   </div>
                 </div>
               </div>
@@ -11328,7 +11378,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div style={S.todayWrap} className="lumora-today-wrap">
                   <div style={S.todayLabel}>TODAY</div>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
-                    <div className="lumora-today-time" style={{...S.todayTime,color:todaySecs>0?subjectObj.color:"#ccc"}}>
+                    <div className="lumora-today-time" style={S.todayTime}>
                       {todaySecs>0?fmtMins(todaySecs):"—"}
                     </div>
                     {streak>0 && (
@@ -11340,41 +11390,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </div>
 
                 {/* A calm, static learner stage keeps the focus tab distinct from StudyGrove. */}
-                <div style={S.plantStage} className="lumora-learner-stage">
-                  <div style={{...S.plantHalo,background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
-                  <div style={S.treeWrap} className="lumora-learner-art">
+                <div className="lumora-learner-stage">
+                  <div className="lumora-learner-halo" style={{background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
+                  <div className="lumora-learner-art">
                     {loginStageImage
                       ? STARTER_SKIN_IDS.includes(loginSkin.id)?<CharacterFullBody value={{...characterAvatar,model:loginSkin.id.endsWith("woman")?"woman":"man"}} stage={durationStageIndex} style={S.loginStageImage}/>:<ImageAsset src={loginStageImage} alt={`${loginSkin.name} ${loginSkin.progressionStages?.[durationStageIndex]||"stage preview"}`} fetchPriority="high" style={S.loginStageImage}/>
                       : <TreeSVG progress={0.85} color={subjectObj.color} paused={false} large skin={activeSkin} enhance={enhancements[activeSkin]||0}/>
                     }
                   </div>
-                  <div style={{...S.plantMound,background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
+                  <div className="lumora-learner-mound" style={{background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
                 </div>
 
-                {timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" style={{fontSize:11,textAlign:"center",color:"#706477",margin:"-2px 0 5px"}}>Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
-                <div style={S.timerCopy} className="lumora-timer-copy">
-                  <div className="lumora-timer-value" style={{...S.timerDisplay,color:subjectObj.color}}>
-                    {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
-                  </div>
-                  <div style={S.timerLabel}>
-                    {timerStyle==="pomodoro"
-                      ? `${pomodoro.plannedRounds} focus ${pomodoro.plannedRounds===1?"round":"rounds"} · ${pomodoro.breakLengthMinutes} min breaks`
-                      : mode==="timer"?"Set a duration and grow your learner":"Tap start — stopwatch counts up"}
-                  </div>
-                </div>
-                {timerStyle==="standard"&&mode==="timer"&&(
-                  <div style={S.durationSliderWrap} className="lumora-duration-control">
-                    <div style={S.durationScale}><span>5 min</span><span>3 hr</span></div>
-                    <input className="sg-duration-slider" type="range" min="5" max="180" step="5"
-                      value={Math.round(duration/60)} aria-label="Study duration in minutes"
-                      aria-valuetext={`${Math.round(duration/60)} minutes`}
-                      style={{"--sg-slider-color":subjectObj.color,"--sg-slider-progress":`${((duration/60-5)/175)*100}%`}}
-                      onChange={event=>{setDuration(Number(event.target.value)*60);setElapsed(0);}}/>
-                  </div>
-                )}
-                {otherTabActive && (
-                  <div style={S.otherTabBanner}>⏳ A session is already running in another tab</div>
-                )}
                 {/* Weekly target progress (only if set) */}
                 {targets[subject]>0 && (()=> {
                   const goalSecs = targets[subject]*3600;
@@ -11393,10 +11419,36 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               </div>
             </div>
             <div className="lumora-focus-action">
+              {timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" className="lumora-stage-progress">Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
+              <div className="lumora-timer-copy">
+                <div className="lumora-timer-value" style={S.timerDisplay}>
+                  {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
+                </div>
+                <div className="lumora-timer-description">
+                  {timerStyle==="pomodoro"
+                    ? `${pomodoro.plannedRounds} focus ${pomodoro.plannedRounds===1?"round":"rounds"} · ${pomodoro.breakLengthMinutes} min breaks`
+                    : mode==="timer"?"Set a duration and grow your learner":"Tap start — stopwatch counts up"}
+                </div>
+              </div>
+              {timerStyle==="standard"&&mode==="timer"&&(
+                <div style={S.durationSliderWrap} className="lumora-duration-control">
+                  <div style={S.durationScale}><span>5 min</span><span>3 hr</span></div>
+                  <input className="sg-duration-slider" type="range" min="5" max="180" step="5"
+                    value={Math.round(duration/60)} aria-label="Study duration in minutes"
+                    aria-valuetext={`${Math.round(duration/60)} minutes`}
+                    style={{"--sg-slider-color":subjectObj.color,"--sg-slider-progress":`${((duration/60-5)/175)*100}%`}}
+                    onChange={event=>{setDuration(Number(event.target.value)*60);setElapsed(0);}}/>
+                </div>
+              )}
+
               <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
-                onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}>
-                {!LAUNCH_SERVICES_ENABLED?"Study session saving unavailable":otherTabActive?"⏳ Running elsewhere":timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
+                onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}
+                aria-describedby={otherTabActive||!LAUNCH_SERVICES_ENABLED?"lumora-study-status":undefined}>
+                {timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
               </button>
+              {(otherTabActive||!LAUNCH_SERVICES_ENABLED)&&<p id="lumora-study-status" className="lumora-study-status" role="status">
+                {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
+              </p>}
             </div>
           </>}
 
@@ -11463,8 +11515,6 @@ const S = {
   subjLabelRow:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
   subjLabelTitle:{fontSize:12,fontWeight:700,color:"#888",textTransform:"uppercase",letterSpacing:"0.5px"},
   subjActionBtn:{fontSize:11,fontWeight:600,color:"#888",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DC",borderRadius:16,padding:"4px 10px",cursor:"pointer"},
-  subjScrollWrap:{position:"relative",marginBottom:14},
-  subjScroll:{display:"flex",gap:8,overflowX:"auto",padding:"0 2px 7px",WebkitOverflowScrolling:"touch",scrollBehavior:"smooth",cursor:"grab"},
   subjFadeL:{position:"absolute",left:0,top:0,bottom:6,width:24,background:"linear-gradient(to right,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjFadeR:{position:"absolute",right:0,top:0,bottom:6,width:24,background:"linear-gradient(to left,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjPill:{display:"flex",alignItems:"center",gap:7,padding:"12px 16px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#666",fontWeight:500,whiteSpace:"nowrap",transition:"all 0.15s"},
@@ -11478,26 +11528,17 @@ const S = {
   targetFill:{height:"100%",borderRadius:8,transition:"width 0.5s ease"},
   subjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",padding:"9px 4px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,cursor:"pointer"},
   subjectBtnActive:{fontWeight:600},
-  subjectEditAction:{width:30,height:30,border:0,borderRadius:9,background:"var(--sg-theme-accent-wash,#F0E7F5)",color:"var(--sg-theme-accent-strong,#63317D)",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
-  subjectRemoveAction:{width:30,height:30,border:0,borderRadius:9,background:"#FAEBE8",color:"#A34D44",cursor:"pointer",display:"grid",placeItems:"center",flexShrink:0},
   addSubjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"9px 4px",border:"1.5px dashed #C8D8C4",background:"var(--sg-theme-neutral,#f9fbf8)",borderRadius:12,cursor:"pointer",fontSize:20,color:"#888",minHeight:56},
-  plantStage:{position:"relative",zIndex:1,flex:"1 1 auto",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end",margin:"8px 0 2px",minHeight:272},
-  plantHalo:{position:"absolute",top:24,left:"50%",transform:"translateX(-50%)",width:240,height:240,borderRadius:"50%",pointerEvents:"none"},
-  plantMound:{position:"absolute",bottom:2,left:"50%",transform:"translateX(-50%)",width:165,height:43,borderRadius:"50%",pointerEvents:"none"},
-  treeWrap:{position:"relative",display:"flex",flexDirection:"column",alignItems:"center",transform:"scale(1.22)",transformOrigin:"bottom center"},
   loginStageImage:{width:182,height:228,objectFit:"contain",objectPosition:"center bottom",filter:"drop-shadow(0 11px 13px rgba(29,49,35,.18))"},
   todayWrap:{position:"relative",zIndex:3,display:"flex",flexDirection:"column",alignItems:"center",marginBottom:2},
-  todayLabel:{fontSize:10,fontWeight:700,color:"#bbb",letterSpacing:"1.6px",textTransform:"uppercase"},
+  todayLabel:{fontSize:10,fontWeight:700,letterSpacing:"1.6px",textTransform:"uppercase"},
   todayTime:{fontSize:26,fontWeight:800,letterSpacing:"-0.5px",transition:"color 0.3s"},
   streakChip:{fontSize:12.5,fontWeight:800,color:"#B0B8B0",background:"#F5F7F2",border:"1.5px solid #E8ECE6",borderRadius:14,padding:"3px 9px",letterSpacing:"-0.2px",transition:"all 0.3s"},
   streakChipLit:{color:"#B8741A",background:"linear-gradient(180deg,#FFF4E0,#FFE9C4)",borderColor:"#F4C04B"},
-  timerCopy:{flexShrink:0},
   timerDisplay:{textAlign:"center",fontSize:48,fontWeight:800,letterSpacing:"-2px",margin:"0 0 4px"},
-  timerLabel:{textAlign:"center",fontSize:13,color:"#888",marginBottom:0},
   durationSliderWrap:{width:"min(100%,330px)",margin:"0 auto 18px",padding:"4px 3px 6px"},
   durationScale:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,fontSize:10.5,color:"#A3AAA1",marginBottom:11},
   plantBtn:{display:"block",width:"100%",marginTop:8,padding:"16px 0",border:"none",borderRadius:16,fontSize:17,fontWeight:800,color:"#fff",cursor:"pointer",boxShadow:"0 4px 20px rgba(0,0,0,0.15)",letterSpacing:"-0.3px"},
-  otherTabBanner:{textAlign:"center",fontSize:12.5,fontWeight:600,color:"#8A6D2F",background:"#FFF6E0",border:"1px solid #F0DFA0",borderRadius:12,padding:"9px 12px",marginBottom:10},
   // ── Calm Focus layout ──
   segWrap:{display:"flex",gap:3,background:"var(--sg-theme-control-track,#EAF0E8)",borderRadius:22,padding:3,marginBottom:12},
   segBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:20,fontSize:13,fontWeight:700,color:"#8A968A",cursor:"pointer",transition:"all 0.2s"},
@@ -11512,7 +11553,7 @@ const S = {
   pomodoroOptions:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginTop:9},
   pomodoroOption:{display:"inline-flex",alignItems:"center",gap:6,minHeight:32,fontSize:10.5,fontWeight:650,color:"#68736A",cursor:"pointer"},
   subjIconBtn:{display:"flex",alignItems:"center",justifyContent:"center",width:44,padding:"12px 0",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#888",fontSize:16,flexShrink:0},
-  focusCore:{flex:1,display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
+  focusCore:{display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
   focusMeta:{display:"flex",alignItems:"center",justifyContent:"center",gap:16,marginTop:14,flexWrap:"wrap"},
   focusMetaItem:{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#999",fontWeight:600},
   metaTrack:{width:54,height:5,background:"#EEF2EC",borderRadius:6,overflow:"hidden"},
