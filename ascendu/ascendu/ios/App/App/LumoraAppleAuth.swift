@@ -8,7 +8,7 @@ import UIKit
 final class LumoraAppleAuth: CAPPlugin, CAPBridgedPlugin {
     let identifier = "LumoraAppleAuth"
     let jsName = "LumoraAppleAuth"
-    let pluginMethods = [CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise)]
 
     private var authorization: AppleAuthorization?
 

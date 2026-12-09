@@ -36,15 +36,7 @@ workflows:
       - name: Compile iOS application
         script: |
           cd ascendu/ascendu
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          bash scripts/build-ios-simulator.sh
 
       - name: Verify simulator app resources
         script: |
@@ -56,9 +48,16 @@ workflows:
           cd ascendu/ascendu
           bash scripts/check-ios-launch.sh
 
+      - name: Stage verified App Preview
+        script: |
+          cd ascendu/ascendu
+          mkdir -p build/app-preview
+          mv build/Build/Products/Debug-iphonesimulator/App.app build/app-preview/App.app
+
     artifacts:
+      - ascendu/ascendu/build/simulator-check/xcodebuild.log
       - ascendu/ascendu/build/simulator-check/boot-*.log
       - ascendu/ascendu/build/simulator-check/startup.log
       - ascendu/ascendu/build/simulator-check/launch.png
-      - ascendu/ascendu/build/Build/Products/**/*.app
+      - ascendu/ascendu/build/app-preview/App.app
 

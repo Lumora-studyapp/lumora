@@ -14,7 +14,7 @@ class LumoraViewController: CAPBridgeViewController {
 final class LumoraGoogleAuth: CAPPlugin, CAPBridgedPlugin {
     let identifier = "LumoraGoogleAuth"
     let jsName = "LumoraGoogleAuth"
-    let pluginMethods = [CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise)]
 
     private var signingIn = false
 
