@@ -81,14 +81,13 @@ body { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 .lumora-timer-description,
-.lumora-study-status,
 .lumora-stage-progress {
   text-align: center;
   font-size: 12px;
   line-height: 1.35;
   color: var(--sg-theme-text, #392b42);
 }
-.lumora-stage-progress, .lumora-study-status { font-size: 11px; margin: 0; }
+.lumora-stage-progress { font-size: 11px; margin: 0; }
 .sg-shell .lumora-focus-action .lumora-duration-control { box-sizing: border-box; margin: 0 !important; padding-block: 0; }
 .lumora-duration-control > div { margin-bottom: 0 !important; color: var(--sg-theme-text, #392b42) !important; }
 

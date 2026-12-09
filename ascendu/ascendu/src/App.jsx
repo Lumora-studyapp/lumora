@@ -11424,11 +11424,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div className="lumora-timer-value" style={S.timerDisplay}>
                   {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
                 </div>
-                <div className="lumora-timer-description">
-                  {timerStyle==="pomodoro"
-                    ? `${pomodoro.plannedRounds} focus ${pomodoro.plannedRounds===1?"round":"rounds"} · ${pomodoro.breakLengthMinutes} min breaks`
-                    : mode==="timer"?"Set a duration and grow your learner":"Tap start — stopwatch counts up"}
-                </div>
+                {otherTabActive||!LAUNCH_SERVICES_ENABLED
+                  ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
+                    {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
+                  </div>
+                  : <div className="lumora-timer-description">
+                    {timerStyle==="pomodoro"
+                      ? (pomodoro.plannedRounds===1?"1 focus round":pomodoro.plannedRounds+" focus rounds")+" · "+pomodoro.breakLengthMinutes+" min breaks"
+                      : mode==="timer"?"Set a duration and grow your learner":"Counts up until you end the session"}
+                  </div>}
               </div>
               {timerStyle==="standard"&&mode==="timer"&&(
                 <div style={S.durationSliderWrap} className="lumora-duration-control">
@@ -11446,9 +11450,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 aria-describedby={otherTabActive||!LAUNCH_SERVICES_ENABLED?"lumora-study-status":undefined}>
                 {timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
               </button>
-              {(otherTabActive||!LAUNCH_SERVICES_ENABLED)&&<p id="lumora-study-status" className="lumora-study-status" role="status">
-                {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
-              </p>}
             </div>
           </>}
 
