@@ -4,7 +4,7 @@ import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
-import { useState, useEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
 import { createPortal } from "react-dom";
 import ImageAsset from "./ImageAsset.jsx";
 import AvatarArt from "./AvatarArt";
@@ -170,21 +170,8 @@ export const APP_CSS = `
   box-sizing:border-box;
   overflow:hidden;
   padding:max(17px,calc(env(safe-area-inset-top) + 12px)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
-  background:radial-gradient(ellipse at 58% 62%,#e8ddf0 0%,#f3edf7 44%,#faf7fc 100%);
+  background:linear-gradient(180deg,#faf7fc,#f4edf7 55%,#ebdff2);
   color:#342038;
-}
-.lumora-auth-stage::before {
-  content:"";
-  position:absolute;
-  z-index:0;
-  width:min(800px,125vw);
-  aspect-ratio:1;
-  left:50%;
-  top:4%;
-  transform:translateX(-50%);
-  border-radius:50%;
-  background:radial-gradient(circle,rgba(119,78,147,.12) 0%,rgba(159,128,179,.06) 38%,transparent 69%);
-  pointer-events:none;
 }
 .lumora-auth-art {
   position:absolute;
@@ -5466,6 +5453,40 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
+function SubjectManager({subjects,selected,onSelect,onEdit,onAdd,onTargets,onClose}) {
+  const dialogRef=useRef(null);
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    dialog.showModal();
+    return ()=>{if(dialog.open)dialog.close();};
+  },[]);
+  return <dialog ref={dialogRef} className="lumora-subject-dialog" aria-labelledby="manage-subjects-title"
+    onCancel={event=>{event.preventDefault();onClose();}}
+    onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
+    <div className="lumora-subject-form">
+      <header className="lumora-subject-manager-heading">
+        <h2 id="manage-subjects-title">Subjects</h2>
+        <button type="button" autoFocus className="lumora-subject-manager-close" aria-label="Close subjects" onClick={onClose}>×</button>
+      </header>
+      <ul className="lumora-subject-manager-list">
+        {subjects.map(item=><li key={item.id}>
+          <button type="button" className="lumora-subject-manager-item" aria-pressed={item.id===selected}
+            onClick={()=>onSelect(item.id)}>
+            <span aria-hidden="true">{item.emoji}</span><span>{item.label}</span>
+            {item.id===selected&&<span aria-hidden="true">✓</span>}
+          </button>
+          <button type="button" className="lumora-subject-manager-edit" aria-label={"Edit "+item.label}
+            onClick={()=>onEdit(item)}>Edit</button>
+        </li>)}
+      </ul>
+      <div className="lumora-subject-manager-actions">
+        <button type="button" onClick={onAdd}>＋ Add subject</button>
+        <button type="button" onClick={onTargets}>Weekly targets</button>
+      </div>
+    </div>
+  </dialog>;
+}
+
 function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave, onRemove }) {
   const dialogRef=useRef(null);
   const headingRef=useRef(null);
@@ -8603,6 +8624,15 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
   );
 }
 
+function LoadingBrand({message}) {
+  return <div className="lumora-loading-screen" role="status" aria-label={message}>
+    <div className="lumora-loading-brand">
+      <img src="/apple-touch-icon.png" alt="" width="32" height="32" fetchPriority="high"/>
+      <strong>Lumora</strong>
+    </div>
+  </div>;
+}
+
 function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onBack, onDone, onSwitchAccount }) {
   const isLinkFlow=flow==="link";
   const [name,setName]=useState(()=>isLinkFlow?auth.currentUser?.email||"":"");
@@ -8617,7 +8647,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [recQ,setRecQ]=useState(RECOVERY_QUESTIONS[0]);
   const [recA,setRecA]=useState("");
   // Forgot-password flow
-  const [mode,setMode]=useState("login"); // "login" | "forgot"
+  const [mode,setMode]=useState("login");
+  const appleEntry=useRef(null);
+  const appleHeading=useRef(null);
+  useEffect(()=>{
+    if(mode==="apple")appleHeading.current?.focus({preventScroll:true});
+  },[mode]);
   const [fpStep,setFpStep]=useState(1);   // 1=enter username, 2=answer+newpass
   const [fpQuestion,setFpQuestion]=useState("");
   const [fpAnswer,setFpAnswer]=useState("");
@@ -8803,6 +8838,32 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     );
   }
 
+  if(mode==="apple"){
+    const goBack=()=>{
+      setMode("login");setErr("");
+      requestAnimationFrame(()=>appleEntry.current?.focus({preventScroll:true}));
+    };
+    return <main className="lumora-auth-stage lumora-apple-stage">
+      <section className="lumora-auth-panel lumora-apple-panel" aria-labelledby="lumora-apple-title">
+        <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
+        <h1 id="lumora-apple-title" className="lumora-auth-title" ref={appleHeading} tabIndex={-1}>Continue with Apple</h1>
+        <p className="lumora-apple-copy">Use your Apple Account to sign in. Apple may offer to share your email or keep it private with Hide My Email.</p>
+        <p className="lumora-apple-copy"><strong>Already have a Lumora account?</strong> Use your usual sign-in method first, then link Apple in Account settings to keep your progress together.</p>
+        {err&&<p className="lumora-auth-message is-error" role="alert">{err}</p>}
+        {APPLE_SIGN_IN_ENABLED
+          ? <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
+              aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
+              <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
+            </button>
+          : <p className="lumora-apple-status" role="status">Apple sign-in is unavailable in this build. You can continue with email or Google.</p>}
+        <button type="button" className="lumora-auth-footer-link lumora-apple-back" disabled={loading} onClick={goBack}>Back to sign-in</button>
+        <nav className="launch-legal" aria-label="Account information">
+          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><a href={deletionPath()}>Delete account</a>
+        </nav>
+      </section>
+    </main>;
+  }
+
   return (
     <main className="lumora-auth-stage">
       <ImageAsset className="lumora-auth-art" src={ONBOARDING_ACCOUNT_IMAGE} alt="" fetchPriority="high" aria-hidden="true"/>
@@ -8858,11 +8919,11 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             ? providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"
             : "Continue with Google"}</span>
         </button>
-        {APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple" onClick={()=>socialSignIn("apple")}
-          disabled={loading||providerLinked("apple.com")}>
-          <span>{isLinkFlow
-            ? providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"
-            : "Continue with Apple"}</span>
+        {!isLinkFlow&&<button type="button" className="lumora-auth-provider" ref={appleEntry}
+          onClick={()=>{setMode("apple");setErr("");}} disabled={loading}>Continue with Apple</button>}
+        {isLinkFlow&&APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple"
+          onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
+          {providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}
         </button>}
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
@@ -9508,6 +9569,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [showComplete,setShowComplete]=useState(null);
   const [showAddModal,setShowAddModal]=useState(false);
   const [editingSubject,setEditingSubject]=useState(null);
+  const [subjectManagerOpen,setSubjectManagerOpen]=useState(false);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
   const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
@@ -9719,16 +9781,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return ()=>{active=false;unsubscribe();};
   },[authHydrationAttempt]);
 
-  // Lumora uses a single light appearance across the app and backgrounds.
-  useEffect(()=>{
-    const pageBackground=onboardingStep?"#fff":renderedBackgroundAppearance.baseColor;
+  // Match the document and status bar to the surface currently in view.
+  useLayoutEffect(()=>{
+    const accountSurface=!authReady||ageGate||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
+    const pageBackground=accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme", "light");
-    document.documentElement.style.background=pageBackground;
-    document.body.style.background=pageBackground;
-    document.body.style.transition = "background 0.25s ease";
-    const themeMeta=document.querySelector('meta[name="theme-color"]');
-    if(themeMeta)themeMeta.setAttribute("content",pageBackground);
-  },[renderedBackgroundAppearance,user,onboardingStep]);
+    document.documentElement.style.backgroundColor=pageBackground;
+    document.body.style.backgroundColor=pageBackground;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content",pageBackground);
+  },[authReady,ageGate,prefsReady,renderedBackgroundAppearance,user,onboardingStep]);
 
   useEffect(()=>{
     const media=window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -11002,17 +11063,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[history, streak, decorations, subjects, user, prefsReady]);
 
+  useLayoutEffect(()=>{
+    const strip=subjScrollRef.current;
+    const selected=strip?.querySelector('[aria-pressed="true"]');
+    if(!selected)return;
+    const bounds=strip.getBoundingClientRect();
+    const chip=selected.getBoundingClientRect();
+    if(chip.right>bounds.right-4)strip.scrollLeft+=chip.right-bounds.right+4;
+    else if(chip.left<bounds.left+4)strip.scrollLeft+=chip.left-bounds.left-4;
+  },[subject,subjects,prefsReady,tab,running,paused,subjScrollRef]);
+
   if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
-  if(!authReady)return (
-    <div className="sg-shell" data-lumora-auth-loading style={appBackgroundStyle} data-background={renderedBackgroundId}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme}/>
-      <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
-        <div style={{display:"flex",alignItems:"center",gap:8,fontSize:24,fontWeight:800,color:"var(--sg-theme-accent-strong,#2D6A4F)"}}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:28,height:28,flexShrink:0,overflow:"hidden",borderRadius:6,background:"var(--sg-theme-accent)"}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high" style={{display:"block",width:28,height:28,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</div>
-      </div>
-    </div>
-  );
+  if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   if(onboardingStep)return (
     <>
@@ -11071,9 +11134,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user&&accountHydrationError)return (
-    <div className="sg-shell" style={appBackgroundStyle}>
+    <div className="sg-shell lumora-auth-shell" style={appBackgroundStyle}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
       <main className="lumora-auth-stage">
         <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
           <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
@@ -11087,9 +11149,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user)return (
-    <div ref={onboardingMotion.ref} className="sg-shell" style={{margin:"0 auto"}}>
+    <div ref={onboardingMotion.ref} className="sg-shell lumora-auth-shell" style={{margin:"0 auto"}}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
       <LoginScreen flow="create" initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
     </div>
   );
@@ -11097,26 +11158,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Firestore is the account source of truth. Keep account-scoped controls
   // behind a short loading shell so a previous user's cached wallet, skins or
   // subjects can never flash or be acted on while the new account hydrates.
-  if(!prefsReady)return (
-    <div ref={onboardingMotion.ref} className="sg-shell" style={appBackgroundStyle}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} animationMode={animationMode}/>
-      <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
-        <div style={{width:"100%",maxWidth:300,textAlign:"center"}}>
-          <div role="status" style={{fontSize:14,fontWeight:700,color:"var(--sg-theme-muted,#788177)",marginBottom:18}}>Loading your saved workspace…</div>
-          <div className="sg-skeleton" style={{height:14,width:"42%",margin:"0 auto 10px"}}/>
-          <div className="sg-skeleton" style={{height:54,width:"100%",marginBottom:8}}/>
-          <div className="sg-skeleton" style={{height:54,width:"100%"}}/>
-        </div>
-      </div>
-    </div>
-  );
+  if(!prefsReady)return <LoadingBrand message="Loading your saved workspace"/>;
 
   return (
-    <div ref={onboardingMotion.ref} className={tab==="timer"&&!running&&!paused?"sg-shell lumora-focus-shell":"sg-shell"} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
+    <div ref={onboardingMotion.ref} className={tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell"} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode}/>
+      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
+      {subjectManagerOpen&&<SubjectManager subjects={subjects} selected={subject}
+        onSelect={id=>{changeSubject(id);setSubjectManagerOpen(false);}}
+        onEdit={item=>{setSubjectManagerOpen(false);setEditingSubject(item);}}
+        onAdd={()=>{setSubjectManagerOpen(false);setShowAddModal(true);}}
+        onTargets={()=>{setSubjectManagerOpen(false);setShowTargets(true);}}
+        onClose={()=>setSubjectManagerOpen(false)}/>}
       {showAddModal&&<AddSubjectModal onAdd={addSubject} onClose={()=>setShowAddModal(false)} existing={subjects}/>}
       {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject}
         onRemove={subjects.length>1?removeSubject:null} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
@@ -11361,14 +11415,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                       </button>;
                     })}
                   </div>
-                  <div className="lumora-subject-tools" role="group" aria-label="Subject actions">
-                    <button type="button" style={S.subjAddPill} onClick={()=>setShowAddModal(true)}
-                      aria-label="Add subject" title="Add subject">＋</button>
-                    <button type="button" style={S.subjIconBtn} onClick={()=>setShowTargets(true)}
-                      aria-label="Weekly targets" title="Weekly targets">🎯</button>
-                    <button type="button" style={S.subjIconBtn} onClick={()=>setEditingSubject(subjectObj)}
-                      aria-label={"Edit "+subjectObj.label} title={"Edit "+subjectObj.label}>✎</button>
-                  </div>
+                  <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
+                    aria-haspopup="dialog" onClick={()=>setSubjectManagerOpen(true)}><span aria-hidden="true">···</span></button>
                 </div>
               </div>
 
@@ -11520,7 +11568,6 @@ const S = {
   subjFadeR:{position:"absolute",right:0,top:0,bottom:6,width:24,background:"linear-gradient(to left,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjPill:{display:"flex",alignItems:"center",gap:7,padding:"12px 16px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#666",fontWeight:500,whiteSpace:"nowrap",transition:"all 0.15s"},
   subjDot:{width:8,height:8,borderRadius:"50%",flexShrink:0},
-  subjAddPill:{display:"flex",alignItems:"center",padding:"12px 16px",border:"1.5px dashed var(--sg-theme-border,#C8D8C4)",background:"transparent",borderRadius:24,cursor:"pointer",color:"var(--sg-theme-accent-strong,#7AA56B)",fontWeight:600,whiteSpace:"nowrap",flexShrink:0},
   targetCard:{background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"12px 14px",marginBottom:12,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},
   targetTop:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
   targetLabel:{fontSize:12,fontWeight:600,color:"#888"},
@@ -11553,7 +11600,6 @@ const S = {
   pomodoroSetup:{background:"rgba(255,255,255,.72)",border:"1px solid #E1E9DE",borderRadius:14,padding:"9px 10px 10px",marginBottom:12},
   pomodoroOptions:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginTop:9},
   pomodoroOption:{display:"inline-flex",alignItems:"center",gap:6,minHeight:32,fontSize:10.5,fontWeight:650,color:"#68736A",cursor:"pointer"},
-  subjIconBtn:{display:"flex",alignItems:"center",justifyContent:"center",width:44,padding:"12px 0",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#888",fontSize:16,flexShrink:0},
   focusCore:{display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
   focusMeta:{display:"flex",alignItems:"center",justifyContent:"center",gap:16,marginTop:14,flexWrap:"wrap"},
   focusMetaItem:{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#999",fontWeight:600},

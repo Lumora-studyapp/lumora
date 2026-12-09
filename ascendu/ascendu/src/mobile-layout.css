@@ -33,6 +33,72 @@ body { margin: 0; }
 .sg-shell .sg-main-menu-button { width: 36px !important; height: 36px !important; }
 .sg-shell .sg-main-nav { padding-top: 6px !important; padding-bottom: 6px !important; }
 .sg-shell .sg-main-nav-button { min-height: 40px; padding-top: 7px !important; padding-bottom: 7px !important; }
+/* The login stage owns its entire gradient. It also pads its own safe area. */
+.sg-shell.lumora-auth-shell {
+  width: 100%;
+  max-width: none !important;
+  padding: 0;
+  border: 0 !important;
+  background: #faf7fc !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.sg-shell.lumora-auth-shell::before { content: none; }
+
+@media (max-width: 699px), (pointer: coarse) {
+  /* Let the same scene reach the display edge and sit behind the status bar. */
+  .sg-shell.lumora-workspace-shell {
+    width: 100%;
+    max-width: none !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .sg-shell.lumora-workspace-shell::before,
+  .sg-shell.lumora-workspace-shell .sg-main-header::before { content: none; }
+  .sg-shell.lumora-workspace-shell .sg-main-header {
+    border: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.lumora-auth-stage.lumora-apple-stage .lumora-apple-panel { padding-block: 22px; margin-block: auto; }
+.lumora-apple-copy {
+  margin: 12px 0;
+  color: #4d3d53;
+  font-size: 14px;
+  line-height: 1.48;
+  text-align: left;
+}
+.lumora-apple-status {
+  padding: 12px;
+  border-radius: 12px;
+  background: #f1e8f6;
+  color: #4d3d53;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lumora-apple-stage .lumora-apple-button {
+  display: block;
+  width: min(100%, 240px);
+  min-height: 44px;
+  margin: 16px auto 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+  cursor: pointer;
+}
+.lumora-apple-button img { display: block; max-width: 100%; height: 44px; margin: auto; object-fit: contain; }
+.lumora-apple-button:disabled { opacity: .6; cursor: wait; }
+.lumora-apple-stage .lumora-apple-back { min-height: 44px; font-size: 13px; }
+.lumora-auth-stage .lumora-auth-provider { min-height: 44px; }
+
 .sg-shell.lumora-focus-shell {
   height: 100vh;
   height: 100dvh;
@@ -130,19 +196,26 @@ body { margin: 0; }
 }
 .lumora-subject-toolbar .sg-subject-scroll[data-more-left="true"] { --lumora-list-fade-start: 12px; }
 .lumora-subject-toolbar .sg-subject-scroll[data-more-right="true"] { --lumora-list-fade-end: 12px; }
-.lumora-subject-tools { flex: 0 0 auto; display: flex; gap: 4px; padding-block: 2px; }
 .sg-shell .lumora-subject-toolbar button {
   box-sizing: border-box;
   flex-shrink: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 10px;
   border-radius: 12px !important;
 }
-.sg-shell .lumora-subject-tools button {
-  display: inline-grid;
+.sg-shell .lumora-subject-toolbar .lumora-subject-manage {
+  display: grid;
   place-items: center;
-  width: 42px;
+  margin-block: 2px;
+  width: 44px;
+  min-width: 44px;
   padding: 0;
+  border: 1px solid var(--sg-theme-border, #ded2e7);
+  background: var(--sg-theme-panel-solid, #f5eff8);
+  color: var(--sg-theme-accent-strong, #63317d);
+  font-size: 22px;
+  font-weight: 800;
+  cursor: pointer;
 }
 .sg-shell .lumora-subject-toolbar .sg-subject-scroll button {
   max-width: 100%;
@@ -174,6 +247,52 @@ body { margin: 0; }
 }
 .lumora-subject-dialog::backdrop { background: rgb(23 12 34 / 52%); }
 .lumora-subject-form { box-sizing: border-box; padding: 18px; }
+.lumora-subject-manager-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.lumora-subject-manager-heading h2 { margin: 0; font-size: 20px; }
+.lumora-subject-manager-close,
+.lumora-subject-manager-edit,
+.lumora-subject-manager-actions button {
+  min-height: 44px;
+  border: 1px solid var(--sg-theme-border, #ded2e7);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--sg-theme-accent-strong, #63317d);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lumora-subject-manager-close { min-width: 44px; font-size: 20px; }
+.lumora-subject-manager-edit { padding: 0 10px; font-size: 13px; }
+.lumora-subject-manager-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lumora-subject-manager-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.lumora-subject-manager-item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--sg-theme-text, #392b42);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lumora-subject-manager-item[aria-pressed="true"] {
+  border-color: var(--sg-theme-border, #ded2e7);
+  background: var(--sg-theme-accent-wash, #efe3f5);
+  font-weight: 750;
+}
+.lumora-subject-manager-item span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lumora-subject-manager-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.lumora-subject-manager-actions button { padding: 6px; font-size: 13px; background: var(--sg-theme-panel-solid, #fff); }
 .lumora-subject-form label { display: block; }
 .lumora-subject-form :is(label, p) { color: var(--sg-theme-text, #392b42); }
 .sg-shell[data-background] .lumora-subject-dialog .lumora-subject-submit { background: var(--sg-theme-accent-strong, #63317d) !important; color: #fff !important; }

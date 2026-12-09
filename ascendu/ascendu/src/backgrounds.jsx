@@ -776,6 +776,7 @@ export function BackgroundArtwork({
   const style = useMemo(() => ({
     "--sg-bg-gradient": background.gradient,
     "--sg-bg-base": background.baseColor,
+    "--sg-workspace-surface": background.shellSurface,
     "--sg-bg-photo-opacity": background.imageOpacity ?? .44,
     "--sg-bg-photo-opacity-mobile": background.imageOpacityMobile ?? Math.min(.64,(background.imageOpacity ?? .44)+.1),
     "--sg-bg-photo-preview-opacity": background.imagePreviewOpacity ?? .9,
@@ -820,7 +821,7 @@ export function BackgroundArtwork({
   );
 }
 
-export function BackgroundLayer({ backgroundId, theme = "light", focusMode = false, animationMode = "device" }) {
+export function BackgroundLayer({ backgroundId, theme = "light", focusMode = false, animationMode = "device", workspace = false }) {
   const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
   const lowPower = useMemo(() => {
     if (typeof navigator === "undefined") return false;
@@ -841,7 +842,7 @@ export function BackgroundLayer({ backgroundId, theme = "light", focusMode = fal
     lowPower={animationMode==="device"&&lowPower}
     animationMode={animationMode}
     imagePriority="high"
-    className="sg-background-home"
+    className={workspace?"sg-background-home sg-background-workspace":"sg-background-home"}
   />;
   return typeof document!=="undefined"?createPortal(artwork,document.body):artwork;
 }
@@ -1118,6 +1119,12 @@ export const BACKGROUND_CSS = `
 }
 .sg-background-art--full.sg-background-home[data-background-mode="dark"]::after {
   background:rgba(8,10,17,.025);
+}
+@media (max-width: 699px), (pointer: coarse) {
+  .sg-background-art--full.sg-background-home.sg-background-workspace::after {
+    background: var(--sg-workspace-surface);
+    opacity: .94;
+  }
 }
 .sg-background-art--compact { border-radius: inherit; }
 .sg-bg-photo {
