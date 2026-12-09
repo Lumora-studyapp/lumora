@@ -151,13 +151,27 @@ const REFERRAL_OPTIONS = [
 export const APP_CSS = `
 .lumora-onboarding-stage { overflow-x:clip; background:#fff; }
 .lumora-onboarding-slide { min-height:100dvh; }
-.lumora-onboarding-slide[data-motion="on"] button {
-  transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease,transform 100ms ease;
-}
-.lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.985); }
 .lumora-onboarding-slide :is(h1,h2,h3)[tabindex="-1"]:focus { outline:none; }
-@media (prefers-reduced-motion: reduce) {
-  .lumora-onboarding-slide button { transition:none!important; transform:none!important; }
+@media (prefers-reduced-motion: no-preference) {
+  .lumora-onboarding-slide[data-motion="on"] button {
+    transition:background-color 110ms ease-out,border-color 110ms ease-out,box-shadow 110ms ease-out,transform 95ms ease-out;
+  }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.98); }
+  .lumora-onboarding-slide[data-motion="on"] button:is([role="radio"],[role="checkbox"]) > span:last-child {
+    transform:scale(.92);
+    transition:transform 125ms ease-out,background-color 125ms ease-out,border-color 125ms ease-out;
+  }
+  .lumora-onboarding-slide[data-motion="on"] button[aria-checked="true"] > span:last-child { transform:scale(1); }
+  .lumora-onboarding-slide[data-motion="on"] .lumora-onboarding-arrow { transition:transform 130ms ease-out; }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:is(:hover,:focus-visible) .lumora-onboarding-arrow { transform:translateX(2px); }
+  .lumora-onboarding-slide[data-motion="on"] button:enabled:is(:hover,:focus-visible) .lumora-onboarding-arrow.is-back { transform:translateX(-2px); }
+  .lumora-onboarding-slide[data-motion="on"] .lumora-onboarding-illustration {
+    animation:lumora-illustration-enter 240ms cubic-bezier(.2,.75,.25,1) both;
+  }
+  @keyframes lumora-illustration-enter {
+    from { transform:translateY(6px); opacity:.82; }
+    to { transform:translateY(0); opacity:1; }
+  }
 }
 .lumora-auth-stage {
   position:relative;
@@ -5453,11 +5467,13 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
-function SubjectManager({subjects,selected,onSelect,onEdit,onAdd,onTargets,onClose}) {
+function SubjectManager({subjects,selected,focusEditId,onSelect,onEdit,onAdd,onTargets,onClose}) {
   const dialogRef=useRef(null);
-  useEffect(()=>{
+  const editTriggerRef=useRef(null);
+  useLayoutEffect(()=>{
     const dialog=dialogRef.current;
     dialog.showModal();
+    editTriggerRef.current?.focus();
     return ()=>{if(dialog.open)dialog.close();};
   },[]);
   return <dialog ref={dialogRef} className="lumora-subject-dialog" aria-labelledby="manage-subjects-title"
@@ -5476,7 +5492,7 @@ function SubjectManager({subjects,selected,onSelect,onEdit,onAdd,onTargets,onClo
             {item.id===selected&&<span aria-hidden="true">✓</span>}
           </button>
           <button type="button" className="lumora-subject-manager-edit" aria-label={"Edit "+item.label}
-            onClick={()=>onEdit(item)}>Edit</button>
+            ref={item.id===focusEditId?editTriggerRef:null} onClick={()=>onEdit(item)}>Edit</button>
         </li>)}
       </ul>
       <div className="lumora-subject-manager-actions">
@@ -5487,7 +5503,7 @@ function SubjectManager({subjects,selected,onSelect,onEdit,onAdd,onTargets,onClo
   </dialog>;
 }
 
-function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave, onRemove }) {
+function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=null, onSave, onRemove }) {
   const dialogRef=useRef(null);
   const headingRef=useRef(null);
   const removeConfirmRef=useRef(null);
@@ -5536,8 +5552,8 @@ function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave, onRem
 
   return (
     <dialog ref={dialogRef} className="sg-add-subject-modal lumora-subject-dialog"
-      aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}
-      onClick={event=>{if(!busy&&event.target===event.currentTarget)onClose();}}>
+      aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}
+      onClick={event=>{if(!busy&&event.target===event.currentTarget)onCancel();}}>
       <form className="lumora-subject-form" onSubmit={submit}>
         <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
           {subject?"Edit subject":"Add subject"}
@@ -5569,7 +5585,7 @@ function AddSubjectModal({ onAdd, onClose, existing, subject=null, onSave, onRem
             style={{...am.swatch,background:"conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"}}/></div>
           {customColourOpen&&<SubjectColourPicker color={color} onChange={setColor}/>}
           <div className="lumora-subject-form-actions">
-            <button type="button" style={am.cancelBtn} disabled={busy} onClick={onClose}>Cancel</button>
+            <button type="button" style={am.cancelBtn} disabled={busy} onClick={onCancel}>Cancel</button>
             <button type="submit" className="lumora-subject-submit" style={am.addBtn} disabled={busy}>{busy?"Saving…":subject?"Save changes":"Add subject"}</button>
           </div>
           {onRemove&&<button type="button" className="lumora-subject-remove-link" disabled={busy}
@@ -8368,13 +8384,13 @@ function OnboardingWelcome({ onNext, onSignIn }) {
           </p>
         </div>
 
-        <div style={S.onboardingMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_WELCOME_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
         <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           <span>Next</span>
-          <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+          <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
         </button>
         {onSignIn&&<button type="button" style={{...S.linkBtn,marginTop:10}} onClick={onSignIn}>I already have an account</button>}
       </section>
@@ -8385,7 +8401,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
 function OnboardingBackButton({ onBack }) {
   return (
     <button type="button" onClick={onBack} style={S.onboardingBackButton} aria-label="Go back">
-      <span aria-hidden="true" style={S.onboardingBackArrow}>←</span>
+      <span aria-hidden="true" className="lumora-onboarding-arrow is-back" style={S.onboardingBackArrow}>←</span>
       <span>Back</span>
     </button>
   );
@@ -8412,7 +8428,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_EDUCATION_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8447,7 +8463,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!canContinue} onClick={continueOnboarding}
             style={{...S.onboardingNextButton,flex:1,...(!canContinue?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8468,7 +8484,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_REFERRAL_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8493,7 +8509,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8514,7 +8530,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           </h1>
         </div>
 
-        <div style={S.onboardingQuestionMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingQuestionMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_PROGRESS_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
@@ -8539,7 +8555,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8563,7 +8579,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
           <p style={{...S.onboardingBody,marginTop:8}}>Select all that apply.</p>
         </div>
 
-        <div style={{...S.onboardingQuestionMascotWrap,height:170,margin:"8px 0 10px"}} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={{...S.onboardingQuestionMascotWrap,height:170,margin:"8px 0 10px"}} aria-hidden="true">
           <ImageAsset src={ONBOARDING_GOALS_IMAGE} alt="" fetchPriority="high" style={{...S.onboardingQuestionMascot,width:"min(100%,220px)"}}/>
         </div>
 
@@ -8588,7 +8604,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
           <button type="button" disabled={!selection.length} onClick={()=>selection.length&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection.length?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -8608,7 +8624,7 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
             : "Create your account to save your progress and start learning."}</p>
         </div>
 
-        <div style={S.onboardingMascotWrap} aria-hidden="true">
+        <div className="lumora-onboarding-illustration" style={S.onboardingMascotWrap} aria-hidden="true">
           <ImageAsset src={ONBOARDING_FINISH_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
@@ -8616,7 +8632,7 @@ function OnboardingFinish({ onNext, onBack, isReplay=false }) {
           <OnboardingBackButton onBack={onBack}/>
           <button type="button" style={{...S.onboardingNextButton,flex:1}} onClick={onNext}>
             <span>{isReplay?"Review sign-in methods":"Continue to sign up"}</span>
-            <span aria-hidden="true" style={S.onboardingNextArrow}>→</span>
+            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
       </section>
@@ -9539,7 +9555,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
   const onboardingStepRef=useRef(onboardingStep);
   onboardingStepRef.current=onboardingStep;
-  const [onboardingDirection,setOnboardingDirection]=useState(1);
   const [onboardingAnswers,setOnboardingAnswers]=useState(()=>{
     const saved=lsGet(LS_ONBOARDING_ANSWERS,{});
     return {
@@ -9567,9 +9582,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [toast,setToast]=useState(null);
   const showToastRef=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
-  const [showAddModal,setShowAddModal]=useState(false);
-  const [editingSubject,setEditingSubject]=useState(null);
-  const [subjectManagerOpen,setSubjectManagerOpen]=useState(false);
+  const [subjectDialog,setSubjectDialog]=useState(null);
+  const closeSubjectDialog=()=>setSubjectDialog(null);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
   const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
@@ -9610,7 +9624,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [presence,setPresence]=useState([]);                        // accepted friends online now
   const [friendNetwork,setFriendNetwork]=useState({friends:[],incoming:[],outgoing:[],loading:true,error:""});
   const [friendNetworkAttempt,setFriendNetworkAttempt]=useState(0);
-  const [showTargets,setShowTargets]=useState(false);
   const [decorations,setDecorations]=useState(()=>lsGet(LS_DECOR,[]));   // owned decoration ids
   const [tasks,setTasks]=useState([]);
   const [tasksLoading,setTasksLoading]=useState(false);
@@ -10638,7 +10651,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     rewardCheckedWeekRef.current="";rewardClaimBusyRef.current=false;
     setPrefsReady(false);setUser(null);setRunning(false);setPaused(false);setElapsed(0);setDuration(25*60);
     setTimerStyle("standard");const freshPomo=createPomodoroState({});setPomodoro(freshPomo);pomodoroRef.current=freshPomo;
-    setSubjects(DEFAULT_SUBJECTS);setSubject("math");setCoins(0);setClaimedMilestoneRewards([]);setExams([]);setTargets({});
+    closeSubjectDialog();setSubjects(DEFAULT_SUBJECTS);setSubject("math");setCoins(0);setClaimedMilestoneRewards([]);setExams([]);setTargets({});
     setOwnedSkins(["default",...STARTER_SKIN_IDS]);setActiveSkin(DEFAULT_STARTER_SKIN);setStudioData(null);setWardrobe([]);setEnhancements({});
     setAnimationMode("device");setAdminRoleVerified(false);
     setPrivacyPrefs({sharePresence:false});
@@ -11165,15 +11178,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
-      {subjectManagerOpen&&<SubjectManager subjects={subjects} selected={subject}
-        onSelect={id=>{changeSubject(id);setSubjectManagerOpen(false);}}
-        onEdit={item=>{setSubjectManagerOpen(false);setEditingSubject(item);}}
-        onAdd={()=>{setSubjectManagerOpen(false);setShowAddModal(true);}}
-        onTargets={()=>{setSubjectManagerOpen(false);setShowTargets(true);}}
-        onClose={()=>setSubjectManagerOpen(false)}/>}
-      {showAddModal&&<AddSubjectModal onAdd={addSubject} onClose={()=>setShowAddModal(false)} existing={subjects}/>}
-      {editingSubject&&<AddSubjectModal key={editingSubject.id} subject={editingSubject} onSave={updateSubject}
-        onRemove={subjects.length>1?removeSubject:null} onClose={()=>setEditingSubject(null)} existing={subjects}/>}
+      {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
+        onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
+        onEdit={item=>setSubjectDialog({page:"edit",subject:item})}
+        onAdd={()=>setSubjectDialog({page:"add"})}
+        onTargets={()=>setSubjectDialog({page:"targets"})}
+        onClose={closeSubjectDialog}/>}
+      {subjectDialog?.page==="add"&&<AddSubjectModal onAdd={addSubject} onClose={closeSubjectDialog} existing={subjects}/>}
+      {subjectDialog?.page==="edit"&&<AddSubjectModal key={subjectDialog.subject.id} subject={subjectDialog.subject} onSave={updateSubject}
+        onRemove={subjects.length>1?removeSubject:null} onClose={closeSubjectDialog} existing={subjects}
+        onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
@@ -11227,7 +11241,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onBack={adminFromMenu?()=>{setShowAdmin(false);setAdminFromMenu(false);setShowMenu(true);}:null}/>}
       {showExamModal&&<ExamCountdownModal exams={exams} subjects={subjects} editIndex={editingAssessmentIndex}
         onSave={handleSaveExams} onClose={()=>{setShowExamModal(false);setEditingAssessmentIndex(null);}}/>}
-      {showTargets&&<WeeklyTargetsModal subjects={subjects} targets={targets} onSave={handleSaveTargets} onClose={()=>setShowTargets(false)}/>}
+      {subjectDialog?.page==="targets"&&<WeeklyTargetsModal subjects={subjects} targets={targets} onSave={handleSaveTargets} onClose={closeSubjectDialog}/>}
 
       {running||paused ? (
         <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
@@ -11255,7 +11269,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           <header className="sg-main-header" style={S.header}>
             <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</span>
-            <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div className="lumora-study-header-actions">
+              {tab==="timer"&&<span className="lumora-study-coins" title="Coin balance">
+                <span aria-hidden="true">🪙</span>
+                <span>{walletCoins.toLocaleString()}<span className="lumora-study-coins-unit"> coins</span></span>
+              </span>}
               <button
                 className="sg-main-menu-button"
                 onClick={()=>{setMenuAccountExpanded(false);setShowMenu(true);}}
@@ -11416,7 +11434,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                     })}
                   </div>
                   <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
-                    aria-haspopup="dialog" onClick={()=>setSubjectManagerOpen(true)}><span aria-hidden="true">···</span></button>
+                    aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
                 </div>
               </div>
 

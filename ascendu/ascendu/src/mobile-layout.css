@@ -31,6 +31,29 @@ body { margin: 0; }
 }
 .sg-shell .sg-main-header { padding-top: 8px !important; }
 .sg-shell .sg-main-menu-button { width: 36px !important; height: 36px !important; }
+.lumora-study-header-actions { display: flex; align-items: center; gap: 6px; }
+.lumora-study-coins {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--sg-theme-border, #e6d8ee);
+  border-radius: 999px;
+  background: var(--sg-theme-panel-solid, #faf4fc);
+  color: var(--sg-theme-text, #392b42);
+  font-size: 13px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lumora-study-coins-unit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .sg-shell .sg-main-nav { padding-top: 6px !important; padding-bottom: 6px !important; }
 .sg-shell .sg-main-nav-button { min-height: 40px; padding-top: 7px !important; padding-bottom: 7px !important; }
 /* The login stage owns its entire gradient. It also pads its own safe area. */

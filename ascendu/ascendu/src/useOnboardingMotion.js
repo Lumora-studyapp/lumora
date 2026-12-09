@@ -23,8 +23,8 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
       if (current.disabled || !current.step || !ref.current?.animate) return null;
       return ref.current.animate([
         {opacity: 1, transform: 'translateX(0)'},
-        {opacity: 0, transform: next ? `translateX(${-16 * direction.current}px)` : 'translateX(0)'},
-      ], {duration: 80, easing: 'ease-in', fill: 'forwards'});
+        {opacity: .18, transform: next ? `translateX(${-6 * direction.current}px)` : 'translateX(0)'},
+      ], {duration: 65, easing: 'ease-in', fill: 'forwards'});
     },
   });
 
@@ -48,9 +48,9 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
     }
     if (!disabled && (step || leaving) && node.animate) {
       entrance.current = node.animate([
-        {opacity: 0, transform: step ? `translateX(${16 * direction.current}px)` : 'translateX(0)'},
+        {opacity: 0, transform: step ? `translateX(${8 * direction.current}px)` : 'translateX(0)'},
         {opacity: 1, transform: 'translateX(0)'},
-      ], {duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)'});
+      ], {duration: 190, easing: 'cubic-bezier(.2,.75,.25,1)'});
     }
     return () => entrance.current?.cancel();
   }, [step, identity, disabled, ready]);
