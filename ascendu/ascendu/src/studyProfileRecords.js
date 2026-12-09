@@ -1,3 +1,4 @@
+import {shortTime} from "./statsModel.js";
 import {STUDY_WEEK_TIME_ZONE} from "./studyWeek.js";
 
 const dayFormatter=new Intl.DateTimeFormat("en-CA",{timeZone:STUDY_WEEK_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit"});
@@ -24,7 +25,7 @@ export function studyRecords(history){
   return [
     {label:"Longest streak",value:longest+" days",icon:"🔥"},
     {label:"Best focus day",value:Math.round(Math.max(0,...totals.values())/60)+" min",icon:"🌟"},
-    {label:"Total focus time",value:Math.round(sessions.reduce((sum,item)=>sum+Number(item.secs),0)/3600)+" h",icon:"⏳"},
+    {label:"Total focus time",value:shortTime(sessions.reduce((sum,item)=>sum+Number(item.secs),0)),icon:"⏳"},
     {label:"Sessions",value:String(sessions.length),icon:"📚"},
   ];
 }

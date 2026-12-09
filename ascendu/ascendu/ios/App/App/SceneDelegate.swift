@@ -2,6 +2,7 @@ import UIKit
 import Capacitor
 import GoogleSignIn
 #if DEBUG && targetEnvironment(simulator)
+import Security
 import WebKit
 #endif
 
@@ -53,6 +54,13 @@ private final class OnboardingCheckViewController: LumoraViewController {
         checkingOnboarding = true
 
         let report = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lumora-onboarding.txt")
+        let keychainStatus = Self.checkKeychain()
+        guard keychainStatus == errSecSuccess else {
+            let error = "Keychain check failed (OSStatus \(keychainStatus))"
+            try? error.write(to: report, atomically: true, encoding: .utf8)
+            NSLog("%@", error)
+            return
+        }
         Task { @MainActor in
             for _ in 0..<45 {
                 let status: String
@@ -71,6 +79,25 @@ private final class OnboardingCheckViewController: LumoraViewController {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
+    }
+
+    private static func checkKeychain() -> OSStatus {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.lumora.app.simulator-check",
+            kSecAttrAccount as String: UUID().uuidString,
+        ]
+        var item = query
+        item[kSecValueData as String] = Data([0])
+        let status = SecItemAdd(item as CFDictionary, nil)
+        guard status == errSecSuccess else { return status }
+        defer { SecItemDelete(query as CFDictionary) }
+
+        var read = query
+        read[kSecReturnData as String] = true
+        read[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        return SecItemCopyMatching(read as CFDictionary, &result)
     }
 
     private static let onboardingStatus = """

@@ -846,10 +846,9 @@ export function BackgroundLayer({ backgroundId, theme = "light", focusMode = fal
   return typeof document!=="undefined"?createPortal(artwork,document.body):artwork;
 }
 
-export function ShopCategoryTabs({ active, onTrees, onDecorations, onBackgrounds }) {
+export function ShopCategoryTabs({ active, onTrees, onBackgrounds }) {
   const items = [
     ["trees", "🧑‍🎓", "Skins", onTrees],
-    ["decorations", "🏫", "Classroom Decor", onDecorations],
     ["backgrounds", "◫", "Backgrounds", onBackgrounds],
   ];
   return <div className="sg-shop-category-tabs" role="tablist" aria-label="Shop categories">
@@ -917,7 +916,6 @@ export function BackgroundShop({
   onClose,
   onBack,
   onOpenTrees,
-  onOpenDecorations,
 }) {
   const ownedIds = normalizeOwnedBackgrounds(ownedBackgrounds);
   const [activeCollection, setActiveCollection] = useState("all");
@@ -997,7 +995,6 @@ export function BackgroundShop({
       <ShopCategoryTabs
         active="backgrounds"
         onTrees={onOpenTrees}
-        onDecorations={onOpenDecorations}
         onBackgrounds={() => {}}
       />
 
@@ -1546,7 +1543,7 @@ export const BACKGROUND_CSS = `
 .sg-background-art--low-power .sg-celestial-room-orbit-ring,
 .sg-background-art--low-power .sg-blossom-room-light,
 .sg-background-art--low-power .sg-bg-shooting-star { animation-play-state:paused!important; }
-.sg-shop-category-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4;padding:4;margin:0 0 11px;background:color-mix(in srgb,var(--sg-theme-panel-soft,#EEF3EB) 78%,transparent);border:1px solid color-mix(in srgb,var(--sg-theme-border,#DDE5DB) 72%,transparent);border-radius:13px}
+.sg-shop-category-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4;padding:4;margin:0 0 11px;background:color-mix(in srgb,var(--sg-theme-panel-soft,#EEF3EB) 78%,transparent);border:1px solid color-mix(in srgb,var(--sg-theme-border,#DDE5DB) 72%,transparent);border-radius:13px}
 .sg-shop-category-tab{min-width:0;min-height:40px;border:0;border-radius:10px;background:transparent;color:var(--sg-theme-muted,#7C887E);padding:8px 5px;font-size:10.5px;font-weight:700;cursor:pointer;display:flex;gap:4px;align-items:center;justify-content:center;white-space:nowrap}
 .sg-shop-category-tab:hover{color:var(--sg-theme-accent-strong,#2D6A4F);background:color-mix(in srgb,var(--sg-theme-highlight,#EEF6F0) 28%,transparent)}
 .sg-shop-category-tab--active{color:var(--sg-theme-accent-strong,#2D6A4F);background:linear-gradient(145deg,color-mix(in srgb,var(--sg-theme-highlight,#EEF6F0) 64%,var(--sg-theme-panel-solid,#fff)),color-mix(in srgb,var(--sg-theme-accent-2,#56B68B) 22%,var(--sg-theme-panel-solid,#fff)));box-shadow:inset 0 0 0 1px var(--sg-theme-border,#DDE5DB),0 3px 9px var(--sg-theme-shadow,rgba(35,58,42,.1))}

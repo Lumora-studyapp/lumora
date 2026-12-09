@@ -90,13 +90,13 @@ async function verifyOnboarding(udid) {
   for (let attempt = 0; attempt < 15; attempt++) {
     await sleep(3000);
     if (existsSync(statusFile)) status = readFileSync(statusFile, 'utf8').trim();
-    if (status === 'ready') break;
+    if (status === 'ready' || status.startsWith('Keychain check failed')) break;
   }
   writeFileSync(join(out, 'startup.log'), status + '\n');
   console.log('Onboarding check: ' + status);
   simctl(['io', udid, 'screenshot', screenshot]);
-  if (status !== 'ready') throw new Error('Lumora did not reach onboarding. See startup.log and launch.png.');
-  console.log('The onboarding Next button is visible in the iOS WebView.');
+  if (status !== 'ready') throw new Error('Lumora did not pass the simulator launch checks. See startup.log and launch.png.');
+  console.log('The simulator Keychain is accessible and onboarding is visible in the iOS WebView.');
 }
 
 mkdirSync(out, { recursive: true });

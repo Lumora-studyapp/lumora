@@ -28,6 +28,12 @@ final class LumoraGoogleAuth: CAPPlugin, CAPBridgedPlugin {
             GIDSignIn.sharedInstance.signIn(withPresenting: presenter) { result, error in
                 self.signingIn = false
                 if let error {
+                    let sdkError = error as NSError
+                    if sdkError.domain == "com.google.GIDSignIn", sdkError.code == -2 {
+                        call.reject("This build could not open the iOS Keychain for Google sign-in. Sign in with email or try a newer build.",
+                                    "NATIVE_GOOGLE_KEYCHAIN")
+                        return
+                    }
                     call.reject(error.localizedDescription, "NATIVE_GOOGLE_FAILED")
                     return
                 }

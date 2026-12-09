@@ -8,14 +8,14 @@ import StudyBarChart from './StudyBarChart.jsx';
 import './statsDashboard.css';
 import './statsNavigation.css';
 
-export default function StatsPage({user,initialHistory,destination="analytics",children,...props}) {
+export default function StatsPage({user,initialHistory,...props}) {
   const [history,setHistory]=useState(initialHistory),[error,setError]=useState(''),[retry,setRetry]=useState(0);
   useEffect(()=>{
     setError('');
     return onSnapshot(doc(db,'history',user),snap=>{setHistory(snap.data()?.sessions||[]);setError('');},()=>setError('Your latest study history could not be loaded. Retry to refresh these totals.'));
   },[user,retry]);
   return <>{error&&<div role="alert" className="sg-stats-error">{error}<button onClick={()=>setRetry(n=>n+1)}>Retry</button></div>}
-    {history===null||history===undefined?<p role="status">Loading your progress…</p>:destination==='garden'?<div className="sg-stats-dashboard"><header className="sg-stats-page-heading"><span className="sg-stats-eyebrow">YOUR STUDY SPACE</span><h1>Garden</h1><p>Your classroom grows with your study.</p></header>{typeof children==='function'?children(cleanSessions(history)):children}</div>:<StatsDashboard {...props} user={user} history={history}/>}</>;
+    {history===null||history===undefined?<p role="status">Loading your progress…</p>:<StatsDashboard {...props} user={user} history={history}/>}</>;
 }
 
 export function StatsDashboard({user,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,now=Date.now()}) {
