@@ -95,6 +95,11 @@ capacitor-cordova-android-plugins
 # Copied web assets
 app/src/main/assets/public
 
+# Local Firebase and signing inputs
+app/google-services.json
+*.keystore
+*.jks
+
 # Generated Config files
 app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json

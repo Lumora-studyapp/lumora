@@ -20,6 +20,7 @@ const { createAccountDeletion, assertAccountActive } = require("./accountDeletio
 const { createLaunchAccess, launchIdentity } = require("./launchAccess");
 const { createLaunchSessions } = require("./launchSessions");
 const { createLaunchEconomy } = require("./launchEconomy");
+const { createMobileRelease } = require("./mobileRelease");
 const crypto = require("node:crypto");
 
 initializeApp();
@@ -28,6 +29,7 @@ Object.assign(exports, createAccountDeletion(db, getAuth(), getStorage()));
 Object.assign(exports, createLaunchAccess(db));
 Object.assign(exports, createLaunchSessions(db));
 Object.assign(exports, createLaunchEconomy(db));
+Object.assign(exports, createMobileRelease(db, getAuth()));
 
 const RECOVERY_QUESTIONS = new Set([
   "What was the name of your first pet?",

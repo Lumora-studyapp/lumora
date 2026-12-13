@@ -1,0 +1,67 @@
+name: Mobile release validation
+
+on:
+  pull_request:
+    paths:
+      - 'ascendu/ascendu/**'
+      - 'codemagic.yaml'
+      - '.github/workflows/mobile-release-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ascendu/ascendu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build and test Android debug
+        run: |
+          npm ci
+          npm test
+          npm ci --prefix functions
+          node --test functions/test/mobileRelease.test.cjs
+          npm run build
+          npx --no-install cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ascendu/ascendu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build iOS simulator app and Live Activity
+        run: |
+          npm ci
+          npm run ios:check
+          npm run ios:configure
+          npm run build
+          npm run ios:sync
+          bash scripts/build-ios-simulator.sh
+          app=build/Build/Products/Debug-iphonesimulator/App.app
+          npm run ios:check -- "$app/Info.plist"
+          test -f "$app/PlugIns/LumoraLiveActivity.appex/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/PlugIns/LumoraLiveActivity.appex/Info.plist")" = com.lumorastudy.app.LiveActivity
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-compile-log
+          path: ascendu/ascendu/build/simulator-check/xcodebuild.log

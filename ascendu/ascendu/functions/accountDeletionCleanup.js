@@ -265,6 +265,16 @@ async function cleanupPage({ db, bucket, uid, state, pageSize }) {
       for (const name of personal) await db.recursiveDelete(db.collection(name).doc(key));
       await bucket.deleteFiles({ prefix: `study_profiles/${key}/`, versions: true });
     }
+    const pushDevices = await db.collection("mobile_push_devices").where("uid", "==", uid).limit(pageSize).get();
+    for (const entry of pushDevices.docs) {
+      await db.runTransaction(async tx => {
+        const current = await tx.get(entry.ref);
+        if (current.data()?.uid === uid) tx.delete(entry.ref);
+      });
+    }
+    if (pushDevices.size === pageSize) return { phase, cursor: null };
+    await db.collection("mobile_memberships").doc(uid).delete();
+    await db.collection("mobile_push_test_limits").doc(uid).delete();
     const launchAccount = db.collection("launch_accounts").doc(uid);
     const friendCode = (await launchAccount.get()).data()?.friendCode;
     if (validKey(friendCode)) await db.collection("launch_friend_codes").doc(friendCode).delete();

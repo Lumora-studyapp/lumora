@@ -28,6 +28,7 @@ function configure({ required }) {
 
   const xml = encoded ? Buffer.from(encoded, "base64").toString("utf8") : readFileSync(local, "utf8");
   const { client, reversed } = googleClientSettings(plist.parse(xml));
+  if (encoded) writeFileSync(local, xml);
   writeFileSync(generated, "LUMORA_IOS_GOOGLE_CLIENT_ID = " + client + "\nLUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID = " + reversed + "\n");
   console.log("iOS Google OAuth settings match the Lumora Firebase project and bundle ID.");
 }

@@ -8,6 +8,7 @@ import {
 } from "firebase/auth";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
+import { getAndroidGoogleToken, nativePlatform, pushAvailable, setNativeTimer, withPushDevice } from "./mobileRelease.js";
 import { getIOSAppleSignIn, revokeIOSAppleAuthorization } from "./iosAppleAuth.js";
 
 const RECEIPT_KEY = "accountDeletionReceipt";
@@ -87,6 +88,12 @@ function storePendingDeletion(value) {
 
 export async function finishLocalDeletion(receipt) {
   if (isIOSWebView && auth.currentUser) await clearStudy(auth.currentUser.uid);
+  if (isNativeApp()) {
+    void setNativeTimer(null).catch(() => {});
+    if (pushAvailable) void withPushDevice(sdk => sdk.deleteToken()).catch(() => {});
+    window.localStorage.removeItem("lumora_push_owner");
+    window.localStorage.removeItem("lumora_push_token");
+  }
   storePendingDeletion(null);
   rememberReceipt(receipt);
   clearLocalAccountData();
@@ -121,8 +128,12 @@ export async function signInForDeletion(identifier, password) {
   return signInWithEmailAndPassword(auth, email, password);
 }
 
+const nativeDeletionGoogleCredential = async () => nativePlatform === "android"
+  ? GoogleAuthProvider.credential(await getAndroidGoogleToken())
+  : getIOSGoogleCredential();
+
 export async function signInWithDeletionProvider(kind) {
-  if (isIOSWebView && kind === "google.com") return signInWithCredential(auth, await getIOSGoogleCredential());
+  if (kind === "google.com" && isNativeApp()) return signInWithCredential(auth, await nativeDeletionGoogleCredential());
   return signInWithPopup(auth, providerFor(kind), browserPopupRedirectResolver);
 }
 
@@ -139,8 +150,8 @@ export async function verifyDeletionIdentity(user, kind, password, { revokeApple
     return;
   }
   const provider = providerFor(kind);
-  const result = isIOSWebView && kind === "google.com"
-    ? await reauthenticateWithCredential(user, await getIOSGoogleCredential())
+  const result = isNativeApp() && kind === "google.com"
+    ? await reauthenticateWithCredential(user, await nativeDeletionGoogleCredential())
     : await reauthenticateWithPopup(user, provider, browserPopupRedirectResolver);
   if (result.user.uid !== user.uid) throw new Error("Verify the account you intend to delete.");
   if (kind !== "apple.com" || !revokeApple) return;

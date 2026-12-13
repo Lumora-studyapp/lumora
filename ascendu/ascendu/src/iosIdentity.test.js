@@ -37,6 +37,7 @@ const signingProfile = {
     "application-identifier": "EXAMPLETEAM.com.lumorastudy.app",
     "com.apple.developer.team-identifier": "EXAMPLETEAM",
     "get-task-allow": false,
+    "aps-environment": "production",
     "com.apple.developer.applesignin": ["Default"],
   },
 };
@@ -55,6 +56,7 @@ test("reject an incorrect, expired or device-specific signing profile", () => {
   assert.throws(() => checkProfile(withEntitlements({ "application-identifier": "EXAMPLETEAM.com.lumora.app" })), /must authorize com\.lumorastudy\.app/);
   assert.throws(() => checkProfile(withEntitlements({ "com.apple.developer.team-identifier": "OTHERTEAM" })), /Invalid Apple signing team/);
   assert.throws(() => checkProfile(withEntitlements({ "get-task-allow": true })), /App Store distribution/);
+  assert.throws(() => checkProfile(withEntitlements({ "aps-environment": "development" })), /Push Notifications/);
   assert.throws(() => checkProfile({ ...signingProfile, ProvisionedDevices: ["test-device"] }), /App Store distribution/);
   assert.throws(() => checkProfile({ ...signingProfile, ProvisionsAllDevices: true }), /App Store distribution/);
   assert.throws(() => checkProfile(withEntitlements({ "com.apple.developer.applesignin": [] })), /Sign in with Apple/);

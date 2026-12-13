@@ -133,7 +133,7 @@ export default function AccountDeletion() {
   const providers = [...new Set(user?.providerData.map(provider => provider.providerId) || [])]
     .filter(provider => Object.hasOwn(providerLabels, provider));
   // Try Apple first when it is linked so we can revoke its authorization.
-  const canVerifyOnDevice = kind => !isNativeApp() || (isIOSWebView && (kind === "google.com" || iosAppleSignInEnabled));
+  const canVerifyOnDevice = kind => !isNativeApp() || kind === "google.com" || (isIOSWebView && iosAppleSignInEnabled);
   const mustRevokeAppleOnDevice = isIOSWebView && iosAppleSignInEnabled && providers.includes("apple.com");
   const preferred = mustRevokeAppleOnDevice ? ["apple.com"]
     : providers.includes("apple.com") && !isNativeApp() ? ["apple.com", ...providers.filter(kind => kind !== "apple.com")] : providers;
@@ -190,7 +190,7 @@ export default function AccountDeletion() {
               }}/>
             : <AccountConfirmation
                 title="Delete your account?"
-                description="This permanently deletes your Lumora account, study history, and other account data. You can’t undo it."
+                description="This permanently deletes your Lumora account and study history. Cancel any active subscription in your app store to stop future charges."
                 cancelLabel="Keep account"
                 confirmLabel="Verify and delete"
                 destructive
