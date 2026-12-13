@@ -1,4 +1,8 @@
 dialog.lumora-confirmation {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
   box-sizing: border-box;
   width: min(390px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
