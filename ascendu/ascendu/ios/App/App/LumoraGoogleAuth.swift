@@ -55,7 +55,7 @@ final class LumoraGoogleAuth: CAPPlugin, CAPBridgedPlugin {
 final class LumoraStudyStore: CAPPlugin, CAPBridgedPlugin {
     let identifier = "LumoraStudyStore"
     let jsName = "LumoraStudyStore"
-    let pluginMethods = [CAPPluginMethod(name: "access", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "access", returnType: CAPPluginReturnPromise)]
     private let queue = DispatchQueue(label: "com.lumora.app.study-store")
 
     @objc func access(_ call: CAPPluginCall) {
