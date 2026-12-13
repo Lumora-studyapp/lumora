@@ -5,7 +5,10 @@ export const isNativeMobile = nativePlatform === "ios" || nativePlatform === "an
 export const pushAvailable = import.meta.env.VITE_LUMORA_PUSH === "true" && Capacitor.isPluginAvailable("FirebaseMessaging");
 export const testAdsAvailable = import.meta.env.MODE === "development" && import.meta.env.VITE_LUMORA_TEST_ADS === "true" && isNativeMobile && Capacitor.isPluginAvailable("AdMob");
 const storeKey = nativePlatform === "ios" ? import.meta.env.VITE_REVENUECAT_IOS_KEY : import.meta.env.VITE_REVENUECAT_ANDROID_KEY;
-export const membershipAvailable = isNativeMobile && import.meta.env.VITE_LUMORA_MEMBERSHIPS === "true" &&
+const suppliedTerms = import.meta.env.VITE_LUMORA_MEMBERSHIP_TERMS_URL?.trim();
+export const membershipTerms = suppliedTerms?.startsWith("https://") ? suppliedTerms
+  : nativePlatform === "ios" ? "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" : null;
+export const membershipAvailable = isNativeMobile && !!membershipTerms && import.meta.env.VITE_LUMORA_MEMBERSHIPS === "true" &&
   !!storeKey?.startsWith(nativePlatform === "ios" ? "appl_" : "goog_");
 const TimerActivity = registerPlugin("LumoraTimerActivity");
 const AndroidGoogleAuth = registerPlugin("LumoraAndroidGoogleAuth");

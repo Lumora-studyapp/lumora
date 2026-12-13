@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  enableTimerAlerts, membershipAvailable, pushAvailable, showTestAd, testAdsAvailable, withMembership,
+  enableTimerAlerts, membershipAvailable, membershipTerms, pushAvailable, showTestAd, testAdsAvailable, withMembership,
 } from "./mobileRelease.js";
 
-export default function MobileReleaseControls({ uid, currentUid, onTimerPermission, onRemoteNotifications, onTestPush, remoteEnabled }) {
+export default function MobileReleaseControls({ uid, currentUid, onTimerPermission, onRemoteNotifications,
+  onTestPush, remoteEnabled, readMembership }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [plans, setPlans] = useState([]);
+  const [activeMembership, setActiveMembership] = useState(false);
   const pending = useRef(false);
-  useEffect(() => { setPlans([]); setMessage(""); }, [uid]);
+  useEffect(() => { setPlans([]); setMessage(""); setActiveMembership(false); }, [uid]);
 
   const run = async (action, success) => {
     if (pending.current) return;
@@ -26,6 +28,10 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
     }
   };
   const purchase = action => withMembership(uid, action, currentUid);
+  const refreshMembership = async () => {
+    const result = await readMembership();
+    if (currentUid() === uid && result.ok) setActiveMembership(result.active === true);
+  };
 
   return <div className="launch-controls" style={{ maxHeight: "42vh", overflowY: "auto", flexShrink: 0 }}>
     <button type="button" disabled={busy} onClick={() => run(async () => {
@@ -41,8 +47,9 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
       onTestPush, "Test notification sent.",
     )}>Send test notification</button>}
     {membershipAvailable && uid && <>
+      {activeMembership && <p>Membership active</p>}
       <button type="button" disabled={busy} onClick={() => run(async () => {
-        const { current } = await purchase(sdk => sdk.getOfferings());
+        const [{ current }] = await Promise.all([purchase(sdk => sdk.getOfferings()), refreshMembership()]);
         if (currentUid() !== uid) return [];
         const packages = current?.availablePackages ?? [];
         setPlans(packages);
@@ -55,7 +62,10 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
         <p>{plan.product.description}</p>
         {plan.product.subscriptionPeriod && <p>Renews automatically until cancelled in your store account.</p>}
         <button type="button" disabled={busy} onClick={() => run(
-          () => purchase(sdk => sdk.purchasePackage({ aPackage: plan })), "The store completed your purchase.",
+          async () => {
+            await purchase(sdk => sdk.purchasePackage({ aPackage: plan }));
+            await refreshMembership();
+          }, "The store completed your purchase.",
         )}>Continue to store</button>
       </div>)}
       <button type="button" disabled={busy} onClick={() => run(
@@ -67,7 +77,8 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
         const url = customerInfo.managementURL;
         if (currentUid() === uid && url?.startsWith("https://")) window.open(url, "_blank", "noopener");
       })}>Manage subscription</button>
-      <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noreferrer">Terms of Use</a>
+      <a href={membershipTerms} target="_blank" rel="noreferrer">Terms of Use</a>
+      <a href="/?privacy-policy=1" target="_blank" rel="noreferrer">Privacy Policy</a>
     </>}
     {testAdsAvailable && <button type="button" disabled={busy} onClick={() => run(showTestAd)}>Show test ad</button>}
     {message && <p role="status">{message}</p>}

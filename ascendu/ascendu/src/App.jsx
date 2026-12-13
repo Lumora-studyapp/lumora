@@ -11427,6 +11427,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
         mobileControls={isNativeMobile&&<MobileReleaseControls uid={auth.currentUser?.uid} currentUid={()=>auth.currentUser?.uid}
           onTimerPermission={setTimerAlertPermission} onRemoteNotifications={changePush}
+          readMembership={()=>launchCall("getMobileMembershipStatus")}
           onTestPush={async()=>{
             const result=await launchCall("sendMobilePushTest",{token:lsGet("lumora_push_token",null)});
             if(!result.ok)throw new Error(result.error);
