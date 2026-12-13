@@ -1,0 +1,24 @@
+name: Reproduce Lumora iOS compiler failure
+on: push
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: ascendu/ascendu
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Bundle and sync Capacitor
+        run: |
+          npm run build
+          npx cap sync ios
+      - name: Compile for iOS Simulator
+        run: bash scripts/build-ios-simulator.sh
+
