@@ -31,7 +31,44 @@ body { margin: 0; }
 }
 .sg-shell .sg-main-header { padding-top: 8px !important; }
 .sg-shell .sg-main-menu-button { width: 36px !important; height: 36px !important; }
-.lumora-study-header-actions { display: flex; align-items: center; gap: 6px; }
+.lumora-study-brand,
+.lumora-study-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1;
+}
+.lumora-study-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 21px;
+  height: 21px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--sg-theme-accent);
+}
+.lumora-study-brand-mark img {
+  display: block;
+  width: 21px;
+  height: 21px;
+  object-fit: cover;
+  mix-blend-mode: luminosity;
+}
+.lumora-study-coin-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  line-height: 1;
+}
+.lumora-study-menu-icon {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
 .lumora-study-coins {
   display: inline-flex;
   align-items: center;
@@ -121,6 +158,60 @@ body { margin: 0; }
 .lumora-apple-button:disabled { opacity: .6; cursor: wait; }
 .lumora-apple-stage .lumora-apple-back { min-height: 44px; font-size: 13px; }
 .lumora-auth-stage .lumora-auth-provider { min-height: 44px; }
+.lumora-provider-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  height: 16px;
+  line-height: 1;
+}
+.lumora-provider-apple {
+  background-color: currentColor;
+  -webkit-mask: url("/auth/apple-mark.png") center / contain no-repeat;
+  mask: url("/auth/apple-mark.png") center / contain no-repeat;
+}
+
+button.lumora-dialog-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  align-self: flex-start;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.lumora-dialog-close:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+.lumora-dialog-close:disabled { opacity: .5; cursor: default; }
+.lumora-cross {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  transform: rotate(var(--lumora-cross-angle, 0deg));
+}
+.lumora-cross::before,
+.lumora-cross::after {
+  content: "";
+  position: absolute;
+  width: 13px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.lumora-cross::after { rotate: 90deg; }
+.lumora-dialog-close .lumora-cross { --lumora-cross-angle: 45deg; }
+@media (forced-colors: active) {
+  .lumora-cross, .lumora-study-menu-icon, .lumora-provider-apple { forced-color-adjust: none; color: ButtonText; }
+}
 
 .sg-shell.lumora-focus-shell {
   height: 100vh;
@@ -278,7 +369,6 @@ body { margin: 0; }
   margin-bottom: 10px;
 }
 .lumora-subject-manager-heading h2 { margin: 0; font-size: 20px; }
-.lumora-subject-manager-close,
 .lumora-subject-manager-edit,
 .lumora-subject-manager-actions button {
   min-height: 44px;
@@ -290,7 +380,6 @@ body { margin: 0; }
   font-weight: 700;
   cursor: pointer;
 }
-.lumora-subject-manager-close { min-width: 44px; font-size: 20px; }
 .lumora-subject-manager-edit { padding: 0 10px; font-size: 13px; }
 .lumora-subject-manager-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .lumora-subject-manager-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }

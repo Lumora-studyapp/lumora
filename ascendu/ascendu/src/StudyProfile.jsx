@@ -1,3 +1,4 @@
+import DialogCloseButton from "./DialogCloseButton.jsx";
 import {useEffect,useRef,useState} from "react";
 import ProfileAvatar from "./ProfileAvatar";
 import {shortTime} from "./statsModel.js";
@@ -79,7 +80,7 @@ export default function StudyProfile({
             <p>Study profile</p>
             <h2 id="study-profile-title">{username}</h2>
           </div>
-          <button type="button" className="sg-profile-close" aria-label="Close profile" onClick={onClose}>×</button>
+          <DialogCloseButton aria-label="Close profile" onClick={onClose}/>
         </header>
         <div className="sg-profile-content">
           {loading&&<p role="status">Loading study stats…</p>}

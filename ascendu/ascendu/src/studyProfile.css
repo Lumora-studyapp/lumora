@@ -42,7 +42,7 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
-.sg-profile-close, .sg-profile-retry {
+.sg-profile-retry {
   min-width: 44px;
   min-height: 44px;
   border: 1px solid var(--sg-theme-border, #e6d8ee);
@@ -51,7 +51,6 @@
   color: var(--sg-theme-accent-strong, #63317d);
   cursor: pointer;
 }
-.sg-profile-close { padding: 0; font-size: 24px; line-height: 1; }
 .sg-profile-retry { padding: 0 12px; font: inherit; font-weight: 650; }
 .sg-profile-content { padding: 16px; }
 .sg-profile-content h3 { margin: 0 0 10px; font-size: 15px; }

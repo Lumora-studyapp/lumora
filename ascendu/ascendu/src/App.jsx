@@ -1,3 +1,4 @@
+import DialogCloseButton from "./DialogCloseButton.jsx";
 import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
 import { pendingStudy, putStudy, removeStudy, studyProfileKey } from "./iosStudyStore.js";
 import "./studySetup.css";
@@ -5493,7 +5494,7 @@ function SubjectManager({subjects,selected,focusEditId,onSelect,onEdit,onAdd,onT
     <div className="lumora-subject-form">
       <header className="lumora-subject-manager-heading">
         <h2 id="manage-subjects-title">Subjects</h2>
-        <button type="button" autoFocus className="lumora-subject-manager-close" aria-label="Close subjects" onClick={onClose}>×</button>
+        <DialogCloseButton autoFocus aria-label="Close subjects" onClick={onClose}/>
       </header>
       <ul className="lumora-subject-manager-list">
         {subjects.map(item=><li key={item.id}>
@@ -5566,10 +5567,12 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
       aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}
       onClick={event=>{if(!busy&&event.target===event.currentTarget)onCancel();}}>
       <form className="lumora-subject-form" onSubmit={submit}>
-        {!subject&&<button className="study-add-close" type="button" aria-label="Close add subject" disabled={busy} onClick={onCancel}><span className="study-plus" aria-hidden="true">＋</span></button>}
-        <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
-          {subject?"Edit subject":"Add subject"}
-        </h2>
+        <header className="lumora-subject-manager-heading">
+          <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1}>
+            {subject?"Edit subject":"Add subject"}
+          </h2>
+          <DialogCloseButton aria-label={subject?"Close edit subject":"Close add subject"} disabled={busy} onClick={onCancel}/>
+        </header>
         {confirmRemove?<div className="lumora-subject-confirm">
           <p ref={removeConfirmRef} tabIndex={-1}><strong>Remove {subject.label}?</strong></p>
           <p>Your past study sessions will stay in your history.</p>
@@ -5610,7 +5613,6 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
 }
 
 const am = {
-  title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:"0 0 14px"},
   lbl:{fontSize:12,fontWeight:600,color:"#888",margin:"12px 0 6px"},
   input:{display:"block",width:"100%",padding:"10px 12px",border:"1.5px solid #E0E8DC",borderRadius:10,fontSize:14,outline:"none",boxSizing:"border-box"},
   inputErr:{borderColor:"#E07B54"},
@@ -5687,7 +5689,7 @@ function SkinProgressionPreview({ skin, onClose }) {
           <div style={sp.kicker}>SKIN PROGRESSION</div>
           <h3 style={sp.title}>{skin.name}</h3>
         </div>
-        <button style={sp.close} onClick={onClose} aria-label="Close progression preview">✕</button>
+        <DialogCloseButton onClick={onClose} aria-label="Close progression preview"/>
       </div>
       <div style={sp.artWrap}>
         {isBlank
@@ -5716,7 +5718,6 @@ const sp = {
   header:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12,marginBottom:12},
   kicker:{fontSize:9.5,fontWeight:850,letterSpacing:1.15,color:"#3E8E68"},
   title:{fontSize:19,fontWeight:800,color:"#1A2A20",margin:"3px 0 0",lineHeight:1.16},
-  close:{width:32,height:32,border:0,borderRadius:"50%",background:"#EFF3EE",color:"#5D6A60",fontSize:14,cursor:"pointer",flexShrink:0},
   artWrap:{height:360,borderRadius:18,overflow:"hidden",display:"flex",alignItems:"center",justifyContent:"center",background:"radial-gradient(ellipse 74% 60% at center 82%,rgba(63,140,93,.13),transparent 76%),#F7FAF6"},
   art:{maxWidth:"100%",maxHeight:"100%",objectFit:"contain",filter:"drop-shadow(0 10px 12px rgba(30,49,36,.18))"},
   blankArt:{width:"100%",height:"100%",background:"#F7FAF6"},
@@ -6200,7 +6201,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
               <h3 style={ap.title}>Lumora controls 🛠</h3>
             </div>
           </div>
-          <button style={ap.x} onClick={onClose}>✕</button>
+          <DialogCloseButton onClick={onClose} aria-label="Close admin console"/>
         </div>
 
         <div style={{...ap.warn,background:"#F6F0FC",borderColor:"#D9C2F0",color:"#7A5AA0"}}>
@@ -6748,7 +6749,7 @@ function AccountPanel({ user, admin, onClose, onBack }) {
               <h3 style={ap.title}>{user}</h3>
             </div>
           </div>
-          <button style={ap.x} onClick={onClose}>✕</button>
+          <DialogCloseButton onClick={onClose} aria-label="Close account settings"/>
         </div>
 
         {loading ? (
@@ -6869,7 +6870,6 @@ const ap = {
   back:{background:"var(--sg-theme-control-track,#EAEFE7)",border:"none",borderRadius:"50%",width:30,height:30,fontSize:16,color:"var(--sg-theme-muted,#666)",cursor:"pointer",flexShrink:0,lineHeight:1,marginTop:4},
   kicker:{fontSize:10,fontWeight:700,color:"var(--sg-theme-accent-strong,#7AA56B)",letterSpacing:"1.5px",marginBottom:2},
   title:{fontSize:21,fontWeight:800,color:"#1a1a2e",margin:0,letterSpacing:"-0.5px"},
-  x:{background:"var(--sg-theme-control-track,#EAEFE7)",border:"none",borderRadius:"50%",width:30,height:30,fontSize:13,color:"var(--sg-theme-muted,#888)",cursor:"pointer",flexShrink:0},
   loading:{textAlign:"center",color:"#888",padding:"30px 0"},
   warn:{display:"flex",gap:9,alignItems:"flex-start",background:"#FFF6E5",border:"1.5px solid #F0D98C",borderRadius:14,padding:"12px 14px",fontSize:12.5,color:"#8A6D2F",lineHeight:1.45,marginBottom:16,fontWeight:600},
   section:{background:"var(--sg-theme-neutral,#fff)",borderRadius:16,padding:"16px 15px",marginBottom:14,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"},
@@ -7101,7 +7101,7 @@ function Announcements({user,isAdmin,theme,lastReadAt,onRead}){
                 <div style={announceStyles.panelKicker}>STUDYGROVE COMMUNITY</div>
                 <h2 id="announcement-panel-title" style={announceStyles.panelTitle}>Announcements</h2>
               </div>
-              <button ref={closeButtonRef} type="button" style={announceStyles.closeBtn} onClick={closePanel} aria-label="Close announcements">✕</button>
+              <DialogCloseButton ref={closeButtonRef} onClick={closePanel} aria-label="Close announcements"/>
             </div>
             <div className="sg-announcement-scroll">
               {isAdmin&&!composer&&(
@@ -7206,7 +7206,6 @@ const announceStyles = {
   panelHeader:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"calc(17px + env(safe-area-inset-top)) 16px 13px",borderBottom:"1px solid #E3EAE0",background:"var(--sg-theme-neutral,rgba(255,255,255,.86))",backdropFilter:"blur(10px)"},
   panelKicker:{fontSize:9.5,fontWeight:800,letterSpacing:"1.3px",color:"var(--sg-theme-accent-strong,#7AA56B)"},
   panelTitle:{fontSize:20,fontWeight:800,letterSpacing:"-.4px",margin:"2px 0 0",color:"#213127"},
-  closeBtn:{width:32,height:32,border:0,borderRadius:"50%",background:"#EDF2EB",color:"#6E7D71",fontSize:13,cursor:"pointer",flexShrink:0},
   newBtn:{display:"block",width:"100%",padding:"10px 12px",margin:"14px 0 10px",border:"1px solid #D7E4D3",borderRadius:12,background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#376048)",fontSize:12.5,fontWeight:750,cursor:"pointer"},
   loading:{padding:"18px 0"},
   empty:{display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",gap:5,color:"#718076",fontSize:12.5,lineHeight:1.45,padding:"46px 18px"},
@@ -7283,7 +7282,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
           <button style={ap.back} onClick={onBack||onClose} aria-label="Back">←</button>
           <div><div style={ap.kicker}>PRIVACY & DATA</div><h3 id="privacy-data-title" style={ap.title}>Privacy Policy</h3></div>
         </div>
-        <button style={ap.x} onClick={onClose} aria-label="Close">✕</button>
+        <DialogCloseButton onClick={onClose} aria-label="Close privacy policy"/>
       </div>
       <label className="launch-controls"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
@@ -7597,7 +7596,7 @@ function ExamCountdownModal({ exams, subjects, editIndex=null, onSave, onClose }
             <div style={ec.kicker}>UPCOMING ASSESSMENTS</div>
             <h3 id={titleId} style={ec.title}>{isNew?"Add assessment":"Edit assessment"}</h3>
           </div>
-          <button type="button" style={ec.closeBtn} onClick={onClose} aria-label="Close assessment editor">×</button>
+          <DialogCloseButton onClick={onClose} aria-label="Close assessment editor"/>
         </div>
 
         <label style={ec.label}>
@@ -7672,7 +7671,6 @@ const ec = {
   header:{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12,marginBottom:16},
   kicker:{fontSize:9,fontWeight:800,color:"var(--sg-theme-accent-strong,#7AA56B)",letterSpacing:"1.1px",marginBottom:2},
   title:{fontSize:19,fontWeight:800,color:"#1A2E22",margin:0,letterSpacing:"-.35px"},
-  closeBtn:{width:30,height:30,border:"none",borderRadius:"50%",background:"var(--sg-theme-control-track,#EEF2EC)",color:"var(--sg-theme-muted,#718077)",fontSize:20,cursor:"pointer",lineHeight:1},
   label:{display:"flex",flexDirection:"column",gap:5,fontSize:11,fontWeight:700,color:"#69756D",marginBottom:11,minWidth:0},
   input:{display:"block",width:"100%",minWidth:0,padding:"10px 11px",border:"1.5px solid #DDE6DA",borderRadius:11,fontSize:13,color:"#26362C",background:"var(--sg-theme-neutral,#fff)",outline:"none",fontFamily:"inherit"},
   essentialGrid:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:9},
@@ -8639,7 +8637,7 @@ function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay
         <section className="setup-review" aria-label="Selected options">
           <CharacterFullBody value={character} style={{height:100,width:100}}/>
           <button type="button" onClick={()=>onEdit(6)}>Edit character</button>
-          <details open><summary><span className="study-plus" aria-hidden="true">＋</span> Study preferences</summary>
+          <details open><summary><span className="lumora-cross" aria-hidden="true"/> Study preferences</summary>
             {[[2,"Education",answers.educationStage],[3,"How you found Lumora",answers.referralSource],
               [4,"Study hours",answers.studyHours],[5,"Goals",answers.studyGoals.join(", ")]].map(([step,label,value])=>
                 <div className="setup-answer" key={step}><div><strong>{label}</strong><br/>{value||"Skipped"}</div>
@@ -8950,15 +8948,15 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         <div className="lumora-auth-divider">{isLinkFlow?"or link with":"or continue with"}</div>
         <button type="button" className="lumora-auth-provider" onClick={()=>socialSignIn("google")}
           disabled={loading||providerLinked("google.com")}>
-          <span aria-hidden="true">G</span><span>{isLinkFlow
+          <span className="lumora-provider-icon" aria-hidden="true">G</span><span>{isLinkFlow
             ? providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"
             : "Continue with Google"}</span>
         </button>
         {!isLinkFlow&&<button type="button" className="lumora-auth-provider" ref={appleEntry}
-          onClick={()=>{setMode("apple");setErr("");}} disabled={loading}>Continue with Apple</button>}
+          onClick={()=>{setMode("apple");setErr("");}} disabled={loading}><span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>Continue with Apple</span></button>}
         {isLinkFlow&&APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple"
           onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
-          {providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}
+          <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>{providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}</span>
         </button>}
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
@@ -11376,10 +11374,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           <header className="sg-main-header" style={S.header}>
-            <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</span>
+            <span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>
             <div className="lumora-study-header-actions">
               {tab==="timer"&&<span className="lumora-study-coins" title="Coin balance">
-                <span aria-hidden="true">🪙</span>
+                <span className="lumora-study-coin-icon" aria-hidden="true">🪙</span>
                 <span>{walletCoins.toLocaleString()}<span className="lumora-study-coins-unit"> coins</span></span>
               </span>}
               <button
@@ -11391,7 +11389,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   ? `Menu, ${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`
                   : "Menu"}
               >
-                <span style={S.menuBars} aria-hidden="true">☰</span>
+                <span className="lumora-study-menu-icon" aria-hidden="true"/>
                 {notificationCounts.total>0&&<span className="sg-notification-count" aria-hidden="true">
                   {notificationCounts.total>9?"9+":notificationCounts.total}
                 </span>}
@@ -11541,7 +11539,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                       </button>;
                     })}
                   </div>
-                  <button type="button" className="lumora-subject-manage study-add" aria-expanded={subjectDialog?.page==="add"} aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span className="study-plus" aria-hidden="true">＋</span></button>
+                  <button type="button" className="lumora-subject-manage" aria-expanded={subjectDialog?.page==="add"} aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span className="lumora-cross" aria-hidden="true"/></button>
                   <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
                     aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
                 </div>
@@ -11679,7 +11677,6 @@ const S = {
   coinChip:{fontSize:13,color:"#B8860B",background:"linear-gradient(180deg,#FFFBEF,#FFF4D6)",border:"1px solid #F0D875",borderRadius:22,padding:"7px 13px",fontWeight:700,boxShadow:"0 1px 2px rgba(184,134,11,0.12)"},
   menuBtn:{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",width:38,height:38,background:"transparent",border:"none",borderRadius:0,padding:0,cursor:"pointer",boxShadow:"none"},
   menuAvatar:{width:22,height:22,borderRadius:"50%",background:"var(--sg-theme-accent-strong,#2D6A4F)",color:"#fff",fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0},
-  menuBars:{fontSize:23,color:"#000",lineHeight:1},
   logoutBtn:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid #e0e0e0",borderRadius:20,padding:"4px 8px",fontSize:12,cursor:"pointer",color:"#888",lineHeight:1},
   nav:{display:"flex",gap:4,padding:"10px 12px 8px",borderBottom:"1px dotted #C6D4C3"},
   navBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:10,fontSize:12,fontWeight:500,color:"#888",cursor:"pointer"},
