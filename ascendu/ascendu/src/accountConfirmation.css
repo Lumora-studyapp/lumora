@@ -1,0 +1,53 @@
+dialog.lumora-confirmation {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  box-sizing: border-box;
+  width: min(390px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 1px solid var(--sg-theme-border, #e2d5e8);
+  border-radius: 20px;
+  background: var(--sg-theme-panel-solid, #fff);
+  color: var(--sg-theme-text, #30163d);
+  font: 1rem/1.5 system-ui, sans-serif;
+  box-shadow: 0 20px 60px rgb(31 17 38 / 20%);
+}
+.lumora-confirmation::backdrop { background: rgb(25 13 33 / 52%); }
+dialog.lumora-confirmation h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.2; }
+.lumora-confirmation p { margin: 0; font-size: 15px; }
+.lumora-confirmation p.lumora-confirmation-error { margin-top: 12px; color: #901c42; }
+.lumora-confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+.lumora-confirmation .lumora-confirmation-actions button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--sg-theme-border, #d9c9e0);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lumora-confirmation .lumora-confirmation-actions .lumora-confirmation-primary {
+  border-color: #63317d;
+  background: #63317d;
+  color: #fff;
+}
+.lumora-confirmation .lumora-confirmation-actions .lumora-confirmation-danger {
+  border-color: #891f45;
+  background: #891f45;
+  color: #fff;
+}
+.lumora-confirmation button:disabled { opacity: .65; cursor: wait; }
+.lumora-confirmation button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.lumora-confirmation button[class]:focus-visible { outline-color: var(--sg-theme-text, #30163d); }
