@@ -1,3 +1,4 @@
+import { SignOutConfirmation } from "./AccountConfirmation.jsx";
 import DialogCloseButton from "./DialogCloseButton.jsx";
 import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
 import { pendingStudy, putStudy, removeStudy, studyProfileKey } from "./iosStudyStore.js";
@@ -7430,9 +7431,9 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
               onClick={()=>onAnimationModeChange(id)}>{label}</button>)}
           </div>
         </div>
-        <button style={hm.row} onClick={onLogout}>
-          <span style={hm.itemIcon}>↩</span>
-          <span style={{flex:1,textAlign:"left",fontSize:14,fontWeight:600,color:"#E07B54"}}>Log out</span>
+        <button type="button" style={hm.row} onClick={onLogout}>
+          <span style={hm.itemIcon} aria-hidden="true">↩</span>
+          <span style={{flex:1,textAlign:"left",fontSize:14,fontWeight:600,color:"#E07B54"}}>Sign out</span>
         </button>
         <button style={hm.closeBtn} onClick={onClose}>Close</button>
        </div>
@@ -9561,6 +9562,7 @@ function MilestonePath({ history, claimedRewards=[], onClaimReward }) {
 export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [user,setUser]=useState(null);
   const [offlineStudy,setOfflineStudy]=useState(false);
+  const [signOutRequest,setSignOutRequest]=useState(null);
   const [queueRows,setQueueRows]=useState([]);
   const verifiedStudy=useRef(null);
   const [authReady,setAuthReady]=useState(false);
@@ -9768,6 +9770,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const unsubscribe=onAuthStateChanged(auth,async firebaseUser=>{
       const revision=++authRevision;
       if(!active)return;
+      setSignOutRequest(request=>request?.uid===firebaseUser?.uid?request:null);
       verifiedStudy.current=null;setOfflineStudy(false);setQueueRows([]);
       if(!firebaseUser){
         // During a redirect Firebase briefly reports no current user before
@@ -10671,16 +10674,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
 
-  const handleLogout=()=>{
+  const handleLogout=async()=>{
+    const uid=auth.currentUser?.uid;
+    fbClearPresence(user);
+    await firebaseSignOut(auth);
     setOfflineStudy(false);setQueueRows([]);
-    if(isIOSWebView&&auth.currentUser)lsRemove(studyProfileKey(auth.currentUser.uid));
+    if(isIOSWebView&&uid)lsRemove(studyProfileKey(uid));
     verifiedStudy.current=null;
     const backgroundKey=backgroundCacheKey(user);
     const ownedBackgroundKey=ownedBackgroundsCacheKey(user);
     const active=parseActive(localStorage.getItem(LS_ACTIVE));
     if(!active || (activeBelongsToUser(active,user)&&!(running||paused))) lsRemove(LS_ACTIVE);
-    fbClearPresence(user);
-    firebaseSignOut(auth).catch(()=>{});
     [LS_USER,LS_PASSWORD,LS_SUBJECT,LS_SUBJECTS,LS_COINS,LS_EXAMS,LS_SKIN,
       LS_TARGETS,LS_DECOR,LS_BADGES,LS_GARDEN_LAYOUT,LS_RECAP,
       LS_TIMER_STYLE,LS_POMODORO,LS_SELECTED_TASK,LS_ANIMATION_MODE,
@@ -11187,16 +11191,27 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     document.addEventListener("visibilitychange",resume);
     return ()=>{disposed=true;clearTimeout(retryTimer);window.removeEventListener("online",sync);window.removeEventListener("lumora-study-queued",sync);document.removeEventListener("visibilitychange",resume);};
   },[user,prefsReady,offlineStudy,running,paused,authHydrationAttempt]);
+  const requestSignOut=action=>setSignOutRequest({uid:auth.currentUser?.uid,action});
+  const requestAuthSignOut=()=>requestSignOut(()=>firebaseSignOut(auth));
+  const signOutConfirmation=signOutRequest&&<SignOutConfirmation
+    hasPendingStudy={queueRows.some(row=>!row.error)}
+    onCancel={()=>setSignOutRequest(null)}
+    onConfirm={async()=>{
+      if(auth.currentUser?.uid===signOutRequest.uid)await signOutRequest.action();
+      setSignOutRequest(null);
+    }}
+  />;
   const pendingPanel=queueRows.length>0&&<details><summary>{queueRows.length} saved on this iPhone</summary>{!LAUNCH_SERVICES_ENABLED&&<p>This build saves locally. Account sync requires a sync-enabled build.</p>}{queueRows.map(({entry,error})=><p key={entry.sessionId}>{new Date(entry.startTs).toLocaleString()} · {fmtMins(entry.secs)} · {error||"Pending sync"}</p>)}<button onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry sync</button></details>;
   if(authReady&&user&&offlineStudy&&!running&&!paused)return <main className="setup-review"><h1>Offline study</h1><label>Subject <select value={subject} onChange={e=>setSubject(e.target.value)}>{subjects.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     <label>Timer <select value={timerStyle==="pomodoro"?"pomodoro":mode} onChange={e=>{setTimerStyle(e.target.value==="pomodoro"?"pomodoro":"standard");setMode(e.target.value==="stopwatch"?"stopwatch":"timer");}}><option value="stopwatch">Stopwatch</option><option value="timer">Countdown</option><option value="pomodoro">Pomodoro</option></select></label>
-    {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button>{pendingPanel}<p role="status">{toast}</p><button onClick={handleLogout}>Sign out</button></main>;
-  if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
-    onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
+    {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button>{pendingPanel}<p role="status">{toast}</p><button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
+  if(ageGate)return <><AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
+    onSignOut={requestAuthSignOut}/>{signOutConfirmation}</>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   if(onboardingStep)return (
     <>
+      {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       {user && onboardingReplayRef.current && (
         <div style={{position:"sticky",top:0,zIndex:10,display:"flex",justifyContent:"center",background:"#fff",padding:"max(8px,env(safe-area-inset-top)) 16px 8px"}}>
@@ -11240,11 +11255,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               lsSetR(LS_ONBOARDING_COMPLETE,"1");
               navigateOnboarding(0);
             }}
-            onSwitchAccount={()=>{
+            onSwitchAccount={()=>requestSignOut(async()=>{
+              await handleLogout();
               onboardingReplayRef.current=false;
-              handleLogout();
               setOnboardingStep(0);
-            }}/>
+            })}/>
         }
       </div>
       </div>
@@ -11260,7 +11275,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
           <p className="lumora-auth-message is-error">{accountHydrationError}</p>
           <button type="button" className="lumora-auth-action" onClick={()=>{setAuthReady(false);setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
-          <button type="button" className="lumora-auth-footer-link" onClick={()=>firebaseSignOut(auth).catch(()=>{})}>Sign out</button>
+          <button type="button" className="lumora-auth-footer-link" onClick={requestAuthSignOut}>Sign out</button>
+          {signOutConfirmation}
         </section>
       </main>
     </div>
@@ -11283,6 +11299,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
+      {signOutConfirmation}
       {pendingPanel}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
         onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
@@ -11427,7 +11444,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               canAddTestCoins={canAddTestCoins}
               onAdmin={()=>{setShowMenu(false);setAdminFromMenu(true);setShowAdmin(true);}}
               onAddTestCoins={addTestCoins}
-              onLogout={()=>{setShowMenu(false);handleLogout();}}
+              onLogout={()=>requestSignOut(handleLogout)}
               onClose={()=>setShowMenu(false)}
             />
           )}
