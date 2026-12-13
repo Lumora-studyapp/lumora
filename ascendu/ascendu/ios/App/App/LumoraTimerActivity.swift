@@ -6,7 +6,7 @@ import Foundation
 final class LumoraTimerActivity: CAPPlugin, CAPBridgedPlugin {
     let identifier = "LumoraTimerActivity"
     let jsName = "LumoraTimerActivity"
-    let pluginMethods = [CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise)]
 
     @objc func update(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else {

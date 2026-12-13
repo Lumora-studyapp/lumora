@@ -80,13 +80,19 @@ jobs:
           npm run ios:configure
           npm run build
           npm run ios:sync
-          bash scripts/build-ios-simulator.sh
+          bash scripts/build-ios-simulator.sh "ARCHS=$(uname -m)"
           app=build/Build/Products/Debug-iphonesimulator/App.app
           npm run ios:check -- "$app/Info.plist"
           test -f "$app/PlugIns/LumoraLiveActivity.appex/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/PlugIns/LumoraLiveActivity.appex/Info.plist")" = com.lumorastudy.app.LiveActivity
+      - name: Smoke-test simulator launch
+        run: bash scripts/check-ios-launch.sh
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: ios-compile-log
-          path: ascendu/ascendu/build/simulator-check/xcodebuild.log
+          path: |
+            ascendu/ascendu/build/simulator-check/xcodebuild.log
+            ascendu/ascendu/build/simulator-check/boot-*.log
+            ascendu/ascendu/build/simulator-check/startup.log
+            ascendu/ascendu/build/simulator-check/launch.png

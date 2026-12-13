@@ -16,6 +16,7 @@ mkdir -p "$(dirname "$log")"
     CODE_SIGNING_ALLOWED=YES \
     CODE_SIGN_IDENTITY='-' \
     CODE_SIGN_ENTITLEMENTS='' \
+    "$@" \
     build
 } 2>&1 | tee "$log" || {
   status=$?
