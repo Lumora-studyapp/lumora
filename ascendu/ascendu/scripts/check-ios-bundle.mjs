@@ -10,4 +10,6 @@ for (const asset of assets) {
   assert(!/^(?:[a-z]+:|\/\/)/i.test(asset), 'Expected a bundled asset');
   assert(fs.statSync(path.join(root, asset.replace(/^\/+/, ''))).size > 0, 'Missing packaged asset: '+asset);
 }
-console.log('Verified packaged index and '+assets.length+' JavaScript/CSS resources.');
+const logo = fs.readFileSync(path.join(root, 'icon.svg'), 'utf8');
+assert(logo.startsWith('<svg '), 'Packaged Lumora logo is missing or invalid');
+console.log('Verified packaged index, logo and '+assets.length+' JavaScript/CSS resources.');

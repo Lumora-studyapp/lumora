@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { accountRequest } from "./accountApi.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
@@ -61,9 +62,9 @@ import {
 } from "firebase/firestore";
 import {
   createUserWithEmailAndPassword, EmailAuthProvider,
-  getRedirectResult, GoogleAuthProvider, OAuthProvider,
+  browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithEmailAndPassword, signInWithCustomToken, signInWithRedirect, signInWithPopup, linkWithCredential, linkWithPopup,
+  signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
@@ -118,7 +119,9 @@ const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-backgro
 const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.png";
 const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png";
 const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.png";
-const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo";
+const LUMORA_LOGO_IMAGE = "/icon.svg";
+const IS_IOS_APP = Capacitor.getPlatform() === "ios";
+const ACCOUNT_STARTUP_TIMEOUT_MS = 25000;
 const EDUCATION_OPTIONS = [
   "High school student",
   "University student",
@@ -2528,7 +2531,7 @@ async function fbSignInWithSocialProvider(kind) {
   try{
     // Popups keep the app on its own origin and avoid losing the credential
     // when browsers partition the Firebase redirect helper's storage.
-    await signInWithPopup(auth,provider);
+    await signInWithPopup(auth,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
@@ -2576,7 +2579,7 @@ async function fbLinkSocialProvider(kind) {
       provider.addScope("email");
       provider.addScope("name");
     }
-    await linkWithPopup(currentUser,provider);
+    await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
     const code=String(error?.code||"");
@@ -11497,7 +11500,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // During a redirect Firebase briefly reports no current user before
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
-        if(localStorage.getItem("lumora_social_redirect_pending"))return;
+        if(!IS_IOS_APP&&localStorage.getItem("lumora_social_redirect_pending"))return;
         setUser(null);setRedirectSocialUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       setAuthReady(false);
@@ -11538,6 +11541,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     });
     return ()=>{active=false;unsubscribe();};
   },[authHydrationAttempt]);
+
+  useEffect(()=>{
+    if(authReady)return;
+    const timer=window.setTimeout(()=>{
+      setAccountHydrationError("Sign-in is taking longer than expected. Check your connection and try again.");
+      setAuthReady(true);
+    },ACCOUNT_STARTUP_TIMEOUT_MS);
+    return ()=>window.clearTimeout(timer);
+  },[authReady,authHydrationAttempt]);
 
   // Lumora uses a single light appearance across the app and backgrounds.
   useEffect(()=>{
@@ -12354,6 +12366,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Processing it inside LoginScreen creates a deadlock because that screen is
   // not mounted until Firebase auth initialization has already completed.
   useEffect(()=>{
+    if(IS_IOS_APP)return;
     let active=true;
     const redirectWasPending=Boolean(localStorage.getItem("lumora_social_redirect_pending"));
     fbGetSocialRedirectResult().then(result=>{
@@ -12846,8 +12859,32 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme}/>
       <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:24,boxSizing:"border-box"}} aria-live="polite">
-        <div style={{display:"flex",alignItems:"center",gap:8,fontSize:24,fontWeight:800,color:"var(--sg-theme-accent-strong,#2D6A4F)"}}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:28,height:28,flexShrink:0,overflow:"hidden",borderRadius:6,background:"var(--sg-theme-accent)"}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high" style={{display:"block",width:28,height:28,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</div>
+        <div style={{display:"grid",justifyItems:"center",gap:10,textAlign:"center"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,fontSize:24,fontWeight:800,color:"var(--sg-theme-accent-strong,#2D6A4F)"}}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:28,height:28,flexShrink:0,overflow:"hidden",borderRadius:6,background:"var(--sg-theme-accent)"}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high" style={{display:"block",width:28,height:28,objectFit:"cover"}}/></span>Lumora</div>
+          <span role="status">Checking sign-in…</span>
+        </div>
       </div>
+    </div>
+  );
+
+  if(!user&&accountHydrationError)return (
+    <div className="sg-shell" style={appBackgroundStyle}>
+      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
+      <main className="lumora-auth-stage">
+        <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
+          <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
+          <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
+          <p className="lumora-auth-message is-error">{accountHydrationError}</p>
+          <button type="button" className="lumora-auth-action" onClick={()=>{
+            if(!auth.currentUser){window.location.reload();return;}
+            setAuthReady(false);
+            setAccountHydrationError("");
+            setAuthHydrationAttempt(attempt=>attempt+1);
+          }}>Try again</button>
+          {auth.currentUser&&<button type="button" className="lumora-auth-footer-link" onClick={()=>firebaseSignOut(auth).catch(()=>{})}>Sign out</button>}
+        </section>
+      </main>
     </div>
   );
 
@@ -12905,22 +12942,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       </div>
       </div>
     </>
-  );
-
-  if(!user&&accountHydrationError)return (
-    <div className="sg-shell" style={appBackgroundStyle}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
-      <BackgroundLayer backgroundId={DEFAULT_BACKGROUND_ID} theme={theme} animationMode={animationMode}/>
-      <main className="lumora-auth-stage">
-        <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
-          <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
-          <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
-          <p className="lumora-auth-message is-error">{accountHydrationError}</p>
-          <button type="button" className="lumora-auth-action" onClick={()=>{setAuthReady(false);setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
-          <button type="button" className="lumora-auth-footer-link" onClick={()=>firebaseSignOut(auth).catch(()=>{})}>Sign out</button>
-        </section>
-      </main>
-    </div>
   );
 
   if(!user)return (
@@ -13038,7 +13059,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           <header className="sg-main-header" style={S.header}>
-            <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover",mixBlendMode:"luminosity"}}/></span>Lumora</span>
+            <span className="sg-keepcolor" style={S.logo}><span aria-hidden="true" style={{display:"inline-grid",placeItems:"center",width:21,height:21,overflow:"hidden",borderRadius:5,background:"var(--sg-theme-accent)",verticalAlign:"-4px",marginRight:5}}><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" style={{display:"block",width:21,height:21,objectFit:"cover"}}/></span>Lumora</span>
             <div style={{display:"flex",alignItems:"center",gap:8}}>
               <button
                 className="sg-main-menu-button"

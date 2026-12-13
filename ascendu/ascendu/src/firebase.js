@@ -4,7 +4,8 @@
 
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { initializeFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import { browserLocalPersistence, browserSessionPersistence, getAuth, indexedDBLocalPersistence, initializeAuth } from "firebase/auth";
+import { Capacitor } from "@capacitor/core";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 
@@ -19,6 +20,10 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
   experimentalAutoDetectLongPolling: true,
 });
-export const auth = getAuth(app);
+// WKWebView must be able to restore local email sessions before contacting the
+// browser OAuth iframe. Keep the same persistence order as Firebase getAuth().
+export const auth = Capacitor.getPlatform() === "ios"
+  ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] })
+  : getAuth(app);
 export const functions = getFunctions(app);
 export const storage = getStorage(app);
