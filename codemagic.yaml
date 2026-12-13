@@ -77,6 +77,7 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.lumorastudy.app
       vars:
+        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
       node: 22
       xcode: latest
@@ -97,19 +98,23 @@ workflows:
       - name: Sign and archive Lumora
         working_directory: ascendu/ascendu/ios/App
         script: |
-          set -eu
-          xcode-project use-profiles
+          set -euo pipefail
+          profile="$(node ../../scripts/check-ios-signing.mjs select)"
+          xcode-project use-profiles --project App.xcodeproj --profile "$profile" --archive-method app-store
           agvtool new-version -all "$PROJECT_BUILD_NUMBER"
           xcode-project build-ipa --project App.xcodeproj --scheme App
           set -- build/ios/ipa/*.ipa
           test "$#" -eq 1
+          test -f "$1"
           plist_entry="$(zipinfo -1 "$1" | awk '/^Payload\/[^/]+\.app\/Info\.plist$/')"
           test -n "$plist_entry"
-          archive_plist="$(mktemp)"
-          trap 'rm -f "$archive_plist"' EXIT
-          unzip -p "$1" "$plist_entry" > "$archive_plist"
+          archive_metadata="$(mktemp -d)"
+          trap 'rm -rf "$archive_metadata"' EXIT
+          unzip -p "$1" "$plist_entry" > "$archive_metadata/Info.plist"
+          unzip -p "$1" "${plist_entry%/*}/embedded.mobileprovision" > "$archive_metadata/embedded.mobileprovision"
           cd ../..
-          npm run ios:check -- "$archive_plist" --require-google
+          npm run ios:check -- "$archive_metadata/Info.plist" --require-google
+          node scripts/check-ios-signing.mjs verify "$archive_metadata/embedded.mobileprovision"
     artifacts:
       - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
     publishing:
