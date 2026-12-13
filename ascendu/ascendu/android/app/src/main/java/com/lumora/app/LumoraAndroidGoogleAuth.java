@@ -18,7 +18,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
-import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -74,7 +73,7 @@ public class LumoraAndroidGoogleAuth extends Plugin {
                             payload.put("idToken", token.getIdToken());
                             call.resolve(payload);
                             return;
-                        } catch (GoogleIdTokenParsingException ignored) {
+                        } catch (Exception ignored) {
                             // Report a generic error without exposing provider data.
                         }
                     }

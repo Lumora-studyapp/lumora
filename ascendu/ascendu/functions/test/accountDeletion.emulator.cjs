@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { randomBytes } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const { test } = require("node:test");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
@@ -70,6 +70,9 @@ test("deletion receipts, stale sessions and shared data are correct after duplic
   const seeded = {
     "launch_accounts/delete-owner": { eligible: true, friendCode: "LOCALCODE" },
     "launch_friend_codes/LOCALCODE": { uid: owner.uid },
+    "mobile_memberships/delete-owner": { active: true, expiresAt: Date.now() + 60_000 },
+    "mobile_push_test_limits/delete-owner": { availableAt: Date.now() + 60_000 },
+    "mobile_push_devices/other-device": { uid: alpha.uid },
     "launch_blocks/owner/blocked/alpha": { target: "alpha" },
     "launch_reports/fixture": { reporterUid: alpha.uid, targetUid: owner.uid, status: "open" },
     "prefs/owner": { ownerUid: owner.uid, exams: [{ name: "private assessment" }] },
@@ -99,6 +102,16 @@ test("deletion receipts, stale sessions and shared data are correct after duplic
     [posts + "/reactions/alpha"]: { username: "alpha", reactions: { heart: true } },
   };
   await Promise.all(Object.entries(seeded).map(([path, value]) => doc(path).set(value)));
+  const deviceToken = "local-fixture:" + "x".repeat(40);
+  const devicePath = "mobile_push_devices/" + createHash("sha256").update(deviceToken).digest("hex");
+  assert.equal((await call("registerMobilePushDevice", { token: deviceToken, platform: "ios" }, owner.token)).result?.ok, true);
+  assert.equal((await call("removeMobilePushDevice", { token: deviceToken }, alpha.token)).result?.ok, true);
+  const device = await doc(devicePath).get();
+  assert.equal(device.data().uid, owner.uid);
+  const clientRead = await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${projectId}/databases/(default)/documents/${devicePath}`, {
+    headers: { authorization: `Bearer ${owner.token}` },
+  });
+  assert.equal(clientRead.status, 403, await clientRead.text());
   const media = bucket.file("study_profiles/owner/photo.webp");
   await media.save(Buffer.from("fixture"));
 
@@ -131,9 +144,11 @@ test("deletion receipts, stale sessions and shared data are correct after duplic
     "friend_connections/fixture", "friend_access/alpha/viewers/delete-owner", "group_presence_access/owner/viewers/keep-alpha",
     "leaderboard_group_invites/OLDCODE", "leaderboard_group_invites/TARGET", "leaderboard_groups/empty",
     posts + "/replies/delete", posts + "/replies/delete/reactions/alpha", posts + "/reactions/owner",
+    devicePath, "mobile_memberships/delete-owner", "mobile_push_test_limits/delete-owner",
     `accountDeletionJobs/${owner.uid}`]) {
     assert.equal((await doc(path).get()).exists, false, path);
   }
+  assert.equal((await doc("mobile_push_devices/other-device").get()).data().uid, alpha.uid);
   assert.deepEqual((await doc("leaderboard_groups/team").get()).data().members, ["zeta", "alpha"]);
   assert.equal((await doc("leaderboard_groups/team").get()).data().owner, "alpha");
   assert.deepEqual((await doc("leaderboard_group_memberships/alpha").get()).data().groupIds, ["team"]);
