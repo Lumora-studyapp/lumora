@@ -14,6 +14,8 @@ for (const name of ["FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST", "F
   assert.match(process.env[name] || "", /^(?:127\.0\.0\.1|localhost):[0-9]+$/, name + " must target the local emulator");
 }
 
+// The scheduled retry is also invoked in this test process, outside the Functions worker.
+process.env.LUMORA_DELETION_STORAGE_BUCKET = storageBucket;
 const app = initializeApp({ projectId, storageBucket });
 const auth = getAuth(app);
 const db = getFirestore(app);
