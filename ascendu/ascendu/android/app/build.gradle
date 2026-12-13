@@ -7,7 +7,7 @@ android {
         applicationId "com.lumora.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv("LUMORA_ANDROID_VERSION_CODE") ?: "1").toInteger()
+        versionCode = Integer.parseInt(System.getenv("LUMORA_ANDROID_VERSION_CODE") ?: "1")
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

@@ -33,7 +33,7 @@ import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { deletionPath } from "./accountDeletion.js";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import MobileReleaseControls from "./MobileReleaseControls.jsx";
-import { getAndroidGoogleToken, isNativeMobile, nativePlatform, pushAvailable, setNativeTimer, withPushDevice } from "./mobileRelease.js";
+import { getAndroidGoogleToken, isNativeMobile, nativePlatform, pushAvailable, resetMobileIdentity, setNativeTimer, withPushDevice } from "./mobileRelease.js";
 import { nativeTimerState } from "./mobileTimerState.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
@@ -10754,6 +10754,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       }
     }
     await firebaseSignOut(auth);
+    resetMobileIdentity(uid);
     setOfflineStudy(false);setQueueRows([]);
     if(isIOSWebView&&uid)lsRemove(studyProfileKey(uid));
     verifiedStudy.current=null;

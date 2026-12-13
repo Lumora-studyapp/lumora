@@ -8,7 +8,7 @@ import {
 } from "firebase/auth";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
-import { getAndroidGoogleToken, nativePlatform, pushAvailable, setNativeTimer, withPushDevice } from "./mobileRelease.js";
+import { getAndroidGoogleToken, nativePlatform, pushAvailable, resetMobileIdentity, setNativeTimer, withPushDevice } from "./mobileRelease.js";
 import { getIOSAppleSignIn, revokeIOSAppleAuthorization } from "./iosAppleAuth.js";
 
 const RECEIPT_KEY = "accountDeletionReceipt";
@@ -89,6 +89,7 @@ function storePendingDeletion(value) {
 export async function finishLocalDeletion(receipt) {
   if (isIOSWebView && auth.currentUser) await clearStudy(auth.currentUser.uid);
   if (isNativeApp()) {
+    resetMobileIdentity(auth.currentUser?.uid);
     void setNativeTimer(null).catch(() => {});
     if (pushAvailable) void withPushDevice(sdk => sdk.deleteToken()).catch(() => {});
     window.localStorage.removeItem("lumora_push_owner");

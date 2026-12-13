@@ -14,6 +14,7 @@ const TIMER_NOTIFICATION = 19840801;
 let timerQueue = Promise.resolve();
 let purchasesQueue = Promise.resolve();
 let purchasesUid = null;
+let purchasesConfigured = false;
 let pushQueue = Promise.resolve();
 
 export function setNativeTimer(state, { alert = true } = {}) {
@@ -61,8 +62,9 @@ export function withMembership(uid, action, currentUid) {
   const run = purchasesQueue.catch(() => {}).then(async () => {
     if (!membershipAvailable || !uid || currentUid() !== uid) throw new Error("Sign in again to continue.");
     const { Purchases } = await import("@revenuecat/purchases-capacitor");
-    if (!purchasesUid) {
+    if (!purchasesConfigured) {
       await Purchases.configure({ apiKey: storeKey, appUserID: uid });
+      purchasesConfigured = true;
     } else if (purchasesUid !== uid) {
       await Purchases.logIn({ appUserID: uid });
     }
@@ -72,6 +74,18 @@ export function withMembership(uid, action, currentUid) {
   });
   purchasesQueue = run;
   return run;
+}
+
+export function resetMobileIdentity(uid) {
+  if (nativePlatform === "android") void AndroidGoogleAuth.clearSession().catch(() => {});
+  if (!membershipAvailable || !uid) return;
+  purchasesQueue = purchasesQueue.catch(() => {}).then(async () => {
+    if (purchasesUid !== uid) return;
+    const { Purchases } = await import("@revenuecat/purchases-capacitor");
+    await Purchases.logOut();
+    purchasesUid = null;
+  });
+  void purchasesQueue.catch(() => {});
 }
 
 export function showTestAd() {

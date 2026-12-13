@@ -27,7 +27,7 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
   };
   const purchase = action => withMembership(uid, action, currentUid);
 
-  return <div className="launch-controls">
+  return <div className="launch-controls" style={{ maxHeight: "42vh", overflowY: "auto", flexShrink: 0 }}>
     <button type="button" disabled={busy} onClick={() => run(async () => {
       const granted = await enableTimerAlerts();
       if (currentUid() === uid) onTimerPermission(granted);
@@ -65,7 +65,7 @@ export default function MobileReleaseControls({ uid, currentUid, onTimerPermissi
       <button type="button" disabled={busy} onClick={() => run(async () => {
         const { customerInfo } = await purchase(sdk => sdk.getCustomerInfo());
         const url = customerInfo.managementURL;
-        if (currentUid() === uid && url?.startsWith("https://")) window.open(url, "_system", "noopener");
+        if (currentUid() === uid && url?.startsWith("https://")) window.open(url, "_blank", "noopener");
       })}>Manage subscription</button>
       <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noreferrer">Terms of Use</a>
     </>}

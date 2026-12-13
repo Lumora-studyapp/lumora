@@ -1,11 +1,13 @@
 package com.lumora.app;
 
 import androidx.core.content.ContextCompat;
+import androidx.credentials.ClearCredentialStateRequest;
 import androidx.credentials.CredentialManager;
 import androidx.credentials.CredentialManagerCallback;
 import androidx.credentials.CustomCredential;
 import androidx.credentials.GetCredentialRequest;
 import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.ClearCredentialException;
 import androidx.credentials.exceptions.GetCredentialCancellationException;
 import androidx.credentials.exceptions.GetCredentialException;
 
@@ -23,6 +25,24 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @CapacitorPlugin(name = "LumoraAndroidGoogleAuth")
 public class LumoraAndroidGoogleAuth extends Plugin {
     private final AtomicBoolean signingIn = new AtomicBoolean();
+
+    @PluginMethod
+    public void clearSession(PluginCall call) {
+        CredentialManager.create(getContext()).clearCredentialStateAsync(
+            new ClearCredentialStateRequest(), null, ContextCompat.getMainExecutor(getContext()),
+            new CredentialManagerCallback<Void, ClearCredentialException>() {
+                @Override
+                public void onResult(Void result) {
+                    call.resolve();
+                }
+
+                @Override
+                public void onError(ClearCredentialException error) {
+                    call.reject("Google sign-in state could not be reset.");
+                }
+            }
+        );
+    }
 
     @PluginMethod
     public void signIn(PluginCall call) {
