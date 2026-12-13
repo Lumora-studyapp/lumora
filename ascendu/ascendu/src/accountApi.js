@@ -27,8 +27,8 @@ export async function accountRequest(user, action, data = {}) {
       if (response.headers.get('Content-Type')?.includes('application/json')) result = await response.json();
     } finally { clearTimeout(timeout); }
   }
-  if (status < 200 || status >= 300 || result?.ok !== true) throw Object.assign(new Error(result?.error || 'Lumora could not reach the account service. Please try again.'), {accountResponse:true});
+  if (status < 200 || status >= 300 || result?.ok !== true) throw Object.assign(new Error(result?.error || 'Lumora could not reach the account service. Please try again.'), {accountResponse:true,status});
   if (action === 'status' && (typeof result.eligible !== 'boolean' ||
-      (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw Object.assign(new Error('Lumora returned an incomplete account record.'), {accountResponse:true});
+      (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw Object.assign(new Error('Lumora returned an incomplete account record.'), {accountResponse:true,status});
   return result;
 }

@@ -5566,7 +5566,7 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
       aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}
       onClick={event=>{if(!busy&&event.target===event.currentTarget)onCancel();}}>
       <form className="lumora-subject-form" onSubmit={submit}>
-        {!subject&&<button className="study-add-close" type="button" aria-label="Close add subject" disabled={busy} onClick={onCancel}><span aria-hidden="true">＋</span></button>}
+        {!subject&&<button className="study-add-close" type="button" aria-label="Close add subject" disabled={busy} onClick={onCancel}><span className="study-plus" aria-hidden="true">＋</span></button>}
         <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
           {subject?"Edit subject":"Add subject"}
         </h2>
@@ -8639,7 +8639,7 @@ function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay
         <section className="setup-review" aria-label="Selected options">
           <CharacterFullBody value={character} style={{height:100,width:100}}/>
           <button type="button" onClick={()=>onEdit(6)}>Edit character</button>
-          <details open><summary><span aria-hidden="true">＋</span> Study preferences</summary>
+          <details open><summary><span className="study-plus" aria-hidden="true">＋</span> Study preferences</summary>
             {[[2,"Education",answers.educationStage],[3,"How you found Lumora",answers.referralSource],
               [4,"Study hours",answers.studyHours],[5,"Goals",answers.studyGoals.join(", ")]].map(([step,label,value])=>
                 <div className="setup-answer" key={step}><div><strong>{label}</strong><br/>{value||"Skipped"}</div>
@@ -9809,7 +9809,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);
           setRedirectSocialUser(null);
           setRedirectAuthError("");
-          const cached=isIOSWebView&&!error.accountResponse&&(!navigator.onLine||error.transportFailure)&&lsGet(studyProfileKey(firebaseUser.uid),null);
+          if(isIOSWebView&&[401,403,404].includes(error.status))lsRemove(studyProfileKey(firebaseUser.uid));
+          const cached=isIOSWebView&&!error.accountResponse&&(!navigator.onLine||error.transportFailure||error.code==="auth/network-request-failed")&&lsGet(studyProfileKey(firebaseUser.uid),null);
           if(verifiedProfile(cached,firebaseUser.uid)){
             setOfflineStudy(true);setUser(cached.username);setSubjects(cached.subjects);setSubject(cached.subject);
             setDuration(cached.duration);setMode(cached.mode);setTimerStyle(cached.timerStyle);
@@ -10093,7 +10094,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       subject,mode,duration,startTs:startTimeRef.current,sessionStartTs:sessionStartRef.current,
       base:baseElapsed.current,paused:!!paused,...sessionLook.current,
       subjectSegmentMarkers:subjectSegmentMarkersRef.current,
-      sessionId:sessionIdRef.current,username:canonUsername(user),tabId:tabIdRef.current,hb:Date.now(),
+      sessionId:sessionIdRef.current,username:canonUsername(user),...(isIOSWebView?{ownerUid:auth.currentUser?.uid}:{}),tabId:tabIdRef.current,hb:Date.now(),
       timerMode:timerStyle,
       ...(timerStyle==="pomodoro"?{pomodoro:sanitizePomodoroState(pomodoroRef.current)}:{}),
       ...(task?{taskId:task.id,taskTitle:task.title}:{}),
@@ -10383,7 +10384,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       // A snapshot belongs to the account that created it. This prevents a
       // stale session from account A being credited after account B logs in on
       // the same browser. Untagged legacy snapshots remain recoverable.
-      if(!activeBelongsToUser(a,user)){
+      if(!activeBelongsToUser(a,user)||(isIOSWebView&&a.ownerUid&&a.ownerUid!==auth.currentUser?.uid)){
         recoveredRef.current=true;
         return;
       }
@@ -11063,6 +11064,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Returns the fresh values so callers (e.g. finishSession) can use them
   // immediately without waiting for state updates.
   const loadHistory = useCallback(async () => {
+    const owner=auth.currentUser?.uid;
     let hist;
     try{hist=await fbLoadHistory(user);}
     catch(error){
@@ -11070,6 +11072,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       showToastRef.current?.("Study history could not be refreshed. Your saved data was left unchanged.",true);
       return {streak:0,todaySecs:0};
     }
+    if(auth.currentUser?.uid!==owner)return {streak:0,todaySecs:0};
     setHistory(hist);
     const todayStart = startOfDay(new Date());
     const tSecs = hist.filter(s=>new Date(s.ts)>=todayStart).reduce((a,s)=>a+s.secs,0);
@@ -11143,6 +11146,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const identity=auth.currentUser;
     if(!isIOSWebView||!identity||!user||!prefsReady)return;
     let disposed=false,busy=false,again=false;
+    let retryTimer;
     const current=()=>!disposed&&auth.currentUser?.uid===identity.uid;
     const sync=async()=>{
       if(busy){again=true;return;}
@@ -11169,16 +11173,23 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           }
         });
         const remaining=await pendingStudy(identity.uid);
-        if(current())setQueueRows(remaining);
-      }catch(error){console.warn("Study sync pending",error);}
+        if(current()){
+          setQueueRows(remaining);
+          if(LAUNCH_SERVICES_ENABLED&&remaining.some(row=>!row.error)){clearTimeout(retryTimer);retryTimer=setTimeout(resume,60000);}
+        }
+      }catch(error){
+        if(current()&&[401,403,404].includes(error.status)){
+          lsRemove(studyProfileKey(identity.uid));setOfflineStudy(false);setAuthReady(false);setAuthHydrationAttempt(n=>n+1);
+        }else if(current()&&navigator.onLine){clearTimeout(retryTimer);retryTimer=setTimeout(resume,60000);}
+      }
       finally{busy=false;if(again&&current()){again=false;void sync();}}
     };
     const resume=()=>{if(!document.hidden)void sync();};
     sync();window.addEventListener("online",sync);window.addEventListener("lumora-study-queued",sync);
     document.addEventListener("visibilitychange",resume);
-    return ()=>{disposed=true;window.removeEventListener("online",sync);window.removeEventListener("lumora-study-queued",sync);document.removeEventListener("visibilitychange",resume);};
+    return ()=>{disposed=true;clearTimeout(retryTimer);window.removeEventListener("online",sync);window.removeEventListener("lumora-study-queued",sync);document.removeEventListener("visibilitychange",resume);};
   },[user,prefsReady,offlineStudy,running,paused,authHydrationAttempt]);
-  const pendingPanel=queueRows.length>0&&<details><summary>{queueRows.length} saved on this iPhone</summary>{queueRows.map(({entry,error})=><p key={entry.sessionId}>{new Date(entry.startTs).toLocaleString()} · {fmtMins(entry.secs)} · {error||"Pending sync"}</p>)}<button onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry sync</button></details>;
+  const pendingPanel=queueRows.length>0&&<details><summary>{queueRows.length} saved on this iPhone</summary>{!LAUNCH_SERVICES_ENABLED&&<p>This build saves locally. Account sync requires a sync-enabled build.</p>}{queueRows.map(({entry,error})=><p key={entry.sessionId}>{new Date(entry.startTs).toLocaleString()} · {fmtMins(entry.secs)} · {error||"Pending sync"}</p>)}<button onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry sync</button></details>;
   if(authReady&&user&&offlineStudy&&!running&&!paused)return <main className="setup-review"><h1>Offline study</h1><label>Subject <select value={subject} onChange={e=>setSubject(e.target.value)}>{subjects.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     <label>Timer <select value={timerStyle==="pomodoro"?"pomodoro":mode} onChange={e=>{setTimerStyle(e.target.value==="pomodoro"?"pomodoro":"standard");setMode(e.target.value==="stopwatch"?"stopwatch":"timer");}}><option value="stopwatch">Stopwatch</option><option value="timer">Countdown</option><option value="pomodoro">Pomodoro</option></select></label>
     {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button>{pendingPanel}<p role="status">{toast}</p><button onClick={handleLogout}>Sign out</button></main>;
@@ -11530,7 +11541,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                       </button>;
                     })}
                   </div>
-                  <button type="button" className="lumora-subject-manage study-add" aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span aria-hidden="true">＋</span></button>
+                  <button type="button" className="lumora-subject-manage study-add" aria-expanded={subjectDialog?.page==="add"} aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span className="study-plus" aria-hidden="true">＋</span></button>
                   <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
                     aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
                 </div>

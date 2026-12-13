@@ -10,3 +10,14 @@
 .study-add-close{float:right;border:0;border-radius:50%;width:44px;height:44px;font-size:22px}.study-add-close span{display:inline-block;transform:rotate(45deg)}
 @media(prefers-reduced-motion:no-preference){:root:not([data-animation-disabled=true]) .study-add-close span{animation:study-close .28s ease-out}}
 @keyframes study-close{from{transform:rotate(0) scale(.75)}to{transform:rotate(45deg) scale(1)}}
+
+.setup-review summary{list-style:none;display:flex;align-items:center;gap:10px}
+.setup-review summary::-webkit-details-marker{display:none}
+.study-plus{position:relative;isolation:isolate;display:inline-grid!important;place-items:center;width:26px;height:26px;font-size:20px}
+.study-plus::before,.study-plus::after{content:"";position:absolute;z-index:-1;inset:2px;border-radius:50%;background:#d8bce4}
+@media(prefers-reduced-motion:no-preference){
+  .lumora-onboarding-slide[data-motion=on] details[open] .study-plus::after,
+  :root:not([data-animation-disabled=true]) .study-add-close .study-plus::after{animation:study-drop .42s ease-out}
+  :root:not([data-animation-disabled=true]) .study-add:active .study-plus::after{transform:translateX(6px) scale(.8)}
+}
+@keyframes study-drop{0%{transform:translateX(-8px) scale(.65)}45%{transform:translateX(5px) scaleX(1.18)}100%{transform:translateX(0) scale(1)}}
