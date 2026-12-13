@@ -23,7 +23,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GIDClientID</key>
-	<string>1090532734516-4ivejqlqe65jd8a6q33pd8obv43oonka.apps.googleusercontent.com</string>
+	<string>$(LUMORA_IOS_GOOGLE_CLIENT_ID)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -31,7 +31,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.1090532734516-4ivejqlqe65jd8a6q33pd8obv43oonka</string>
+				<string>$(LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID)</string>
 			</array>
 		</dict>
 	</array>

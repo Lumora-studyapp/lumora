@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "ios:configure": "node scripts/configure-ios-google.mjs",
+    "ios:check": "node scripts/check-native-ids.mjs",
+    "ios:sync": "cap sync ios",
     "test": "node --test src/*.test.js"
   },
   "dependencies": {
@@ -25,6 +28,7 @@
     "@babel/parser": "^7.29.7",
     "@capacitor/cli": "8.5.1",
     "@vitejs/plugin-react": "^4.3.1",
+    "plist": "3.1.1",
     "vite": "^5.3.1"
   }
 }

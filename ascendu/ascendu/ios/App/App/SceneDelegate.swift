@@ -84,7 +84,7 @@ private final class OnboardingCheckViewController: LumoraViewController {
     private static func checkKeychain() -> OSStatus {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.lumora.app.simulator-check",
+            kSecAttrService as String: "\(Bundle.main.bundleIdentifier ?? "Lumora").simulator-check",
             kSecAttrAccount as String: UUID().uuidString,
         ]
         var item = query
