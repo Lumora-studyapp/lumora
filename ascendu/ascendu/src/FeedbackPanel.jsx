@@ -1,3 +1,4 @@
+import DialogCloseButton from "./DialogCloseButton.jsx";
 import {useEffect,useRef,useState} from 'react';
 import {feedbackAdminApi,feedbackError,sendFeedback} from './feedbackClient.js';
 
@@ -41,8 +42,8 @@ export default function FeedbackPanel({onClose,enabled=false,submit=sendFeedback
   return <div style={styles.overlay} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
     <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" style={styles.panel} onKeyDown={keyboard}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
-        <h2 id="feedback-title" style={{fontSize:20,margin:'0 0 12px'}}>Suggest an improvement</h2>
-        <button type="button" ref={close} onClick={onClose} aria-label="Close feedback" style={{...styles.button,background:'transparent',color:'inherit'}}>✕</button>
+        <h2 id="feedback-title" style={{fontSize:20,margin:0}}>Suggest an improvement</h2>
+        <DialogCloseButton ref={close} onClick={onClose} aria-label="Close feedback"/>
       </div>
       {received?<><p role="status">Thanks—your feedback has been received.</p><button style={styles.button} onClick={onClose}>Done</button></>:
         <form onSubmit={send}>

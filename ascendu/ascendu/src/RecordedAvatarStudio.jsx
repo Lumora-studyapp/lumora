@@ -95,7 +95,7 @@ export default function RecordedAvatarStudio({saved,onSave,onDirty,onExit}){
       if(touch.current!=null){const dx=e.changedTouches[0].clientX-touch.current;if(Math.abs(dx)>65)move(dx<0?1:-1);touch.current=null;}
     }}>
       <StudioCharacter choices={choices} portrait={!section.bodyPreview&&id!=="body-type"}/>
-      <button className="rs-close" aria-label="Back to Skins" onClick={close}>×</button>
+      <button className="rs-close" aria-label="Back to Skins" onClick={close}>←</button>
       <button className="rs-save" disabled={busy} onClick={()=>{setName(outfits[slot]?.name||"");setSaving(true);}}>Save</button>
       {colors&&<div className={"rs-variant-colors "+id} role="group" aria-label={section.title+" colors"}>
         {colors.map((color,i)=><button key={i} aria-label={section.title+" color "+(i+1)} aria-pressed={(choices[colorKey]??section.initialColor??0)===i} style={{"--variant":color}} onClick={()=>choose(i,colorKey)}/>)}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { auth } from "./firebase.js";
+import { auth, isIOSWebView } from "./firebase.js";
+import { iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import {
   clearDeletionReceipt, finishLocalDeletion, getDeletionStatus, hasPrivacyRole, isNativeApp,
   publicDeletionUrl, readPendingDeletion, readReceipt, receiptUrl, signInForDeletion, signInWithDeletionProvider,
@@ -131,7 +132,10 @@ export default function AccountDeletion() {
   const providers = [...new Set(user?.providerData.map(provider => provider.providerId) || [])]
     .filter(provider => Object.hasOwn(providerLabels, provider));
   // Try Apple first when it is linked so we can revoke its authorization.
-  const preferred = providers.includes("apple.com") && !isNativeApp() ? ["apple.com", ...providers.filter(p => p !== "apple.com")] : providers;
+  const canVerifyOnDevice = kind => !isNativeApp() || (isIOSWebView && (kind === "google.com" || iosAppleSignInEnabled));
+  const mustRevokeAppleOnDevice = isIOSWebView && iosAppleSignInEnabled && providers.includes("apple.com");
+  const preferred = mustRevokeAppleOnDevice ? ["apple.com"]
+    : providers.includes("apple.com") && !isNativeApp() ? ["apple.com", ...providers.filter(kind => kind !== "apple.com")] : providers;
   async function erase(kind) {
     if (!confirmed) return;
     await run(async () => {
@@ -175,10 +179,10 @@ export default function AccountDeletion() {
               onChange={event => setPassword(event.target.value)} />
             <button type="submit" className="lumora-deletion-danger" disabled={!confirmed || busy}>Verify password and delete account</button>
           </form>}
-          {!isNativeApp() && preferred.filter(kind => kind !== "password").map(kind =>
+          {preferred.filter(kind => kind !== "password" && canVerifyOnDevice(kind)).map(kind =>
             <button key={kind} type="button" className="lumora-deletion-danger" disabled={!confirmed || busy}
               onClick={() => void erase(kind)}>Verify with {providerLabels[kind]} and delete account</button>)}
-          {isNativeApp() && preferred.some(kind => kind !== "password") && <BrowserVerification />}
+          {preferred.some(kind => kind !== "password" && !canVerifyOnDevice(kind)) && <BrowserVerification />}
           <button type="button" disabled={busy} onClick={() => void run(() => signOut(auth))}>Switch account</button>
         </> : isNativeApp() ? <BrowserVerification /> : <>
           <form onSubmit={event => {

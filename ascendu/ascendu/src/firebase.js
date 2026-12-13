@@ -4,7 +4,8 @@
 
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { initializeFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import { browserLocalPersistence, browserSessionPersistence, getAuth, indexedDBLocalPersistence, initializeAuth } from "firebase/auth";
+import { Capacitor } from "@capacitor/core";
 import { getFunctions } from "firebase/functions";
 import { getStorage } from "firebase/storage";
 
@@ -19,6 +20,11 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
   experimentalAutoDetectLongPolling: true,
 });
-export const auth = getAuth(app);
+export const isIOSWebView = Capacitor.getPlatform() === "ios";
+// The default browser resolver opens an auth iframe during iOS startup.
+// Keep Firebase session persistence and load the resolver only for a popup action.
+export const auth = isIOSWebView
+  ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] })
+  : getAuth(app);
 export const functions = getFunctions(app);
 export const storage = getStorage(app);

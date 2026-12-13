@@ -5,51 +5,47 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#2D6A4F" />
+    <meta name="theme-color" content="#FAF7FC" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Lumora" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <title>Lumora</title>
-    <script>
-      // Paint the cached account background colour before React starts so
-      // returning users do not see a white flash. Firestore still replaces
-      // this cache with the account preference during app hydration.
-      try {
-        const owner = (localStorage.getItem("studygrove_username") || "").trim().normalize("NFC").toLowerCase();
-        const id = localStorage.getItem(owner ? `studygrove_background:${owner}` : "studygrove_background:guest") || "classic-grove";
-        const theme = "light";
-        const colours = {
-          light: {
-            "classic-grove":"#F5F7F2","midnight-minimal":"#0B1112","forest-dawn":"#DDEDD7",
-            "cloud-classroom":"#DCEEF5","cherry-blossom-sky":"#F7DFE6","rainy-window":"#B8CAD3",
-            "golden-sunset":"#F4CDA8","library-study":"#B99D78","moonlit-grove":"#17263D",
-            "aurora-night":"#101D38","celestial-garden":"#181934","sunset-loft":"#DDEDD7",
-            "sakura-lake":"#F7DFE6","rainfall-sanctuary":"#B8CAD3","ivybound-library":"#B99D78",
-            "violet-moonlands":"#171B58","ocean-observatory":"#0C5268"
-          },
-          dark: {
-            "classic-grove":"#101A16","midnight-minimal":"#050809","forest-dawn":"#102318",
-            "cloud-classroom":"#101D2A","cherry-blossom-sky":"#24131D","rainy-window":"#0F1A22",
-            "golden-sunset":"#281721","library-study":"#1A120D","moonlit-grove":"#090F1B",
-            "aurora-night":"#060C19","celestial-garden":"#090916",
-            "sunset-loft":"#102318","sakura-lake":"#24131D","rainfall-sanctuary":"#0F1A22",
-            "ivybound-library":"#1A120D","violet-moonlands":"#090B2A","ocean-observatory":"#041923"
-          }
-        };
-        const colour = colours[theme][id] || colours[theme]["classic-grove"];
-        document.documentElement.setAttribute("data-theme", theme);
-        document.documentElement.style.setProperty("--sg-boot-bg", colour);
-        document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colour);
-      } catch {}
-    </script>
+    <style>
+      html, body { margin: 0; background-color: #faf7fc; }
+      .lumora-loading-screen {
+        box-sizing: border-box;
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #faf7fc;
+        color: #482254;
+        font: 500 16px/1.5 system-ui, sans-serif;
+      }
+      .lumora-loading-brand {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-size: 24px;
+        line-height: 1;
+      }
+      .lumora-loading-brand img { display: block; border-radius: 8px; }
+      .lumora-loading-error { display: grid; justify-items: center; padding: 24px; text-align: center; }
+    </style>
   </head>
   <body>
-    <section id="lumora-startup" role="status" style="min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#faf6fa;color:#482254;font:500 16px/1.5 system-ui">
-      <strong style="font-size:24px">Lumora</strong>
-      <p id="lumora-startup-message">Opening your study space…</p>
-      <a id="lumora-startup-retry" href="" hidden>Try again</a>
+    <section id="lumora-startup" class="lumora-loading-screen" role="status" aria-label="Opening Lumora">
+      <div class="lumora-loading-error">
+        <div class="lumora-loading-brand">
+          <img src="/apple-touch-icon.png" alt="" width="32" height="32" fetchpriority="high" />
+          <strong>Lumora</strong>
+        </div>
+        <p id="lumora-startup-message" hidden></p>
+        <a id="lumora-startup-retry" href="" hidden>Try again</a>
+      </div>
     </section>
     <div id="root"></div>
     <script>
@@ -63,7 +59,10 @@
           clearTimeout(timer);
           shell.style.display = 'grid';
           shell.setAttribute('role','alert');
-          document.getElementById('lumora-startup-message').textContent = reason === 'configuration'
+          shell.removeAttribute('aria-label');
+          const message = document.getElementById('lumora-startup-message');
+          message.hidden = false;
+          message.textContent = reason === 'configuration'
             ? 'This build is missing its Lumora configuration. Please install an updated build.'
             : 'Lumora couldn’t open your study space. Try reloading the app.';
           document.getElementById('lumora-startup-retry').hidden = false;

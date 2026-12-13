@@ -1,3 +1,4 @@
+import DialogCloseButton from "./DialogCloseButton.jsx";
 import {useEffect,useRef,useState} from 'react';
 import {SOUND_EVENTS,SOUND_STYLES,normalizeSoundPreferences,soundEffects} from './soundEffects.js';
 import './soundSettings.css';
@@ -21,7 +22,7 @@ export default function SoundSettings({initialPreferences,onSave,onClose}) {
   };
   return <div className="lumora-sound-overlay" onKeyDown={event=>{if(event.key==='Escape'&&!saving)onClose();}} onClick={event=>{if(event.target===event.currentTarget&&!saving)onClose();}}>
     <section role="dialog" aria-modal="true" aria-labelledby="sound-settings-title" className="lumora-sound-panel">
-      <header><div><h2 id="sound-settings-title">Sound &amp; Audio</h2><p>Gentle cues for your study routine.</p></div><button ref={closeButton} type="button" onClick={onClose} disabled={saving} aria-label="Close sound settings">×</button></header>
+      <header><div><h2 id="sound-settings-title">Sound &amp; Audio</h2><p>Gentle cues for your study routine.</p></div><DialogCloseButton ref={closeButton} onClick={onClose} disabled={saving} aria-label="Close sound settings"/></header>
       <label className="lumora-sound-master"><span>Enable sound effects</span><input type="checkbox" checked={preferences.enabled} onChange={event=>change({enabled:event.target.checked})}/></label>
       <label className="lumora-sound-volume"><span>Sound effects volume <output>{Math.round(preferences.volume*100)}%</output></span><input type="range" min="0" max="100" step="1" value={Math.round(preferences.volume*100)} disabled={!preferences.enabled} onChange={event=>change({volume:Number(event.target.value)/100})}/></label>
       <p className="lumora-sound-note">Controls effects only. Your background study audio keeps its own volume.</p>

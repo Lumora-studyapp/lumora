@@ -36,15 +36,7 @@ workflows:
       - name: Compile iOS application
         script: |
           cd ascendu/ascendu
-          xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          bash scripts/build-ios-simulator.sh
 
       - name: Verify simulator app resources
         script: |
@@ -56,8 +48,56 @@ workflows:
           cd ascendu/ascendu
           bash scripts/check-ios-launch.sh
 
-    artifacts:
-      - ascendu/ascendu/build/simulator-check/boot-*.log
-      - ascendu/ascendu/build/simulator-check/launch.png
-      - ascendu/ascendu/build/Build/Products/**/*.app
+      - name: Stage verified App Preview
+        script: |
+          cd ascendu/ascendu
+          mkdir -p build/app-preview
+          mv build/Build/Products/Debug-iphonesimulator/App.app build/app-preview/App.app
 
+    artifacts:
+      - ascendu/ascendu/build/simulator-check/xcodebuild.log
+      - ascendu/ascendu/build/simulator-check/boot-*.log
+      - ascendu/ascendu/build/simulator-check/startup.log
+      - ascendu/ascendu/build/simulator-check/launch.png
+      - ascendu/ascendu/build/app-preview/App.app
+
+
+  lumora-testflight:
+    name: Lumora signed iPhone beta
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Lumora App Store Connect
+    environment:
+      groups:
+        - firebase
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lumora.app
+      vars:
+        VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Build and test beta
+        working_directory: ascendu/ascendu
+        script: |
+          set -eu
+          node scripts/check-ios-config.mjs
+          test "$VITE_LUMORA_LAUNCH_FUNCTIONS" = true
+          npm ci
+          npm test
+          npm run build
+          npx cap sync ios
+          node scripts/check-ios-bundle.mjs ios/App/App/public
+      - name: Sign and archive Lumora
+        working_directory: ascendu/ascendu/ios/App
+        script: |
+          set -eu
+          xcode-project use-profiles
+          agvtool new-version -all "$PROJECT_BUILD_NUMBER"
+          xcode-project build-ipa --project App.xcodeproj --scheme App
+    artifacts:
+      - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration

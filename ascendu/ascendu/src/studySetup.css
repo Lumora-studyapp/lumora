@@ -1,0 +1,11 @@
+.setup-review{width:100%;box-sizing:border-box;padding:16px;border-radius:20px;background:#f6eff8;color:#40194c;text-align:left}.setup-review button{background:white;color:#572460;border:1px solid #d9c7de;border-radius:12px;padding:8px 14px;min-height:44px}.setup-review summary{cursor:pointer;padding:12px 0;font-weight:700}.setup-answer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #ded1e2}.timer-state{display:inline-block}.setup-review details[open] .lumora-cross{--lumora-cross-angle:45deg}
+@media(prefers-reduced-motion:no-preference){:root:not([data-animation-disabled=true]) .timer-state,.lumora-onboarding-slide[data-motion=on] h1{animation:study-text-in .28s ease-out}.lumora-onboarding-slide[data-motion=on] details[open] .setup-answer{animation:study-text-in .24s ease-out}.lumora-onboarding-slide[data-motion=on] summary .lumora-cross{transition:transform .25s cubic-bezier(.2,1.6,.4,1)}}
+@keyframes study-text-in{from{opacity:0;transform:translateY(.45em)}to{opacity:1;transform:translateY(0)}}
+
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-animation-disabled=true]) .lumora-subject-dialog[open]{animation:study-reveal .28s cubic-bezier(.2,.8,.2,1)}
+}
+@keyframes study-reveal{from{opacity:.3;transform:scale(.92,.85);border-radius:44px}to{opacity:1;transform:scale(1)}}
+
+.setup-review summary{list-style:none;display:flex;align-items:center;gap:10px}
+.setup-review summary::-webkit-details-marker{display:none}

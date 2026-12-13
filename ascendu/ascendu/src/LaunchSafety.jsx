@@ -23,7 +23,7 @@ export async function launchCall(name, data = {}) {
     if (!LAUNCH_SERVICES_ENABLED) return {ok:false,error:"This feature is temporarily unavailable."};
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
-    return { ok: false, error: error?.code === "functions/internal" || !error?.message
+    return { ok: false, code:error?.code, error: error?.code === "functions/internal" || !error?.message
       ? "Lumora couldn’t complete that request. Try again." : error.message };
   }
 }
@@ -57,13 +57,17 @@ export function AccountAgeGate({ onVerified, onSignOut }) {
     setBusy(false);
   }
 
-  return <main className="launch-page"><form className="launch-card" onSubmit={submit}>
+  return <main className="launch-page launch-age-page"><form className="launch-card launch-age-card" onSubmit={submit}>
     <h1>Check account eligibility</h1>
     <AgeField value={birthDate} onChange={setBirthDate} />
     {error && <p role="alert">{error}</p>}
-    <button type="submit" disabled={!birthDate || busy}>{busy ? "Checking…" : "Continue"}</button>
-    <nav aria-label="Account options"><a href={privacyPath()}>Privacy policy</a><a href={deletionPath()}>Delete account</a><a href="mailto:lumora.studyapp@gmail.com">Support</a></nav>
-    <button type="button" onClick={onSignOut}>Sign out</button>
+    <button type="submit" className="launch-age-continue" disabled={!birthDate || busy}>{busy ? "Checking…" : "Continue"}</button>
+    <nav className="launch-legal" aria-label="Account options">
+      <a href={privacyPath()}>Privacy policy</a>
+      <a href={deletionPath()}>Delete account</a>
+      <a href="mailto:lumora.studyapp@gmail.com">Support</a>
+    </nav>
+    <button type="button" className="launch-age-signout" onClick={onSignOut}>Sign out</button>
   </form></main>;
 }
 

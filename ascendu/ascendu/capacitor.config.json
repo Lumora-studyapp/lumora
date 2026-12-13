@@ -1,5 +1,8 @@
 {
   "appId": "com.lumora.app",
   "appName": "Lumora",
-  "webDir": "dist"
+  "webDir": "dist",
+  "ios": {
+    "backgroundColor": "#FAF7FC"
+  }
 }
