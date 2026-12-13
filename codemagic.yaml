@@ -21,6 +21,8 @@ workflows:
         script: |
           cd ascendu/ascendu
           npm ci
+          npm run ios:configure
+          npm run ios:check
 
       - name: Build Lumora
         script: |
@@ -30,7 +32,7 @@ workflows:
       - name: Sync Capacitor
         script: |
           cd ascendu/ascendu
-          npx cap sync ios
+          npm run ios:sync
           node scripts/check-ios-bundle.mjs ios/App/App/public
 
       - name: Compile iOS application
@@ -42,6 +44,7 @@ workflows:
         script: |
           cd ascendu/ascendu
           node scripts/check-ios-bundle.mjs build/Build/Products/Debug-iphonesimulator/App.app/public
+          npm run ios:check -- build/Build/Products/Debug-iphonesimulator/App.app/Info.plist
 
       - name: Launch Lumora and verify onboarding
         script: |
@@ -72,7 +75,7 @@ workflows:
         - firebase
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.lumora.app
+        bundle_identifier: com.lumorastudy.app
       vars:
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
       node: 22
@@ -85,9 +88,11 @@ workflows:
           node scripts/check-ios-config.mjs
           test "$VITE_LUMORA_LAUNCH_FUNCTIONS" = true
           npm ci
+          npm run ios:configure -- --required
+          npm run ios:check
           npm test
           npm run build
-          npx cap sync ios
+          npm run ios:sync
           node scripts/check-ios-bundle.mjs ios/App/App/public
       - name: Sign and archive Lumora
         working_directory: ascendu/ascendu/ios/App
@@ -96,6 +101,15 @@ workflows:
           xcode-project use-profiles
           agvtool new-version -all "$PROJECT_BUILD_NUMBER"
           xcode-project build-ipa --project App.xcodeproj --scheme App
+          set -- build/ios/ipa/*.ipa
+          test "$#" -eq 1
+          plist_entry="$(zipinfo -1 "$1" | awk '/^Payload\/[^/]+\.app\/Info\.plist$/')"
+          test -n "$plist_entry"
+          archive_plist="$(mktemp)"
+          trap 'rm -f "$archive_plist"' EXIT
+          unzip -p "$1" "$plist_entry" > "$archive_plist"
+          cd ../..
+          npm run ios:check -- "$archive_plist" --require-google
     artifacts:
       - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
     publishing:

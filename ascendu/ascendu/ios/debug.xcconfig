@@ -1,1 +1,2 @@
+#include "Lumora.xcconfig"
 CAPACITOR_DEBUG = true

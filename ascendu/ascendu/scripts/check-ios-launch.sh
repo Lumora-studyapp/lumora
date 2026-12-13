@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const out = 'build/simulator-check';
 const app = 'build/Build/Products/Debug-iphonesimulator/App.app';
 const screenshot = out + '/launch.png';
-const bundleId = 'com.lumora.app';
+const { ios: bundleId } = JSON.parse(readFileSync('native-app-ids.json', 'utf8'));
 
 function xcrun(args, timeout = 60_000) {
   const result = spawnSync('xcrun', args, { encoding: 'utf8', timeout, killSignal: 'SIGKILL' });

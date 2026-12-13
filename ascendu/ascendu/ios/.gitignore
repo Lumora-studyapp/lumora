@@ -11,3 +11,7 @@ capacitor-cordova-ios-plugins
 # Generated Config files
 App/App/capacitor.config.json
 App/App/config.xml
+
+# Local inputs and generated Google Sign-In build settings
+/GoogleService-Info.plist
+/LumoraGoogleAuth.local.xcconfig

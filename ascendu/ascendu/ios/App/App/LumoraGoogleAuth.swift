@@ -21,6 +21,12 @@ final class LumoraGoogleAuth: CAPPlugin, CAPBridgedPlugin {
 
     @objc func signIn(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
+            guard let clientID = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
+                  clientID.hasSuffix(".apps.googleusercontent.com") else {
+                call.reject("Google sign-in is not configured for this iOS build. You can sign in with email.",
+                            "NATIVE_GOOGLE_CONFIGURATION")
+                return
+            }
             guard !self.signingIn, let presenter = self.bridge?.viewController else {
                 call.reject("Google sign-in is unavailable. Please try again.", "NATIVE_GOOGLE_UNAVAILABLE")
                 return
@@ -56,7 +62,7 @@ final class LumoraStudyStore: CAPPlugin, CAPBridgedPlugin {
     let identifier = "LumoraStudyStore"
     let jsName = "LumoraStudyStore"
     let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "access", returnType: CAPPluginReturnPromise)]
-    private let queue = DispatchQueue(label: "com.lumora.app.study-store")
+    private let queue = DispatchQueue(label: "\(Bundle.main.bundleIdentifier ?? "Lumora").study-store")
 
     @objc func access(_ call: CAPPluginCall) {
         guard let uid = call.getString("uid"), !uid.isEmpty else {
