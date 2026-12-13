@@ -9,11 +9,11 @@ const duration = value => Number.isSafeInteger(value) && value >= 60 && value <=
 const textFields = ["skin", "mode", "timerMode", "characterStageName", "taskId", "taskTitle"];
 const numberFields = ["pauses", "goalSecs", "characterStageIndex", "completedRounds", "plannedRounds", "focusLengthMinutes", "breakLengthMinutes"];
 
-function sessionEntry(input, now) {
+function sessionEntry(input, now, checkAge = true) {
   const { sessionId, subject, secs, startTs, endTs } = input || {};
   if (!/^[\w-]{8,100}$/.test(sessionId || "") || !allowedSubject(subject) || !duration(secs)
     || !Number.isSafeInteger(startTs) || !Number.isSafeInteger(endTs)
-    || startTs < now - 7 * DAY || endTs > now + 30000 || endTs <= startTs
+    || (checkAge && startTs < now - 7 * DAY) || endTs > now + 30000 || endTs <= startTs
     || endTs - startTs + 10000 < secs * 1000) {
     throw new HttpsError("invalid-argument", "This study session could not be verified.");
   }
@@ -92,7 +92,8 @@ function reducedSession(previous, secs, now) {
 function createLaunchSessions(db) {
   return {
     saveLaunchSession: onCall(async request => {
-      const entry = sessionEntry(request.data?.entry, Date.now());
+      const now = Date.now();
+      const entry = sessionEntry(request.data?.entry, now, false);
       return db.runTransaction(async tx => {
         const { uid, username } = await launchIdentity(db, request, false, tx);
         const history = db.collection("history").doc(username);
@@ -104,6 +105,7 @@ function createLaunchSessions(db) {
         const existing = sessions.find(item => item.sessionId === entry.sessionId);
         const weekKey = getStudyWeekKey(entry.ts);
         if (existing || receiptDoc.exists) return { ok: true, alreadySaved: true, coinBalance: coins, weekKey, entry: existing || entry };
+        if (entry.startTs < now - 7 * DAY) throw new HttpsError("invalid-argument", "Outside the seven-day sync window.");
         if (sessions.some(item => !item.admin && item.endTs && item.endTs > entry.startTs
           && (item.startTs || item.ts) < entry.endTs - 10000
           && Math.min(item.endTs, entry.endTs) - Math.max(item.startTs || item.ts, entry.startTs) > 10000)) {

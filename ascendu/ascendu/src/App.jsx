@@ -1,3 +1,6 @@
+import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
+import { pendingStudy, putStudy, removeStudy, studyProfileKey } from "./iosStudyStore.js";
+import "./studySetup.css";
 import { accountRequest } from "./accountApi.js";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
@@ -2109,6 +2112,14 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta) {
     ...(m.taskId?{taskId:String(m.taskId).slice(0,80)}:{}),
     ...(m.taskTitle?{taskTitle:cleanTaskTitle(m.taskTitle)}:{}),
   };
+  if(isIOSWebView){
+    const uid=auth.currentUser?.uid;
+    const profile=uid&&lsGet(studyProfileKey(uid),null);
+    if(!profile||profile.username!==canonUsername(usernameRaw))throw new Error("Study account changed");
+    await putStudy(uid,entry);
+    window.dispatchEvent(new Event("lumora-study-queued"));
+    return {ok:true,queued:true,uid,id:entry.sessionId};
+  }
   return launchCall("saveLaunchSession",{entry});
 }
 
@@ -2310,7 +2321,7 @@ const socialAuthError = error => {
   if(code.startsWith("NATIVE_GOOGLE_")||code.startsWith("NATIVE_APPLE_"))return error.message;
   if(code.includes("popup-closed-by-user"))return "The sign-in window was closed.";
   if(code.includes("popup-blocked"))return "Your browser blocked the sign-in window. Allow pop-ups and try again.";
-  if(code.includes("account-exists-with-different-credential"))return "This email is already connected to a different sign-in method.";
+  if(code.includes("account-exists-with-different-credential"))return "Sign in using your existing method, then link this provider from your Lumora account settings.";
   if(code.includes("operation-not-allowed"))return "This sign-in method has not been enabled in Firebase yet.";
   return directAuthError(error);
 };
@@ -5150,7 +5161,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
       </div>
       {isBreak?<div className="sg-break-actions" style={fs.breakActions}>
         {!pomodoro.awaitingNext&&<button style={{...fs.pauseBtn,background:paused?subject.color:"var(--sg-theme-neutral,#fff)",color:paused?"#fff":subject.color,border:`2px solid ${subject.color}`}} onClick={onPause}>
-          {paused?"▶ Resume break":"⏸ Pause break"}
+          <span key={String(paused)} className="timer-state">{paused?"▶ Resume break":"⏸ Pause break"}</span>
         </button>}
         {pomodoro.awaitingNext
           ? <button style={{...fs.pauseBtn,background:subject.color,color:"#fff",border:`2px solid ${subject.color}`}} onClick={onStartNext}>Start next focus round</button>
@@ -5158,7 +5169,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
         <button style={fs.endBtn} onClick={onEnd}>Finish session</button>
       </div>:<div style={fs.btnRow}>
           <button style={{...fs.pauseBtn,background:paused?subject.color:"var(--sg-theme-neutral,#fff)",color:paused?"#fff":subject.color,border:`2px solid ${subject.color}`}} onClick={onPause}>
-            {paused?"▶ Resume":"⏸ Pause"}
+            <span key={String(paused)} className="timer-state">{paused?"▶ Resume":"⏸ Pause"}</span>
           </button>
           <button style={fs.endBtn} onClick={onEnd}>{isPomodoro?"Finish now":"End session"}</button>
         </div>}
@@ -5391,7 +5402,7 @@ function FocusAmbience({ layer }) {
   );
 }
 
-function CompleteScreen({ subject, secs, coinsEarned, streak, streakExtended, timerMode, pomodoro, task, onCompleteTask, onDismiss }) {
+function CompleteScreen({ subject, secs, pendingId, coinsEarned, streak, streakExtended, timerMode, pomodoro, task, onCompleteTask, onDismiss }) {
   // Coin count-up: 0 → coinsEarned over ~0.9s with ease-out, starting after the pop-in
   const [shownCoins, setShownCoins] = useState(0);
   useEffect(()=>{
@@ -5432,7 +5443,7 @@ function CompleteScreen({ subject, secs, coinsEarned, streak, streakExtended, ti
         {timerMode==="pomodoro"&&pomodoro&&<div style={cs.pomodoroSummary}>
           {pomodoro.completedRounds} of {pomodoro.plannedRounds} focus rounds completed
         </div>}
-        <div style={cs.coinRow}><span style={cs.coin}>🪙 +{shownCoins} coins earned</span></div>
+        <div style={cs.coinRow}><span style={cs.coin}>{pendingId?"Saved on this iPhone · coins pending sync":"🪙 +"+shownCoins+" coins earned"}</span></div>
         {streak>0 && (
           <div className="sg-streak-pop"
             style={{...cs.streakPill,...(streakExtended?cs.streakPillHot:{})}}>
@@ -5555,6 +5566,7 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
       aria-labelledby="lumora-subject-dialog-title" onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}
       onClick={event=>{if(!busy&&event.target===event.currentTarget)onCancel();}}>
       <form className="lumora-subject-form" onSubmit={submit}>
+        {!subject&&<button className="study-add-close" type="button" aria-label="Close add subject" disabled={busy} onClick={onCancel}><span aria-hidden="true">＋</span></button>}
         <h2 id="lumora-subject-dialog-title" ref={headingRef} tabIndex={-1} style={am.title}>
           {subject?"Edit subject":"Add subject"}
         </h2>
@@ -8612,21 +8624,28 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
   );
 }
 
-function OnboardingFinish({ onNext, onBack, isReplay=false }) {
+function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay=false }) {
   return (
     <main style={S.onboardingWelcome}>
       <section style={S.onboardingWelcomeInner} aria-labelledby="onboarding-finish-title">
         <div style={S.onboardingWelcomeCopy}>
           <span style={S.onboardingEyebrow}>YOU'RE READY</span>
-          <h1 id="onboarding-finish-title" style={S.onboardingQuestionTitle}>Ready to reach your goals?</h1>
+          <h1 id="onboarding-finish-title" style={S.onboardingQuestionTitle}>Your study setup</h1>
           <p style={S.onboardingBody}>{isReplay
             ? "Your account is already set up. Review its sign-in methods or continue to Lumora."
             : "Create your account to save your progress and start learning."}</p>
         </div>
 
-        <div className="lumora-onboarding-illustration" style={S.onboardingMascotWrap} aria-hidden="true">
-          <ImageAsset src={ONBOARDING_FINISH_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
-        </div>
+        <section className="setup-review" aria-label="Selected options">
+          <CharacterFullBody value={character} style={{height:100,width:100}}/>
+          <button type="button" onClick={()=>onEdit(6)}>Edit character</button>
+          <details open><summary><span aria-hidden="true">＋</span> Study preferences</summary>
+            {[[2,"Education",answers.educationStage],[3,"How you found Lumora",answers.referralSource],
+              [4,"Study hours",answers.studyHours],[5,"Goals",answers.studyGoals.join(", ")]].map(([step,label,value])=>
+                <div className="setup-answer" key={step}><div><strong>{label}</strong><br/>{value||"Skipped"}</div>
+                  <button type="button" aria-label={`Edit ${label}`} onClick={()=>onEdit(step)}>Edit</button></div>)}
+          </details>
+        </section>
 
         <div style={S.onboardingActions}>
           <OnboardingBackButton onBack={onBack}/>
@@ -9543,6 +9562,9 @@ function MilestonePath({ history, claimedRewards=[], onClaimReward }) {
 // ── Main App ──────────────────────────────────────────────────────────────────
 export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [user,setUser]=useState(null);
+  const [offlineStudy,setOfflineStudy]=useState(false);
+  const [queueRows,setQueueRows]=useState([]);
+  const verifiedStudy=useRef(null);
   const [authReady,setAuthReady]=useState(false);
   const [redirectSocialUser,setRedirectSocialUser]=useState(null);
   const [redirectAuthError,setRedirectAuthError]=useState("");
@@ -9748,6 +9770,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const unsubscribe=onAuthStateChanged(auth,async firebaseUser=>{
       const revision=++authRevision;
       if(!active)return;
+      verifiedStudy.current=null;setOfflineStudy(false);setQueueRows([]);
       if(!firebaseUser){
         // During a redirect Firebase briefly reports no current user before
         // getRedirectResult restores it. Keep the loading gate closed so the
@@ -9761,11 +9784,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       try{
         const account=await accountRequest(firebaseUser,"status");
         if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
+        if(isIOSWebView&&(!account.eligible||!account.username))lsRemove(studyProfileKey(firebaseUser.uid));
         if(!account.eligible){
           setUser(null);setAgeGate(true);setAccountHydrationError("");return;
         }
         if(account.username){
           const canonical=canonUsername(account.username);
+          verifiedStudy.current={uid:firebaseUser.uid,username:canonical};
           lsSetR(LS_USER,canonical);setUser(canonical);
           setAccountHydrationError("");
           // A previously authenticated account has already passed first-run
@@ -9784,6 +9809,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);
           setRedirectSocialUser(null);
           setRedirectAuthError("");
+          const cached=isIOSWebView&&!error.accountResponse&&(!navigator.onLine||error.transportFailure)&&lsGet(studyProfileKey(firebaseUser.uid),null);
+          if(verifiedProfile(cached,firebaseUser.uid)){
+            setOfflineStudy(true);setUser(cached.username);setSubjects(cached.subjects);setSubject(cached.subject);
+            setDuration(cached.duration);setMode(cached.mode);setTimerStyle(cached.timerStyle);
+            setPomodoro(createPomodoroState(cached.pomodoro));setPrefsReady(true);setOnboardingStep(0);return;
+          }
           setAccountHydrationError(error.message || "Lumora could not check your account. Please retry.");
           setOnboardingStep(0);
         }
@@ -10213,10 +10244,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     // Freeze the exact completed duration, but keep the snapshot until the
     // Firestore transaction succeeds. If the network drops, a reload can retry
     // the same session instead of silently losing it (or counting extra time).
+    const endedAt=Date.now();
     if(!active || active.tabId===tabIdRef.current){
       localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
         startTs:null,base:completedTimerMode==="pomodoro"?0:secs,paused:true,
         timerMode:completedTimerMode,
+        ...(isIOSWebView?{finalizing:true,endTs:endedAt}:{}),
         ...(completedTimerMode==="pomodoro"?{
           pomodoro:completedPomo,finalizing:true,finalFocusSeconds:secs,
         }:{}),
@@ -10225,7 +10258,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     const coinsEarned=Math.floor(secs/60)*COINS_PER_MIN;
     const newCoins=coins+coinsEarned;
-    setCoins(newCoins);lsSet(LS_COINS,newCoins);
+    if(!isIOSWebView){setCoins(newCoins);lsSet(LS_COINS,newCoins);}
     const subj=subjects.find(s=>s.id===subject)||subjects[0];
     const completedStartTs=sessionStartRef.current||(Date.now()-secs*1000);
     const startedToday=startOfDay(new Date(completedStartTs)).getTime()===startOfDay(new Date()).getTime();
@@ -10235,7 +10268,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       avatar:sessionLook.current.avatar,
       sessionId:sessionIdRef.current,
       startTs: completedStartTs,
-      endTs: Date.now(),
+      endTs: endedAt,
       pauses: pauseCountRef.current,
       goalSecs: completedTimerMode==="pomodoro" ? completedPomo.focusLengthMinutes*60 : mode==="timer" ? duration : 0,
       mode:completedTimerMode==="pomodoro"?"timer":mode,
@@ -10264,6 +10297,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionIdRef.current=null;
     sessionStartRef.current=null;
     activeTaskRef.current=null;
+    if(saveResult.queued){
+      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
+      return;
+    }
     setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
     const fresh = await loadTodaySecs();
     setLoading(false);
@@ -10276,6 +10313,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     }catch(e){
       console.error("Session finalization failed:",e);
+      if(isIOSWebView){showToast("Local save failed. Reopen Lumora to recover your session.");return;}
       const prefs=await fbLoadPrefs(user).catch(()=>null);
       const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
       setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);
@@ -10376,7 +10414,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               sessionId:recoverySessionId,tabId:recoveryOwner,hb:Date.now(),
             }));
             const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
-              sessionId:recoverySessionId,startTs:a.sessionStartTs||Date.now()-secs*1000,endTs:Date.now(),
+              sessionId:recoverySessionId,startTs:a.sessionStartTs||Date.now()-secs*1000,endTs:a.endTs||Date.now(),
               goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",
               ...getCompletedCharacterStageMeta(a.skin,secs),
               subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
@@ -10391,7 +10429,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             }
             const pending=parseActive(localStorage.getItem(LS_ACTIVE));
             if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
-            if(cancelled)return;
+            if(cancelled||saveResult.queued)return;
             setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
             await loadTodaySecs();
             showToast(`🌱 Recovered ${fmtMins(secs)} of Pomodoro focus (+${coinsEarned} 🪙)`);
@@ -10423,7 +10461,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(canSaveSession(secs)){
           const coinsEarned = Math.floor(secs/60) * COINS_PER_MIN;
           const newCoins = coins + coinsEarned;
-          setCoins(newCoins); lsSet(LS_COINS, newCoins);
+          if(!isIOSWebView){setCoins(newCoins);lsSet(LS_COINS,newCoins);}
           const recoveryOwner=a.tabId||`recovery_${Date.now()}`;
           const recoverySessionId=a.sessionId||`session_${genTabId()}`;
           localStorage.setItem(LS_ACTIVE,JSON.stringify({...a,
@@ -10434,7 +10472,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
             sessionId:recoverySessionId,
             startTs:a.sessionStartTs||Date.now()-secs*1000,
-            endTs:Date.now(),
+            endTs:a.endTs||Date.now(),
             goalSecs:a.mode==="timer" ? a.duration||0 : 0,
             mode:a.mode||"timer",
             ...getCompletedCharacterStageMeta(a.skin,secs),
@@ -10448,7 +10486,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           }
           const pending=parseActive(localStorage.getItem(LS_ACTIVE));
           if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
-          if(cancelled) return;
+          if(cancelled||saveResult.queued) return;
           setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
           await loadTodaySecs();
           if(!cancelled) showToast(`🌱 Recovered ${fmtMins(secs)} from your last session (+${coinsEarned} 🪙)`);
@@ -10479,6 +10517,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   };
 
   const startSession=()=>{
+    if(running||paused||finishingSessionRef.current)return;
     // A shop preview is temporary and must never carry into an active session.
     setPreviewBackgroundId(null);
     setShowShop(false);setShowBackgroundShop(false);
@@ -10584,6 +10623,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // "Daisy" and "daisy" silently become two different people to Firestore.
   const handleLogin=(u,p)=>{
     const uname=canonUsername(u);
+    if(isIOSWebView&&auth.currentUser)setAuthHydrationAttempt(attempt=>attempt+1);
     setAccountHydrationError("");setStudioData(null);setWardrobe([]);
     if(onboardingStep>0&&!onboardingReplayRef.current)onboardingAnswersPendingRef.current=true;
     prefsLoadedRef.current=false;
@@ -10633,6 +10673,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[]);
 
   const handleLogout=()=>{
+    setOfflineStudy(false);setQueueRows([]);
+    if(isIOSWebView&&auth.currentUser)lsRemove(studyProfileKey(auth.currentUser.uid));
+    verifiedStudy.current=null;
     const backgroundKey=backgroundCacheKey(user);
     const ownedBackgroundKey=ownedBackgroundsCacheKey(user);
     const active=parseActive(localStorage.getItem(LS_ACTIVE));
@@ -10664,9 +10707,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setShowSoundSettings(false);setShowFeedback(false);setShowCharacterEditor(false);setCharacterAvatar(DEFAULT_CHARACTER);soundEffects.stop();setBoardOpenedUser(null);
   };
 
+  const editingSetupStep=useRef(null);
   const navigateOnboarding=nextStep=>{
+    nextStep=reviewDestination(editingSetupStep.current,onboardingStep,nextStep);
     onboardingMotion.navigate(nextStep);
   };
+  useEffect(()=>{if(!onboardingStep||onboardingStep===7)editingSetupStep.current=null;},[onboardingStep]);
   const handleReplayOnboarding=()=>{
     if(!user)return;
     setOnboardingAnswers({educationStage:"",referralSource:"",studyHours:"",studyGoals:[]});
@@ -10828,7 +10874,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Load subjects + exams from Firebase on login (cloud is source of truth).
   // Seeds the cloud from local data on first-ever login so nothing is lost.
   useEffect(()=>{
-    if(!user || prefsLoadedRef.current) return;
+    if(!user || offlineStudy || prefsLoadedRef.current) return;
     prefsLoadedRef.current = true;
     const owner=auth.currentUser?.uid;
     setPrefsReady(false);
@@ -10925,7 +10971,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[user]);
+  },[user,offlineStudy]);
 
   useEffect(()=>{
     if(!user||!prefsReady||!onboardingAnswersPendingRef.current)return;
@@ -11086,6 +11132,56 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     else if(chip.left<bounds.left+4)strip.scrollLeft+=chip.left-bounds.left-4;
   },[subject,subjects,prefsReady,tab,running,paused,subjScrollRef]);
 
+  useEffect(()=>{
+    const owner=verifiedStudy.current;
+    if(isIOSWebView&&prefsReady&&owner?.uid===auth.currentUser?.uid&&owner?.username===user&&user){
+      lsSet(studyProfileKey(owner.uid),{...owner,subjects,subject,duration,mode,timerStyle,pomodoro:sanitizePomodoroConfig(pomodoro)});
+    }
+  },[user,prefsReady,subjects,subject,duration,mode,timerStyle,pomodoro]);
+
+  useEffect(()=>{
+    const identity=auth.currentUser;
+    if(!isIOSWebView||!identity||!user||!prefsReady)return;
+    let disposed=false,busy=false,again=false;
+    const current=()=>!disposed&&auth.currentUser?.uid===identity.uid;
+    const sync=async()=>{
+      if(busy){again=true;return;}
+      busy=true;
+      try{
+        const rows=await pendingStudy(identity.uid);
+        if(!current())return;
+        setQueueRows(rows);
+        if(!navigator.onLine||(!rows.length&&!offlineStudy))return;
+        const account=await accountRequest(identity,"status");
+        if(!current())return;
+        if(!account.eligible||canonUsername(account.username)!==user){
+          lsRemove(studyProfileKey(identity.uid));setAuthReady(false);setAuthHydrationAttempt(n=>n+1);return;
+        }
+        if(offlineStudy&&!running&&!paused){setAuthReady(false);setAuthHydrationAttempt(n=>n+1);return;}
+        await uploadStudyRows(rows,{
+          current,send:entry=>launchCall("saveLaunchSession",{entry}),
+          remove:id=>removeStudy(identity.uid,id),
+          reject:(entry,error)=>putStudy(identity.uid,entry,error),
+          confirmed:async(result,entry)=>{
+            setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
+            setShowComplete(previous=>previous?.pendingId===entry.sessionId?{...previous,pendingId:null,coinsEarned:Math.floor(entry.secs/60)*COINS_PER_MIN}:previous);
+            await loadTodaySecs();
+          }
+        });
+        const remaining=await pendingStudy(identity.uid);
+        if(current())setQueueRows(remaining);
+      }catch(error){console.warn("Study sync pending",error);}
+      finally{busy=false;if(again&&current()){again=false;void sync();}}
+    };
+    const resume=()=>{if(!document.hidden)void sync();};
+    sync();window.addEventListener("online",sync);window.addEventListener("lumora-study-queued",sync);
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{disposed=true;window.removeEventListener("online",sync);window.removeEventListener("lumora-study-queued",sync);document.removeEventListener("visibilitychange",resume);};
+  },[user,prefsReady,offlineStudy,running,paused,authHydrationAttempt]);
+  const pendingPanel=queueRows.length>0&&<details><summary>{queueRows.length} saved on this iPhone</summary>{queueRows.map(({entry,error})=><p key={entry.sessionId}>{new Date(entry.startTs).toLocaleString()} · {fmtMins(entry.secs)} · {error||"Pending sync"}</p>)}<button onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry sync</button></details>;
+  if(authReady&&user&&offlineStudy&&!running&&!paused)return <main className="setup-review"><h1>Offline study</h1><label>Subject <select value={subject} onChange={e=>setSubject(e.target.value)}>{subjects.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    <label>Timer <select value={timerStyle==="pomodoro"?"pomodoro":mode} onChange={e=>{setTimerStyle(e.target.value==="pomodoro"?"pomodoro":"standard");setMode(e.target.value==="stopwatch"?"stopwatch":"timer");}}><option value="stopwatch">Stopwatch</option><option value="timer">Countdown</option><option value="pomodoro">Pomodoro</option></select></label>
+    {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button>{pendingPanel}<p role="status">{toast}</p><button onClick={handleLogout}>Sign out</button></main>;
   if(ageGate)return <AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={()=>firebaseSignOut(auth).catch(()=>{})}/>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
@@ -11127,7 +11223,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         : onboardingStep===6
         ? <CharacterEditor initialValue={characterAvatar} onBack={()=>navigateOnboarding(5)} onSave={async value=>{const next=normalizeCharacter(value);if(user)await saveCharacterAvatar(next);if(!onboardingMotion.isCurrentStep(6,user))return;setCharacterAvatar(next);setActiveSkin(`lumora-scholar-${next.model}`);lsSetR(LS_SKIN,`lumora-scholar-${next.model}`);if(!user)lsSet("lumora_character_avatar_draft",next);if(onboardingReplayRef.current){navigateOnboarding(7);return;}navigateOnboarding(7);}}/>
         : onboardingStep===7
-        ? <OnboardingFinish isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(6)} onNext={()=>navigateOnboarding(8)}/>
+        ? <OnboardingFinish answers={onboardingAnswers} character={characterAvatar} onEdit={step=>{editingSetupStep.current=step;onboardingMotion.navigate(step);}} isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(6)} onNext={()=>navigateOnboarding(8)}/>
         : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(7)}
             onDone={async()=>{
               if(onboardingReplayRef.current)await fbSavePrefs(user,{onboardingAnswers});
@@ -11178,6 +11274,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
+      {pendingPanel}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
         onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
         onEdit={item=>setSubjectDialog({page:"edit",subject:item})}
@@ -11255,7 +11352,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         <>
           {showComplete&&(
             <CompleteScreen subject={showComplete.subjectObj} secs={showComplete.secs}
-              coinsEarned={showComplete.coinsEarned}
+              pendingId={showComplete.pendingId} coinsEarned={showComplete.coinsEarned}
               streak={showComplete.streak||0} streakExtended={!!showComplete.streakExtended}
               timerMode={showComplete.timerMode} pomodoro={showComplete.pomodoro} task={showComplete.task}
               onCompleteTask={async()=>{
@@ -11433,6 +11530,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                       </button>;
                     })}
                   </div>
+                  <button type="button" className="lumora-subject-manage study-add" aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span aria-hidden="true">＋</span></button>
                   <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
                     aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
                 </div>
@@ -11490,7 +11588,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div className="lumora-timer-value" style={S.timerDisplay}>
                   {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
                 </div>
-                {otherTabActive||!LAUNCH_SERVICES_ENABLED
+                {otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)
                   ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
                     {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
                   </div>
@@ -11512,9 +11610,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               )}
 
               <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
-                onClick={startSession} disabled={otherTabActive||!LAUNCH_SERVICES_ENABLED}
-                aria-describedby={otherTabActive||!LAUNCH_SERVICES_ENABLED?"lumora-study-status":undefined}>
-                {timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}
+                onClick={startSession} disabled={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)}
+                aria-describedby={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)?"lumora-study-status":undefined}>
+                <span className="timer-state" key={timerStyle}>{timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}</span>
               </button>
             </div>
           </>}

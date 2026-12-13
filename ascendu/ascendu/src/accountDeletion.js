@@ -1,3 +1,4 @@
+import { clearStudy } from "./iosStudyStore.js";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
@@ -85,6 +86,7 @@ function storePendingDeletion(value) {
 }
 
 export async function finishLocalDeletion(receipt) {
+  if (isIOSWebView && auth.currentUser) await clearStudy(auth.currentUser.uid);
   storePendingDeletion(null);
   rememberReceipt(receipt);
   clearLocalAccountData();

@@ -48,9 +48,9 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
     }
     if (!disabled && (step || leaving) && node.animate) {
       entrance.current = node.animate([
-        {opacity: 0, transform: step ? `translateX(${8 * direction.current}px)` : 'translateX(0)'},
+        {opacity: 0, transform: step ? `translateX(${22 * direction.current}px)` : 'translateX(0)'},
         {opacity: 1, transform: 'translateX(0)'},
-      ], {duration: 190, easing: 'cubic-bezier(.2,.75,.25,1)'});
+      ], {duration: 265, easing: 'cubic-bezier(.2,.75,.25,1)'});
     }
     return () => entrance.current?.cancel();
   }, [step, identity, disabled, ready]);

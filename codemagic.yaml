@@ -61,3 +61,43 @@ workflows:
       - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/app-preview/App.app
 
+
+  lumora-testflight:
+    name: Lumora signed iPhone beta
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Lumora App Store Connect
+    environment:
+      groups:
+        - firebase
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lumora.app
+      vars:
+        VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+      node: 22
+      xcode: latest
+    scripts:
+      - name: Build and test beta
+        working_directory: ascendu/ascendu
+        script: |
+          set -eu
+          node scripts/check-ios-config.mjs
+          test "$VITE_LUMORA_LAUNCH_FUNCTIONS" = true
+          npm ci
+          npm test
+          npm run build
+          npx cap sync ios
+          node scripts/check-ios-bundle.mjs ios/App/App/public
+      - name: Sign and archive Lumora
+        working_directory: ascendu/ascendu/ios/App
+        script: |
+          set -eu
+          xcode-project use-profiles
+          agvtool new-version -all "$PROJECT_BUILD_NUMBER"
+          xcode-project build-ipa --project App.xcodeproj --scheme App
+    artifacts:
+      - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration

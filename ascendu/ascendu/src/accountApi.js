@@ -13,7 +13,7 @@ export async function accountRequest(user, action, data = {}) {
       url: 'https://lumora-one.vercel.app/api/account',
       headers, data: payload, connectTimeout: 10000, readTimeout: 20000,
       disableRedirects: true,
-    });
+    }).catch(cause => { throw Object.assign(new Error("Could not reach Lumora.", {cause}), {transportFailure:true}); });
     status = response.status;
     result = response.data;
   } else {
@@ -27,8 +27,8 @@ export async function accountRequest(user, action, data = {}) {
       if (response.headers.get('Content-Type')?.includes('application/json')) result = await response.json();
     } finally { clearTimeout(timeout); }
   }
-  if (status < 200 || status >= 300 || result?.ok !== true) throw new Error(result?.error || 'Lumora could not reach the account service. Please try again.');
+  if (status < 200 || status >= 300 || result?.ok !== true) throw Object.assign(new Error(result?.error || 'Lumora could not reach the account service. Please try again.'), {accountResponse:true});
   if (action === 'status' && (typeof result.eligible !== 'boolean' ||
-      (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw new Error('Lumora returned an incomplete account record.');
+      (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw Object.assign(new Error('Lumora returned an incomplete account record.'), {accountResponse:true});
   return result;
 }

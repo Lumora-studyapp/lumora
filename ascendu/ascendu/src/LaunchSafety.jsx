@@ -23,7 +23,7 @@ export async function launchCall(name, data = {}) {
     if (!LAUNCH_SERVICES_ENABLED) return {ok:false,error:"This feature is temporarily unavailable."};
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
-    return { ok: false, error: error?.code === "functions/internal" || !error?.message
+    return { ok: false, code:error?.code, error: error?.code === "functions/internal" || !error?.message
       ? "Lumora couldn’t complete that request. Try again." : error.message };
   }
 }
