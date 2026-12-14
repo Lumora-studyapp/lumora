@@ -8,7 +8,7 @@ workflows:
     environment:
       groups:
         - firebase
-      node: 22
+      node: 24
       xcode: latest
 
     scripts:
@@ -80,7 +80,7 @@ workflows:
       vars:
         LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
-      node: 22
+      node: 24
       xcode: latest
     scripts:
       - name: Build and test beta
