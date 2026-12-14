@@ -88,7 +88,8 @@ workflows:
         script: |
           set -eu
           node scripts/check-ios-config.mjs
-          test "$VITE_LUMORA_LAUNCH_FUNCTIONS" = true
+          # This beta uses local study saving while Firebase billing is disabled.
+          export VITE_LUMORA_LAUNCH_FUNCTIONS=false
           npm ci
           npm run ios:configure -- --required
           npm run ios:check
