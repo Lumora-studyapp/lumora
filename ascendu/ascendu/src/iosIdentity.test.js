@@ -27,7 +27,7 @@ test("reject Google credentials tied to the old app, another project, or the wro
   assert.throws(() => googleClientSettings({ ...config, CLIENT_ID: "" }), /Missing iOS Google OAuth client/);
 });
 
-const profileName = "Lumora_iOS_Production_2026";
+const profileName = "Lumora_AppStore";
 const signingProfile = {
   Name: profileName,
   ExpirationDate: new Date("2030-01-01T00:00:00Z"),

@@ -78,7 +78,7 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.lumorastudy.app
       vars:
-        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
+        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_AppStore
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
       node: 24
       xcode: latest

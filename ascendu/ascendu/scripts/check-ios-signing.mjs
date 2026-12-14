@@ -33,7 +33,7 @@ function selectProfile(name) {
     "Library/Developer/Xcode/UserData/Provisioning Profiles",
     "Library/MobileDevice/Provisioning Profiles",
   ];
-  const candidates = directories.flatMap(directory => {
+  const installed = directories.flatMap(directory => {
     const path = join(homedir(), directory);
     try {
       return readdirSync(path)
@@ -43,13 +43,19 @@ function selectProfile(name) {
       if (error.code === "ENOENT") return [];
       throw error;
     }
-  }).map(file => ({ file, profile: decodeProfile(file) }))
-    .filter(({ profile }) => profile.Name === name)
+  }).map(file => ({ file, profile: decodeProfile(file) }));
+  const candidates = installed.filter(({ profile }) => profile.Name === name)
     .sort((a, b) => Date.parse(b.profile.ExpirationDate) - Date.parse(a.profile.ExpirationDate));
 
-  assert.ok(candidates.length, `Codemagic did not install the Apple provisioning profile "${name}". Check the team's iOS signing identities.`);
+  if (!candidates.length) {
+    const available = [...new Set(installed.map(({ profile }) =>
+      `"${profile.Name}" (${profile.Entitlements?.["application-identifier"] ?? "no App ID"})`
+    ))].join(", ") || "none";
+    throw new Error(`Required Apple provisioning profile "${name}" for ${ids.ios} was not installed. Installed profiles: ${available}. Check the team's iOS signing identities.`);
+  }
   const { file, profile } = candidates[0];
   checkSigningProfile(profile, name);
+  console.error(`Selected App Store provisioning profile "${profile.Name}" for ${ids.ios}.`);
   return file;
 }
 
