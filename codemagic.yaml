@@ -9,7 +9,7 @@ workflows:
       groups:
         - firebase
       node: 24
-      xcode: latest
+      xcode: "27.1"
 
     scripts:
       - name: Validate Firebase configuration
@@ -60,6 +60,7 @@ workflows:
     artifacts:
       - ascendu/ascendu/build/simulator-check/xcodebuild.log
       - ascendu/ascendu/build/simulator-check/boot-*.log
+      - ascendu/ascendu/build/simulator-check/install-*.log
       - ascendu/ascendu/build/simulator-check/startup.log
       - ascendu/ascendu/build/simulator-check/firebase-auth.log
       - ascendu/ascendu/build/simulator-check/launch.png

@@ -35,7 +35,7 @@ function cleanUp(udid) {
   }
 }
 
-function bootFreshSimulator() {
+function prepareSimulator() {
   const sdk = xcrun(['--sdk', 'iphonesimulator', '--show-sdk-version']).split('.').slice(0, 2).join('.');
   const { runtimes, devices } = JSON.parse(simctl(['list', '-j']));
   const candidates = runtimes
@@ -63,27 +63,32 @@ function bootFreshSimulator() {
   ];
   for (const [index, [runtime, deviceType]] of attempts.entries()) {
     const attempt = index + 1;
+    let log = `${out}/boot-${attempt}.log`;
     let udid;
     try {
       console.log(`Boot attempt ${attempt}: creating a fresh ${deviceType} on ${runtime}.`);
       udid = simctl(['create', `Lumora Smoke Test ${attempt}`, deviceType, runtime]);
       const bootLog = simctl(['bootstatus', udid, '-b'], 240_000);
-      writeFileSync(`${out}/boot-${attempt}.log`, bootLog + '\n');
-      return udid;
+      writeFileSync(log, bootLog + '\n');
+
+      console.log(`Install attempt ${attempt}: installing Lumora on the booted simulator.`);
+      log = `${out}/install-${attempt}.log`;
+      const installLog = simctl(['install', udid, app], 120_000);
+      const container = simctl(['get_app_container', udid, bundleId, 'data']);
+      writeFileSync(log, `${installLog}\nInstalled ${bundleId}.\n`);
+      return { udid, container };
     } catch (error) {
-      writeFileSync(`${out}/boot-${attempt}.log`, `${error.message}\n${error.log ?? ''}\n`);
-      console.error(error.message);
+      writeFileSync(log, `${error.message}\n${error.log ?? ''}\n`);
+      console.warn(`Simulator attempt ${attempt} failed: ${error.message}`);
       console.error(error.log?.trim().split('\n').slice(-15).join('\n') ?? '');
       cleanUp(udid);
     }
   }
-  throw new Error('The iOS simulators could not finish booting. Lumora was not launched. See the boot logs.');
+  throw new Error('Could not prepare an iOS simulator. See the boot and install logs for each attempt.');
 }
 
-async function verifyOnboarding(udid) {
-  console.log('Simulator booted. Installing and launching Lumora.');
-  simctl(['install', udid, app]);
-  const container = simctl(['get_app_container', udid, bundleId, 'data']);
+async function verifyOnboarding({ udid, container }) {
+  console.log('Lumora is installed. Launching the onboarding check.');
   const statusFile = join(container, 'tmp', 'lumora-onboarding.txt');
   console.log(simctl(['launch', udid, bundleId, '--check-lumora-onboarding'], 60_000, {
     ...process.env,
@@ -113,13 +118,13 @@ async function verifyOnboarding(udid) {
 mkdirSync(out, { recursive: true });
 let simulator;
 try {
-  simulator = bootFreshSimulator();
+  simulator = prepareSimulator();
   await verifyOnboarding(simulator);
 } catch (error) {
   console.error(error.message);
   if (error.log) console.error(error.log);
   process.exitCode = 1;
 } finally {
-  cleanUp(simulator);
+  cleanUp(simulator?.udid);
 }
 NODE
