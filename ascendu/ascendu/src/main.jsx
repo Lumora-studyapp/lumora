@@ -11,10 +11,11 @@ import AccountDeletion from './AccountDeletion.jsx'
 import privacyPolicy from './privacyPolicy.html?raw'
 import { CommunityRules } from './LaunchSafety.jsx'
 
-function LumoraRoot() {
+function LumoraRoot({ deletionOpen }) {
   const [weekRolloverToken, setWeekRolloverToken] = useState(() => getStudyWeekKey())
 
   useEffect(() => {
+    if (deletionOpen) return
     let stopLockWatch
     let signingOut = false
     const stopAuthWatch = onAuthStateChanged(auth, user => {
@@ -27,7 +28,7 @@ function LumoraRoot() {
       })
     })
     return () => { stopLockWatch?.(); stopAuthWatch() }
-  }, [])
+  }, [deletionOpen])
 
   useEffect(() => {
     let timeoutId
@@ -62,12 +63,25 @@ function LumoraRoot() {
 }
 
 function Route() {
-  if (isDeletionPage(window.location)) return <AccountDeletion />
+  const [deletionOpen, setDeletionOpen] = useState(() => isDeletionPage(window.location))
+  const [appStarted] = useState(() => !deletionOpen)
+
+  useEffect(() => {
+    const handleNavigation = () => setDeletionOpen(isDeletionPage(window.location))
+    window.addEventListener('popstate', handleNavigation)
+    return () => window.removeEventListener('popstate', handleNavigation)
+  }, [])
   if (/^\/community-rules\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).has('community-rules')) return <CommunityRules />
   if (/^\/privacy(?:-policy)?\/?$/.test(window.location.pathname) || new URLSearchParams(window.location.search).has('privacy-policy')) {
     return <iframe title="Lumora Privacy Policy" srcDoc={privacyPolicy} style={{ border: 0, display: 'block', height: '100dvh', width: '100%' }} />
   }
-  return <LumoraRoot />
+  return <>
+    {(appStarted || !deletionOpen) &&
+      <div hidden={deletionOpen} style={{ display: deletionOpen ? 'none' : 'contents' }}>
+        <LumoraRoot deletionOpen={deletionOpen} />
+      </div>}
+    {deletionOpen && <AccountDeletion />}
+  </>
 }
 
 class StartupBoundary extends React.Component {

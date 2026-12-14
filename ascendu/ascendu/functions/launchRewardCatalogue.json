@@ -2,102 +2,102 @@
   "skin": [
     {
       "id": "einstein",
-      "name": "Albert Einstein",
+      "name": "Ivo Parallax",
       "cost": 1600
     },
     {
       "id": "gallileo",
-      "name": "Galileo Galilei",
+      "name": "Orin Skyscope",
       "cost": 1700
     },
     {
       "id": "davinci",
-      "name": "Leonardo da Vinci",
+      "name": "Vero Skylathe",
       "cost": 1800
     },
     {
       "id": "edison",
-      "name": "Thomas Alva Edison",
+      "name": "Milo Voltwick",
       "cost": 1900
     },
     {
       "id": "pythagoras",
-      "name": "Pythagoras",
+      "name": "Timo Triad",
       "cost": 2100
     },
     {
       "id": "christopher-columbus",
-      "name": "Christopher Columbus",
+      "name": "Alden Tidechart",
       "cost": 2200
     },
     {
       "id": "henry-ford",
-      "name": "Henry Ford",
+      "name": "Silas Gearwright",
       "cost": 2200
     },
     {
       "id": "jk-rowling",
-      "name": "J. K. Rowling",
+      "name": "Mira Inkweaver",
       "cost": 2200
     },
     {
       "id": "william-shakespeare",
-      "name": "William Shakespeare",
+      "name": "Perrin Quillmere",
       "cost": 2200
     },
     {
       "id": "ludwig-van-beethoven",
-      "name": "Ludwig van Beethoven",
+      "name": "Oren Chordwell",
       "cost": 2300
     },
     {
       "id": "marie-curie",
-      "name": "Marie Curie",
+      "name": "Alina Glowglass",
       "cost": 2300
     },
     {
       "id": "michelangelo",
-      "name": "Michelangelo",
+      "name": "Nico Stonebloom",
       "cost": 2300
     },
     {
       "id": "neil-armstrong",
-      "name": "Neil Armstrong",
+      "name": "Rowan Moondrift",
       "cost": 2400
     },
     {
       "id": "tiger-woods",
-      "name": "Tiger Woods",
+      "name": "Cameron Fairwind",
       "cost": 2400
     },
     {
       "id": "bill-gates",
-      "name": "Bill Gates",
+      "name": "Bram Logicvale",
       "cost": 2500
     },
     {
       "id": "lebron-james",
-      "name": "LeBron James",
+      "name": "Darius Highcourt",
       "cost": 2500
     },
     {
       "id": "lionel-messi",
-      "name": "Lionel Messi",
+      "name": "Mateo Silversole",
       "cost": 2500
     },
     {
       "id": "michael-jackson",
-      "name": "Michael Jackson",
+      "name": "Remy Starlilt",
       "cost": 2500
     },
     {
       "id": "cristiano-ronaldo",
-      "name": "Cristiano Ronaldo",
+      "name": "Rafael Stormboot",
       "cost": 2600
     },
     {
       "id": "elon-musk",
-      "name": "Elon Musk",
+      "name": "Evren Starforge",
       "cost": 2600
     }
   ],

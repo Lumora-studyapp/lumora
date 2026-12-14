@@ -77,7 +77,7 @@ export function normalizePresenceRecord(value) {
   return {
     username: normalizeFriendUsername(record.username),
     status,
-    subjLabel: hasSubject ? String(record.subjLabel || "Study") : "",
+    subjLabel: hasSubject ? String(record.subjLabel || "") : "",
     subjEmoji: hasSubject ? String(record.subjEmoji || "📚") : "",
     subjColor: hasSubject ? String(record.subjColor || "#56B68B") : "#A7B0A9",
     ts: Number(record.ts || 0),

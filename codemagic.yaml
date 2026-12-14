@@ -46,7 +46,7 @@ workflows:
           node scripts/check-ios-bundle.mjs build/Build/Products/Debug-iphonesimulator/App.app/public
           npm run ios:check -- build/Build/Products/Debug-iphonesimulator/App.app/Info.plist
 
-      - name: Launch Lumora and verify onboarding
+      - name: Check onboarding and Firebase Auth in the iOS WebView
         script: |
           cd ascendu/ascendu
           bash scripts/check-ios-launch.sh
@@ -61,6 +61,7 @@ workflows:
       - ascendu/ascendu/build/simulator-check/xcodebuild.log
       - ascendu/ascendu/build/simulator-check/boot-*.log
       - ascendu/ascendu/build/simulator-check/startup.log
+      - ascendu/ascendu/build/simulator-check/firebase-auth.log
       - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/app-preview/App.app
 

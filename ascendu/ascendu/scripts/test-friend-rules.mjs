@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {initializeApp,deleteApp} from 'firebase/app';
-import {getFirestore,connectFirestoreEmulator,collection,query,where,or,getDocs,getDoc,doc,setDoc,updateDoc,deleteDoc} from 'firebase/firestore';
+import {getFirestore,connectFirestoreEmulator,collection,query,where,or,getDocs,getDoc,doc,setDoc,updateDoc,deleteDoc,runTransaction} from 'firebase/firestore';
 const project='demo-lumora-friends',host='http://127.0.0.1:8187';
 const rules=await readFile(new URL('../firestore.rules',import.meta.url),'utf8');
 const response=await fetch(`${host}/emulator/v1/projects/${project}:securityRules`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rules:{files:[{name:'firestore.rules',content:rules}]}})});
@@ -27,10 +27,35 @@ try{
  await denied(forUser(anon,'alice'));
  await denied(getDoc(doc(eve,'friend_connections/alice__bob')));
  await denied(updateDoc(doc(alice,'friend_connections/alice__bob'),{status:'accepted',acceptedAt:2,updatedAt:2}));
- await updateDoc(doc(bob,'friend_connections/alice__bob'),{status:'accepted',acceptedAt:2,updatedAt:2});
+
+ const presence=doc(alice,'presence/alice');
+ const presencePayload={username:'alice',status:'studying',ts:Date.now()};
+ await denied(setDoc(presence,presencePayload));
+ await seed('prefs/alice',{privacy:{mapValue:{fields:{presenceOptIn:{booleanValue:true}}}}});
+ await setDoc(presence,presencePayload);
+ await denied(getDoc(doc(bob,'presence/alice')));
+ await runTransaction(bob,async tx=>{
+   const request=doc(bob,'friend_connections/alice__bob');
+   await tx.get(request);
+   tx.update(request,{status:'accepted',acceptedAt:2,updatedAt:2});
+   for(const [ownerUsername,viewerUid] of [['alice','bob'],['bob','alice']]){
+     tx.set(doc(bob,`friend_access/${ownerUsername}/viewers/${viewerUid}`),{
+       connectionId:'alice__bob',ownerUsername,viewerUid,viewerUsername:viewerUid,createdAt:2,
+     });
+   }
+ });
+ assert.equal((await getDoc(doc(bob,'presence/alice'))).data().status,'studying');
+ await denied(getDoc(doc(eve,'presence/alice')));
+ await denied(getDoc(doc(anon,'presence/alice')));
+ await denied(setDoc(presence,{...presencePayload,subjLabel:'Private subject'}));
+ await seed('prefs/alice',{privacy:{mapValue:{fields:{presenceOptIn:{booleanValue:false}}}}});
+ await denied(getDoc(doc(bob,'presence/alice')));
+ await seed('prefs/alice',{privacy:{mapValue:{fields:{presenceOptIn:{booleanValue:true}}}}});
+ assert.equal((await getDoc(doc(bob,'presence/alice'))).data().status,'studying');
  assert.equal((await forUser(alice,'alice')).docs[0].data().status,'accepted');
  await denied(deleteDoc(doc(eve,'friend_connections/alice__bob')));
  await deleteDoc(doc(alice,'friend_connections/alice__bob'));
  assert.equal((await forUser(bob,'bob')).size,0);
- console.log('PASS: empty/participant queries, server-created requests, acceptance and removal; outsider, anonymous, unfiltered reads and unauthorized writes denied.');
+ await denied(getDoc(doc(bob,'presence/alice')));
+ console.log('PASS: empty/participant queries, server-created requests, reciprocal acceptance, presence opt-in, stale grants and outsider access.');
 }finally{await Promise.all(apps.map(deleteApp));}

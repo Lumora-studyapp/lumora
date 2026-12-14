@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from "react";
+import React,{useState} from "react";
 
 const imagePreloads = new Map();
 
@@ -19,15 +19,14 @@ export function preloadImageAsset(src) {
 }
 
 export default function ImageAsset({ onError, fetchPriority, fallback, ...props }) {
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>setFailed(false),[props.src]);
+  const [failedSource,setFailedSource]=useState(null);
   const handleError = event => {
     onError?.(event);
     if (event.defaultPrevented) return;
-    setFailed(true);
+    setFailedSource(props.src);
   };
 
-  if(failed){
+  if(failedSource!==null&&failedSource===props.src){
     const {alt="",width,height,style,className,...rest}=props;
     ["src","srcSet","sizes","loading","decoding","crossOrigin","referrerPolicy","fetchPriority","onLoad","onError","draggable"]
       .forEach(attribute=>delete rest[attribute]);
@@ -42,5 +41,8 @@ export default function ImageAsset({ onError, fetchPriority, fallback, ...props 
   }
 
   return <img {...props} fetchPriority={fetchPriority} loading={props.loading||(fetchPriority==="high"?"eager":"lazy")}
-    decoding={props.decoding || "async"} onError={handleError}/>;
+    decoding={props.decoding || "async"} onError={handleError} onLoad={event=>{
+      if(failedSource!==null)setFailedSource(null);
+      props.onLoad?.(event);
+    }}/>;
 }

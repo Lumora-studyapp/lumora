@@ -100,6 +100,14 @@ service cloud.firestore {
               && connection.requesterUid == viewerUid));
     }
 
+    function hasActiveFriendAccess(ownerUsername, viewerUid) {
+      let access = get(/databases/$(database)/documents/friend_access/$(ownerUsername)/viewers/$(viewerUid)).data;
+      let connection = get(/databases/$(database)/documents/friend_connections/$(access.connectionId)).data;
+      return connection.status == 'accepted'
+        && ((connection.requesterUsername == ownerUsername && connection.recipientUid == viewerUid)
+          || (connection.recipientUsername == ownerUsername && connection.requesterUid == viewerUid));
+    }
+
     match /private_feedback/{feedbackId} {
       allow read: if isAdmin();
       allow create, delete: if false;
@@ -211,7 +219,7 @@ service cloud.firestore {
           && community(request.auth.uid)
           && community(get(/databases/$(database)/documents/usernames/$(username)).data.uid)
           && get(/databases/$(database)/documents/prefs/$(username)).data.get("privacy", {}).get("presenceOptIn", false)
-          && exists(/databases/$(database)/documents/friend_access/$(username)/viewers/$(request.auth.uid)));
+          && hasActiveFriendAccess(username, request.auth.uid));
       allow create, update: if ownsUsername(username)
         && community(request.auth.uid)
         && get(/databases/$(database)/documents/prefs/$(username)).data.get("privacy", {}).get("presenceOptIn", false)

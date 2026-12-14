@@ -60,6 +60,7 @@ test("friends leaderboard includes only the user and accepted friends", () => {
 
 test("presence defaults safely and legacy subject records remain studying", () => {
   assert.equal(normalizePresenceRecord({ username: "One", ts: 1 }).status, "online");
+  assert.equal(normalizePresenceRecord({ username: "One", status: "studying", ts: 1 }).subjLabel, "");
   assert.equal(normalizePresenceRecord({ username: "Legacy", subjLabel: "English", ts: 1 }).status, "studying");
   assert.deepEqual(normalizePresenceRecord({ username: "Two", status: "studying", subjLabel: "Math", subjEmoji: "📐", ts: 2 }), {
     username: "two", status: "studying", subjLabel: "Math", subjEmoji: "📐", subjColor: "#56B68B", ts: 2,

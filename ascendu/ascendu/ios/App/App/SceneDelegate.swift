@@ -75,11 +75,63 @@ private final class OnboardingCheckViewController: LumoraViewController {
                     NSLog("Could not write the onboarding check: %@", error.localizedDescription)
                     return
                 }
-                if status == "ready" { return }
+                if status == "ready" {
+                    await Self.checkFirebaseAuth(in: webView)
+                    return
+                }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
     }
+
+    @MainActor
+    private static func checkFirebaseAuth(in webView: WKWebView) async {
+        let report = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("lumora-firebase-auth.txt")
+        let environment = ProcessInfo.processInfo.environment
+        guard let apiKey = environment["LUMORA_AUTH_CHECK_API_KEY"],
+              let appId = environment["LUMORA_AUTH_CHECK_APP_ID"] else {
+            try? "Firebase Auth check configuration unavailable".write(to: report, atomically: true, encoding: .utf8)
+            return
+        }
+
+        let status: String
+        do {
+            status = try await webView.callAsyncJavaScript(
+                Self.firebaseAuthStatus, arguments: ["apiKey": apiKey, "appId": appId], in: nil, contentWorld: .page
+            ) as? String ?? "No Firebase Auth result returned"
+        } catch {
+            status = "The iOS WebView could not run the Firebase Auth check"
+        }
+        try? status.write(to: report, atomically: true, encoding: .utf8)
+    }
+
+    private static let firebaseAuthStatus = """
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+        const url = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(apiKey);
+        // Use the email sign-in endpoint without either credential. A validation
+        // response confirms the WebView completed both CORS and the POST request.
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Client-Version': 'Web/LumoraSimulatorCheck',
+                'X-Firebase-gmpid': appId
+            },
+            body: JSON.stringify({ returnSecureToken: true }),
+            signal: controller.signal
+        });
+        const error = (await response.json()).error;
+        if (response.status === 400 && error?.message === 'MISSING_EMAIL') return 'reachable';
+        const reason = error?.details?.find(detail => detail.reason)?.reason || error?.message;
+        return 'HTTP ' + response.status + (/^[A-Z_]+$/.test(reason) ? ' ' + reason : '');
+    } catch (error) {
+        return error.name === 'AbortError' ? 'Request timed out' : 'WebView fetch failed before a readable response';
+    } finally {
+        clearTimeout(timeout);
+    }
+    """
 
     private static func checkKeychain() -> OSStatus {
         let query: [String: Any] = [
