@@ -246,7 +246,8 @@ const EMOJI_SOURCE_PATTERN = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\p
 const EMOJI_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' })
 const EMOJI_UI_SYMBOLS = new Set(['〰', '↔', '↩', '⏸', '▶', '☀', '✉'])
 const NON_IMAGE_TEXT_TAGS = new Set(['svg', 'option', 'textarea', 'script', 'style'])
-const PUBLIC_IMAGE_REFERENCE_PATTERN = /\/[^"'`)\r\n]+?\.(?:png|webp|jpe?g|gif|svg|avif)(?:[?#][^"'`)\r\n]*)?/gi
+// Public image URLs use forward slashes. A backslash here denotes a source escape.
+const PUBLIC_IMAGE_REFERENCE_PATTERN = /\/[^\\"'`)\r\n]+?\.(?:png|webp|jpe?g|gif|svg|avif)(?:[?#][^"'`)\r\n]*)?/gi
 
 function collectSourceFiles(directory, files = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
