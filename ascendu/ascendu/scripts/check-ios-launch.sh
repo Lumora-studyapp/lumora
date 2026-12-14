@@ -82,7 +82,7 @@ function bootFreshSimulator() {
 
 async function verifyOnboarding(udid) {
   console.log('Simulator booted. Installing and launching Lumora.');
-  simctl(['install', udid, app]);
+  simctl(['install', udid, app], 180_000);
   const container = simctl(['get_app_container', udid, bundleId, 'data']);
   const statusFile = join(container, 'tmp', 'lumora-onboarding.txt');
   console.log(simctl(['launch', udid, bundleId, '--check-lumora-onboarding']));

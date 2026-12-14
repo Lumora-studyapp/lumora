@@ -1,4 +1,5 @@
 {
   "ios": "com.lumorastudy.app",
+  "iosLiveActivity": "com.lumorastudy.app.LiveActivity",
   "android": "com.lumora.app"
 }

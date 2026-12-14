@@ -32,6 +32,9 @@ import {canSaveSession} from "./sessionDuration.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { deletionPath } from "./accountDeletion.js";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
+import MobileReleaseControls from "./MobileReleaseControls.jsx";
+import { getAndroidGoogleToken, isNativeMobile, nativePlatform, pushAvailable, resetMobileIdentity, setNativeTimer, withPushDevice } from "./mobileRelease.js";
+import { nativeTimerState } from "./mobileTimerState.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
   pomodoroPhaseSeconds, sanitizePomodoroConfig, sanitizePomodoroState,
@@ -2340,6 +2343,8 @@ async function fbSignInWithSocialProvider(kind) {
     if(isIOSWebView){
       const credential=kind==="google"?await getIOSGoogleCredential():(await getIOSAppleSignIn()).credential;
       await signInWithCredential(auth,credential);
+    }else if(nativePlatform==="android"&&kind==="google"){
+      await signInWithCredential(auth,GoogleAuthProvider.credential(await getAndroidGoogleToken()));
     }else await signInWithPopup(auth,provider,browserPopupRedirectResolver);
     return {ok:true};
   }catch(error){
@@ -2390,6 +2395,10 @@ async function fbLinkSocialProvider(kind) {
     }
     if(isIOSWebView){
       const credential=kind==="google"?await getIOSGoogleCredential():(await getIOSAppleSignIn()).credential;
+      if(auth.currentUser?.uid!==currentUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
+      await linkWithCredential(currentUser,credential);
+    }else if(nativePlatform==="android"&&kind==="google"){
+      const credential=GoogleAuthProvider.credential(await getAndroidGoogleToken());
       if(auth.currentUser?.uid!==currentUser.uid)return {ok:false,error:"The signed-in account changed. Try again."};
       await linkWithCredential(currentUser,credential);
     }else await linkWithPopup(currentUser,provider,browserPopupRedirectResolver);
@@ -7275,7 +7284,7 @@ const announceStyles = {
   preview:{border:"1px solid #E3E9E1",borderRadius:11,background:"#FAFCF9",padding:11},
 };
 
-function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
+function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,mobileControls}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
     <div style={pd.sheet} className="sg-sheet-anim" onClick={event=>event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="privacy-data-title">
       <div style={pd.header} className="sg-sheet-theme-header">
@@ -7286,6 +7295,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
         <DialogCloseButton onClick={onClose} aria-label="Close privacy policy"/>
       </div>
       <label className="launch-controls"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
+      {mobileControls}
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </div>
   </div>;
@@ -9721,6 +9731,55 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
   const [ageGate,setAgeGate]=useState(false);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
+  const [timerAlerts,setTimerAlerts]=useState(()=>lsGet("lumora_native_timer_alerts",false));
+  const [pushOwner,setPushOwner]=useState(()=>lsGet("lumora_push_owner",null));
+  const setTimerAlertPermission=enabled=>{
+    lsSet("lumora_native_timer_alerts",enabled);
+    setTimerAlerts(enabled);
+  };
+  const changePush=enabled=>withPushDevice(async sdk=>{
+    const uid=auth.currentUser?.uid;
+    if(!uid)throw new Error("Sign in again to continue.");
+    if(!enabled){
+      // Deleting the FCM token prevents stale deliveries even if the sign-out is offline.
+      const previousToken=lsGet("lumora_push_token",null);
+      await sdk.deleteToken();
+      lsRemove("lumora_push_token");
+      lsRemove("lumora_push_owner");
+      setPushOwner(null);
+      if(previousToken&&auth.currentUser?.uid===uid){
+        await launchCall("removeMobilePushDevice",{token:previousToken}).catch(()=>{});
+      }
+      return false;
+    }
+    if((await sdk.requestPermissions()).receive!=="granted")throw new Error("Notifications are disabled.");
+    const {token}=await sdk.getToken();
+    if(auth.currentUser?.uid!==uid){await sdk.deleteToken();throw new Error("Account changed.");}
+    const result=await launchCall("registerMobilePushDevice",{token,platform:nativePlatform});
+    if(!result.ok){await sdk.deleteToken();throw new Error(result.error);}
+    lsSet("lumora_push_token",token);
+    lsSet("lumora_push_owner",uid);
+    setPushOwner(uid);
+    return true;
+  });
+  useEffect(()=>{
+    if(!pushAvailable||!user||pushOwner!==auth.currentUser?.uid)return;
+    let active=true,listener;
+    withPushDevice(async sdk=>{
+      if(!active)return;
+      const register=async token=>{
+        if(!active||auth.currentUser?.uid!==pushOwner||!token||token===lsGet("lumora_push_token",null))return;
+        const previousToken=lsGet("lumora_push_token",null);
+        const result=await launchCall("registerMobilePushDevice",{token,platform:nativePlatform,...(previousToken?{previousToken}:{})});
+        if(result.ok&&active&&auth.currentUser?.uid===pushOwner)lsSet("lumora_push_token",token);
+      };
+      listener=await sdk.addListener("tokenReceived",({token})=>{void register(token).catch(()=>{});});
+      if(!active){await listener.remove();return;}
+      const {token}=await sdk.getToken();
+      await register(token);
+    }).catch(()=>{});
+    return()=>{active=false;void listener?.remove();};
+  },[user,pushOwner]);
   const [accountFromMenu,setAccountFromMenu]=useState(false);
   const [menuAccountExpanded,setMenuAccountExpanded]=useState(false);
   const [sessionsFromMenu,setSessionsFromMenu]=useState(false);
@@ -10148,6 +10207,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[running,paused,duration,mode,subject,activeSkin,user,timerStyle,pomodoro.phase,pomodoro.round,
     getTrueElapsed,notifyGoalReached,activeSnapshot]);
 
+  useEffect(()=>{
+    if(!isNativeMobile)return;
+    const isPomodoro=timerStyle==="pomodoro";
+    const state=nativeTimerState({
+      sessionId:user?sessionIdRef.current:null,running,paused:paused||pomodoro.awaitingNext,
+      elapsed:getTrueElapsed(),limit:isPomodoro?pomodoroPhaseSeconds(pomodoroRef.current):mode==="timer"?duration:null,
+      phase:isPomodoro?pomodoro.phase:mode==="timer"?"countdown":"stopwatch",
+    });
+    void setNativeTimer(state,{alert:timerAlerts}).catch(()=>{});
+  },[user,running,paused,pomodoro.awaitingNext,pomodoro.phase,pomodoro.round,timerStyle,mode,duration,getTrueElapsed,timerAlerts]);
+
   // A paused timer or completed break still owns the cross-tab lock. Keep its
   // heartbeat fresh without updating elapsed time, so another tab cannot start
   // a second session merely because the first session is waiting or paused.
@@ -10331,7 +10401,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       try{navigator.vibrate?.(70);}catch{}
     }
     try{
-      if("Notification" in window&&Notification.permission==="granted"){
+      if(!isNativeMobile&&"Notification" in window&&Notification.permission==="granted"){
         new Notification("Lumora",{body:message});
       }
     }catch{}
@@ -10555,7 +10625,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     // Ask once for notification permission so the goal alert can reach you in another tab
     soundEffects.play('studyStarted');
     try {
-      if((mode==="timer"||timerStyle==="pomodoro") && "Notification" in window && Notification.permission === "default"){
+      if(!isNativeMobile&&(mode==="timer"||timerStyle==="pomodoro") && "Notification" in window && Notification.permission === "default"){
         Notification.requestPermission();
       }
     } catch(e) {}
@@ -10677,7 +10747,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const handleLogout=async()=>{
     const uid=auth.currentUser?.uid;
     fbClearPresence(user);
+    if(isNativeMobile){
+      void setNativeTimer(null).catch(()=>{});
+      if(pushAvailable&&pushOwner===uid){
+        await withTimeout(changePush(false),4000,"Could not disconnect this device.").catch(()=>{});
+      }
+    }
     await firebaseSignOut(auth);
+    resetMobileIdentity(uid);
     setOfflineStudy(false);setQueueRows([]);
     if(isIOSWebView&&uid)lsRemove(studyProfileKey(uid));
     verifiedStudy.current=null;
@@ -11348,6 +11425,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onBack={accountFromMenu?()=>{setShowAccount(false);setAccountFromMenu(false);setShowMenu(true);}:null}/>}
       {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED} onClose={()=>setShowFeedback(false)}/>}
       {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
+        mobileControls={isNativeMobile&&<MobileReleaseControls uid={auth.currentUser?.uid} currentUid={()=>auth.currentUser?.uid}
+          onTimerPermission={setTimerAlertPermission} onRemoteNotifications={changePush}
+          readMembership={()=>launchCall("getMobileMembershipStatus")}
+          onTestPush={async()=>{
+            const result=await launchCall("sendMobilePushTest",{token:lsGet("lumora_push_token",null)});
+            if(!result.ok)throw new Error(result.error);
+          }} remoteEnabled={!!pushOwner&&pushOwner===auth.currentUser?.uid}/>}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
           if(!sharePresence)setPrivacyPrefs({sharePresence:false});

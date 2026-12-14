@@ -79,7 +79,11 @@ iOS uses `com.lumorastudy.app`. Android uses `com.lumora.app`. For iOS, run `npm
 
 A new iOS bundle ID installs in a separate app sandbox. Returning users can sign in to recover synced data. Sync pending iPhone sessions from the old preview before removing it.
 
-### Capabilities to configure when implemented
+### Mobile release checklist
+
+See [Mobile release setup](scripts/MOBILE-RELEASE.md) for notification, Live Activity, RevenueCat, AdMob and store review configuration.
+
+### Capabilities to configure in the service consoles
 
 - **Push notifications.** Enable Push Notifications for the new explicit App ID and target, regenerate signing profiles, and configure Apple Push Notification service (APNs) credentials for the new Firebase iOS app if using FCM. Use `com.lumorastudy.app` as the regular APNs topic. Register fresh device tokens. [Firebase Messaging setup](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
 - **In-app purchases.** Configure StoreKit products and subscriptions in the App Store Connect record for `com.lumorastudy.app`. Point transaction verification and App Store Server Notifications at that record and test purchase and restore in the sandbox. [App Store Connect in-app purchases](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/overview-for-configuring-in-app-purchases/)

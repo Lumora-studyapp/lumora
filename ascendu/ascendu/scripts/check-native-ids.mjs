@@ -10,7 +10,10 @@ const info = plist.parse(read("ios/App/App/Info.plist"));
 assert.ok(read("ios/debug.xcconfig").includes('#include "Lumora.xcconfig"'));
 assert.match(xcode, /504EC3171FED79650016851F \/\* Debug \*\/ = \{\s*isa = XCBuildConfiguration;\s*baseConfigurationReference = .*\/\* debug\.xcconfig \*\//);
 assert.match(xcode, /504EC3181FED79650016851F \/\* Release \*\/ = \{\s*isa = XCBuildConfiguration;\s*baseConfigurationReference = .*\/\* Lumora\.xcconfig \*\//);
-assert.deepEqual([...xcode.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = (\S+);/g)].map(match => match[1]), [ids.ios, ids.ios]);
+assert.deepEqual([...xcode.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = (\S+);/g)].map(match => match[1]).sort(),
+  [ids.ios, ids.ios, ids.iosLiveActivity, ids.iosLiveActivity].sort());
+assert.equal(info.NSSupportsLiveActivities, true);
+assert.equal(info.FirebaseMessagingAutoInitEnabled, false);
 assert.equal(info.CFBundleIdentifier, "$(PRODUCT_BUNDLE_IDENTIFIER)");
 assert.equal(info.GIDClientID, "$(LUMORA_IOS_GOOGLE_CLIENT_ID)");
 assert.deepEqual(info.CFBundleURLTypes.flatMap(type => type.CFBundleURLSchemes), ["$(LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID)"]);

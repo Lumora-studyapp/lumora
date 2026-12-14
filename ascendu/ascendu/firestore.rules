@@ -266,6 +266,17 @@ service cloud.firestore {
       allow update: if isAdmin();
     }
 
+    // Device tokens and paid entitlements are written only by the backend.
+    match /mobile_push_devices/{deviceId} {
+      allow read, write: if false;
+    }
+    match /mobile_push_test_limits/{uid} {
+      allow read, write: if false;
+    }
+    match /mobile_memberships/{uid} {
+      allow read, write: if false;
+    }
+
     match /adminLog/{documentId} {
       allow read, write: if isAdmin();
     }
