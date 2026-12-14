@@ -19,14 +19,15 @@ function configure({ required }) {
   const generated = "ios/LumoraGoogleAuth.local.xcconfig";
   const local = "ios/GoogleService-Info.plist";
   const encoded = process.env.LUMORA_IOS_GOOGLE_PLIST_BASE64?.trim();
-  if (!encoded && !existsSync(local)) {
+  const hasLocalConfig = existsSync(local);
+  if (!encoded && !hasLocalConfig && !required) {
     rmSync(generated, { force: true });
-    if (required) throw new Error("Provide LUMORA_IOS_GOOGLE_PLIST_BASE64 or " + local + " for the signed build.");
     console.log("No new iOS Google plist supplied. The simulator can still use email.");
     return;
   }
 
-  const xml = encoded ? Buffer.from(encoded, "base64").toString("utf8") : readFileSync(local, "utf8");
+  const source = hasLocalConfig ? local : new URL("../ios/LumoraGoogleAuth.production.plist", import.meta.url);
+  const xml = encoded ? Buffer.from(encoded, "base64").toString("utf8") : readFileSync(source, "utf8");
   const { client, reversed } = googleClientSettings(plist.parse(xml));
   writeFileSync(generated, "LUMORA_IOS_GOOGLE_CLIENT_ID = " + client + "\nLUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID = " + reversed + "\n");
   console.log("iOS Google OAuth settings match the Lumora Firebase project and bundle ID.");

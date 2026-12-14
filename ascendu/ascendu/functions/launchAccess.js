@@ -56,15 +56,18 @@ function createLaunchAccess(db) {
       ...(membersOf(data).includes(username) && data.inviteCode ? { inviteCode: data.inviteCode } : {}),
     };
   };
-  const visibleMembers = async (group, username) => {
-    const members = membersOf(group);
-    const allowed = await Promise.all(members.map(async member => {
-      if (member === username) return member;
+  const visibleMembers = async (group, username, checks = new Map()) => {
+    async function check(member) {
       const mapping = await db.collection("usernames").doc(member).get();
       const uid = mapping.data()?.uid;
       if (!uid || await blocked(db, username, member)) return null;
       const [account, lock] = await db.getAll(accounts.doc(uid), db.collection("accountDeletionLocks").doc(uid));
       return account.data()?.eligible && !account.data()?.communitySuspended && !lock.exists ? member : null;
+    }
+    const allowed = await Promise.all(membersOf(group).map(member => {
+      if (member === username) return member;
+      if (!checks.has(member)) checks.set(member, check(member));
+      return checks.get(member);
     }));
     return allowed.filter(Boolean);
   };
@@ -197,10 +200,11 @@ function createLaunchAccess(db) {
     getLaunchGroups: onCall(async request => {
       const { username } = await launchIdentity(db, request, true);
       const ids = (await memberships.doc(username).get()).data()?.groupIds || [];
+      const checks = new Map();
       const cards = await Promise.all(ids.slice(0, 3).map(async id => {
         const snap = await groups.doc(id).get();
         if (!membersOf(snap.data()).includes(username)) return null;
-        return groupCard(snap, username, await visibleMembers(snap.data(), username));
+        return groupCard(snap, username, await visibleMembers(snap.data(), username, checks));
       }));
       return { ok: true, groups: cards.filter(Boolean) };
     }),

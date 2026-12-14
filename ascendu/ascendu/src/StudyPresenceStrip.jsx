@@ -30,7 +30,7 @@ export default function StudyPresenceStrip({presence,currentUser,compact=false,s
   return <section className={`sg-presence-strip${compact?' sg-presence-strip--focus':''}`} aria-label="Study company">
     <div className="sg-presence-strip__header">
       <span>{active?'Studying together':'Online now'}</span>
-      <span className="sg-presence-strip__meta">{others.length} online{active?' · session time':''}</span>
+      <span className="sg-presence-strip__meta">{others.length} online</span>
     </div>
     <ul ref={scrollRef} className="sg-presence-strip__rail" tabIndex={0} onKeyDown={scrollStudents} aria-label="Online students; scroll horizontally for more">
       {others.map(person=>{
@@ -40,8 +40,8 @@ export default function StudyPresenceStrip({presence,currentUser,compact=false,s
         const seconds=studying||paused?liveSessionSeconds(person,now):null;
         const duration=formatPresenceDuration(seconds);
         const state=isBreak?'On a break':paused?'Paused':studying?'Studying':'Online';
-        const subject=person.subjLabel||'Study';
-        const label=`${person.username}: ${state}${studying||paused?` · ${subject} · ${seconds===null?'session time unavailable':duration+' of focus this session'}`:''}`;
+        const subject=studying||paused?person.subjLabel||'':'';
+        const label=[person.username+': '+state,subject,seconds===null?'':duration+' of focus this session'].filter(Boolean).join(' · ');
         return <li key={person.username} className="sg-presence-strip__person" aria-label={label}>
           <span className="sg-presence-strip__copy">
           <span className="sg-presence-strip__identity">
@@ -49,8 +49,8 @@ export default function StudyPresenceStrip({presence,currentUser,compact=false,s
             <span className="sg-presence-strip__name" title={person.username}>{person.username}</span>
           </span>
           <span className="sg-presence-strip__activity">
-            <span className="sg-presence-strip__subject" title={studying||paused?subject:'Online'}>{studying||paused?subject:'Online'}</span>
-            {(studying||paused)&&<>
+            <span className="sg-presence-strip__subject" title={subject||state}>{subject||state}</span>
+            {seconds!==null&&<>
               <span aria-hidden="true">·</span>
               <span className="sg-presence-strip__time">{duration}</span>
             </>}

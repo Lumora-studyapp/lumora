@@ -489,7 +489,7 @@ button.lumora-dialog-close {
 .lumora-learner-halo { inset-block: 8%; width: min(96%, 460px); }
 .lumora-learner-mound { bottom: 0; width: min(70%, 300px); height: 12%; }
 .sg-shell .sg-duration-slider { min-height: 24px; background-size: 100% 5px; background-repeat: no-repeat; background-position: center; }
-.sg-shell .sg-plant-btn { min-height: 48px; padding: 12px !important; }
+.sg-shell .sg-plant-btn { min-height: 48px; padding: 12px !important; font-family: inherit; }
 .sg-shell .sg-sheet-anim {
   max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px) !important;
   padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)) !important;

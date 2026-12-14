@@ -1,53 +1,119 @@
 .lumora-account-deletion {
   min-height: 100dvh;
   box-sizing: border-box;
-  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
-  background: #f7effa;
+  padding: max(16px, calc(env(safe-area-inset-top) + 8px)) max(22px, env(safe-area-inset-right)) max(28px, calc(env(safe-area-inset-bottom) + 12px)) max(22px, env(safe-area-inset-left));
+  background: #fdfbfe;
   color: #30163d;
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 1rem/1.55 system-ui, sans-serif;
 }
+
 .lumora-deletion-card {
-  box-sizing: border-box;
-  max-width: 640px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: clamp(16px, 5vw, 36px);
-  border-radius: 20px;
-  background: white;
 }
-.lumora-deletion-card h1 { font-size: clamp(1.6rem, 5vw, 2.2rem); line-height: 1.15; }
-.lumora-deletion-card h2 { font-size: 1.25rem; }
-.lumora-deletion-card a { color: #5b256d; text-underline-offset: .15em; }
-.lumora-deletion-home { font-weight: 800; }
-.lumora-deletion-card form { margin: 1rem 0; }
+
+.lumora-deletion-card h1 {
+  margin: 16px 0 10px;
+  font-size: clamp(1.8rem, 7vw, 2.375rem);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+
+.lumora-deletion-card h2 { margin: 16px 0 8px; font-size: 1.25rem; }
+.lumora-deletion-card p { margin: 0 0 12px; color: #5f5167; overflow-wrap: anywhere; }
+.lumora-deletion-card a { color: #602d75; text-underline-offset: .2em; }
+
+.lumora-deletion-card .lumora-deletion-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-right: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.lumora-deletion-back span { font-size: 1.25rem; line-height: 1; }
+
+.lumora-deletion-details {
+  margin-top: 16px;
+  padding: 0 0 2px;
+  border-block: 1px solid #e8deeb;
+}
+
+.lumora-deletion-details summary {
+  display: list-item;
+  padding: 12px 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  font-size: .9375rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.lumora-deletion-details p { font-size: .9375rem; }
+
+.lumora-deletion-verification { margin-top: 24px; }
+.lumora-deletion-card form { margin: 16px 0 8px; }
 .lumora-deletion-card label { display: block; font-weight: 650; }
-.lumora-deletion-card label.lumora-deletion-confirm { display: flex; align-items: flex-start; gap: .6rem; }
-.lumora-deletion-card input:not([type="checkbox"]) {
+.lumora-deletion-card label.lumora-deletion-confirm { display: flex; align-items: flex-start; gap: 10px; }
+
+.lumora-deletion-card :is(input:not([type="checkbox"]), select) {
   width: 100%;
   box-sizing: border-box;
   min-height: 44px;
-  margin: .25rem 0 .65rem;
-  padding: .5rem;
-  border: 1px solid #846d8d;
-  border-radius: .5rem;
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid #a895b0;
+  border-radius: 10px;
   background: white;
   color: #30163d;
   font: inherit;
 }
-.lumora-deletion-card input[type="checkbox"] { width: 1.2rem; height: 1.2rem; flex-shrink: 0; accent-color: #5b256d; }
-.lumora-deletion-card button {
+
+.lumora-deletion-card input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex-shrink: 0;
+  accent-color: #5b256d;
+}
+
+.lumora-deletion-card :is(button, .lumora-deletion-primary) {
+  box-sizing: border-box;
   min-height: 44px;
-  margin: .25rem .4rem .25rem 0;
-  padding: .5rem .85rem;
-  border: 1px solid #684576;
-  border-radius: .5rem;
-  background: white;
+  margin: 4px 8px 4px 0;
+  padding: 8px 14px;
+  border: 1px solid #a895b0;
+  border-radius: 10px;
+  background: transparent;
   color: #30163d;
   font: inherit;
   font-weight: 650;
   cursor: pointer;
 }
+
 .lumora-deletion-card button.lumora-deletion-danger { background: #891f45; color: white; border-color: #891f45; }
+
+.lumora-deletion-card .lumora-deletion-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 8px;
+  border-color: #602d75;
+  background: #602d75;
+  color: white;
+  text-decoration: none;
+}
+
 .lumora-deletion-card button:disabled { opacity: .6; cursor: default; }
-.lumora-deletion-card :focus-visible { outline: 3px solid #72378a; outline-offset: 3px; }
+.lumora-deletion-card :focus-visible { outline: 2px solid #72378a; outline-offset: 3px; }
 .lumora-deletion-card [role="alert"] { color: #891f45; font-weight: 650; }
-.lumora-deletion-footer { margin-bottom: 0; }
+
+.lumora-deletion-help {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #e8deeb;
+}
+
+.lumora-deletion-help p, .lumora-deletion-browser p { margin: 4px 0 0; font-size: .875rem; }
+.lumora-deletion-card .lumora-deletion-footer { margin: 16px 0 0; font-size: .875rem; }

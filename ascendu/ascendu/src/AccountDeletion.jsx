@@ -4,7 +4,7 @@ import { AccountConfirmation, SignOutConfirmation } from "./AccountConfirmation.
 import { auth, isIOSWebView } from "./firebase.js";
 import { iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import {
-  clearDeletionReceipt, finishLocalDeletion, getDeletionStatus, hasPrivacyRole, isNativeApp,
+  clearDeletionReceipt, deletionPath, finishLocalDeletion, getDeletionStatus, hasPrivacyRole, isNativeApp,
   publicDeletionUrl, readPendingDeletion, readReceipt, receiptUrl, signInForDeletion, signInWithDeletionProvider,
   submitDeletion, submitVerifiedDeletion, verifyDeletionIdentity, watchDeletionLock,
 } from "./accountDeletion.js";
@@ -13,6 +13,22 @@ import "./accountDeletion.css";
 const supportLink = "mailto:lumora.studyapp@gmail.com?subject=Lumora%20account%20deletion%20request&body=Please%20help%20me%20request%20deletion%20of%20my%20Lumora%20account.%0A%0ALumora%20username%20or%20registered%20email%3A%20";
 const appleHelp = "https://support.apple.com/en-us/102571";
 const providerLabels = { password: "Password", "google.com": "Google", "apple.com": "Apple" };
+
+function isPageNavigation(event) {
+  return event.button === 0 && !event.defaultPrevented &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+export function DeleteAccountLink(props) {
+  function openDeletion(event) {
+    if (!isPageNavigation(event)) return;
+    event.preventDefault();
+    window.history.pushState({ lumoraDeletionEntry: true }, "", deletionPath());
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  return <a {...props} href={deletionPath()} onClick={openDeletion}>Delete account</a>;
+}
 
 function errorMessage(error) {
   const code = error?.code || "";
@@ -74,6 +90,12 @@ function Status({ receipt, onStart }) {
 }
 
 export default function AccountDeletion() {
+  const cameFromApp = window.history.state?.lumoraDeletionEntry === true;
+  const backLink = useRef(null);
+  useEffect(() => {
+    if (cameFromApp) backLink.current?.focus();
+  }, [cameFromApp]);
+
   const [receipt, setReceipt] = useState(readReceipt);
   useEffect(() => {
     const onHashChange = () => setReceipt(readReceipt());
@@ -161,13 +183,24 @@ export default function AccountDeletion() {
 
   return <main className="lumora-account-deletion">
     <div className="lumora-deletion-card">
-      <a className="lumora-deletion-home" href="/">Lumora</a>
-      <h1>Delete your Lumora account and data</h1>
+      <a ref={backLink} className="lumora-deletion-back" href="/" onClick={event => {
+        if (!cameFromApp || !isPageNavigation(event)) return;
+        event.preventDefault();
+        window.history.back();
+      }}>
+        <span aria-hidden="true">←</span> {cameFromApp ? "Back" : "Back to Lumora"}
+      </a>
+      <h1>{receipt ? "Account deletion" : "Delete your account"}</h1>
       {!receipt && new URLSearchParams(window.location.search).has("account-removed") &&
         <p role="status">A deletion request ended this device’s session. Check the original request’s receipt for completion.</p>}
       {receipt ? <Status receipt={receipt} onStart={() => { clearDeletionReceipt(); setReceipt(""); }} /> : <>
-        <p>This permanently removes your account, study sessions, planner data, settings, profile and images, social connections, leaderboard entries, and community contributions. Groups with other members can continue under a new owner.</p>
-        <p>After confirmation, access to the account will end. We aim to complete verified requests within seven days. Save your private receipt link to check when deletion is complete.</p>
+        <p>Deleting your Lumora account permanently removes your account and study data. You’ll lose access as soon as you confirm.</p>
+        <details className="lumora-deletion-details">
+          <summary>What happens to my data?</summary>
+          <p>We remove your study sessions, planner data, settings, profile and images, social connections, leaderboard entries, and community contributions. Groups with other members can continue under a new owner.</p>
+          <p>We aim to complete verified requests within seven days. Save your private receipt link to check the status.</p>
+        </details>
+        <div className="lumora-deletion-verification">
         {!ready ? <p role="status">Checking your sign-in…</p> : user ? <>
           <p>Signed in as <strong>{user.email?.endsWith(".lumora.invalid") ? user.email.split("@")[0] : user.email || user.displayName || "your Lumora account"}</strong>.</p>
           {preferred.includes("apple.com") && !isNativeApp() && <p>Verify with Apple when you can so Lumora can revoke its Apple sign-in access.</p>}
@@ -217,7 +250,11 @@ export default function AccountDeletion() {
         </>}
         {busy && <p role="status">Verifying your request…</p>}
         {error && <p role="alert">{error}</p>}
-        <p><a href={supportLink}>Request deletion if you can’t sign in</a>. Include your Lumora username or registered email. Keep your password and verification codes private.</p>
+        </div>
+        <div className="lumora-deletion-help">
+          <a href={supportLink}>Request deletion if you can’t sign in</a>
+          <p>Include your Lumora username or registered email. Keep your password and verification codes private.</p>
+        </div>
         {support && !isNativeApp() && <form onSubmit={submitSupport}>
           <h2>Verified support request</h2>
           <label htmlFor="deletion-target">Verified account’s Firebase UID</label>
@@ -242,6 +279,8 @@ export default function AccountDeletion() {
 
 function BrowserVerification() {
   const url = publicDeletionUrl();
-  return url ? <p>To verify a Google or Apple sign-in, <a href={url}>continue account deletion in your browser</a>.</p>
-    : <p>The public verification address is unavailable in this build. You can <a href={supportLink}>contact Lumora for help</a>.</p>;
+  return url ? <div className="lumora-deletion-browser">
+    <a className="lumora-deletion-primary" href={url}>Continue in browser</a>
+    <p>Verify your identity to request deletion.</p>
+  </div> : <p>Browser verification is unavailable in this build. You can request deletion by email below.</p>;
 }

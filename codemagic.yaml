@@ -8,7 +8,7 @@ workflows:
     environment:
       groups:
         - firebase
-      node: 22
+      node: 24
       xcode: latest
 
     scripts:
@@ -46,7 +46,7 @@ workflows:
           node scripts/check-ios-bundle.mjs build/Build/Products/Debug-iphonesimulator/App.app/public
           npm run ios:check -- build/Build/Products/Debug-iphonesimulator/App.app/Info.plist
 
-      - name: Launch Lumora and verify onboarding
+      - name: Check onboarding and Firebase Auth in the iOS WebView
         script: |
           cd ascendu/ascendu
           bash scripts/check-ios-launch.sh
@@ -61,6 +61,7 @@ workflows:
       - ascendu/ascendu/build/simulator-check/xcodebuild.log
       - ascendu/ascendu/build/simulator-check/boot-*.log
       - ascendu/ascendu/build/simulator-check/startup.log
+      - ascendu/ascendu/build/simulator-check/firebase-auth.log
       - ascendu/ascendu/build/simulator-check/launch.png
       - ascendu/ascendu/build/app-preview/App.app
 
@@ -77,9 +78,9 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.lumorastudy.app
       vars:
-        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
+        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_AppStore
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
-      node: 22
+      node: 24
       xcode: latest
     scripts:
       - name: Build and test beta
@@ -87,7 +88,8 @@ workflows:
         script: |
           set -eu
           node scripts/check-ios-config.mjs
-          test "$VITE_LUMORA_LAUNCH_FUNCTIONS" = true
+          # This beta uses local study saving while Firebase billing is disabled.
+          export VITE_LUMORA_LAUNCH_FUNCTIONS=false
           npm ci
           npm run ios:configure -- --required
           npm run ios:check
@@ -106,8 +108,19 @@ workflows:
           set -- build/ios/ipa/*.ipa
           test "$#" -eq 1
           test -f "$1"
-          plist_entry="$(zipinfo -1 "$1" | awk '/^Payload\/[^/]+\.app\/Info\.plist$/')"
-          test -n "$plist_entry"
+          if ! plist_entry="$(zipinfo -1 "$1" | awk -F / '
+            NF == 3 && $1 == "Payload" && $2 ~ /^.+[.]app$/ && $3 == "Info.plist" {
+              entry = $0
+              count++
+            }
+            END {
+              if (count != 1) exit 1
+              print entry
+            }
+          ')"; then
+            echo "Expected exactly one top-level app Info.plist in $1." >&2
+            exit 1
+          fi
           archive_metadata="$(mktemp -d)"
           trap 'rm -rf "$archive_metadata"' EXIT
           unzip -p "$1" "$plist_entry" > "$archive_metadata/Info.plist"

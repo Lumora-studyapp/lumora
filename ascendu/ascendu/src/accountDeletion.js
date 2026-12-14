@@ -19,7 +19,7 @@ export const isDeletionPage = ({ pathname, search }) =>
   /^\/delete-account\/?$/.test(pathname) || new URLSearchParams(search).get("delete-account") === "1";
 
 export function publicDeletionUrl() {
-  const configured = import.meta.env.VITE_LUMORA_PUBLIC_URL;
+  const configured = import.meta.env.VITE_LUMORA_PUBLIC_URL?.trim() || (isNativeApp() ? "https://lumora-one.vercel.app" : "");
   if (!configured) return "";
   try {
     const origin = new URL(configured);

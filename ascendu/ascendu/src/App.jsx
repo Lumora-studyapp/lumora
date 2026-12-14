@@ -3,6 +3,7 @@ import DialogCloseButton from "./DialogCloseButton.jsx";
 import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
 import { pendingStudy, putStudy, removeStudy, studyProfileKey } from "./iosStudyStore.js";
 import "./studySetup.css";
+import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
@@ -19,7 +20,7 @@ import StudyProfile from "./StudyProfile.jsx";
 import SoundSettings from "./SoundSettings.jsx";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
 import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
-import {TREE_SKINS,getCharacterProgressionImage} from "./characterCatalog.js";
+import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
 import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
@@ -30,7 +31,6 @@ import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
 import StatsPage from "./StatsDashboard.jsx";
 import {canSaveSession} from "./sessionDuration.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
-import { deletionPath } from "./accountDeletion.js";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
   POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
@@ -116,13 +116,13 @@ const LS_ONBOARDING_COMPLETE = "lumora_onboarding_complete";
 const LS_ONBOARDING_ANSWERS = "lumora_onboarding_answers";
   // last week-key the recap auto-showed
 
-const ONBOARDING_WELCOME_IMAGE = "/mascot/lumora-gorilla-3d-waving-transparent.png";
-const ONBOARDING_EDUCATION_IMAGE = "/mascot/lumora-gorilla-3d-uni-no-background.png";
-const ONBOARDING_REFERRAL_IMAGE = "/mascot/lumora-gorilla-3d-point-no-background.png";
-const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-background.png";
-const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.png";
-const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.png";
-const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.png";
+const ONBOARDING_WELCOME_IMAGE = "/mascot/lumora-gorilla-3d-waving-transparent.webp";
+const ONBOARDING_EDUCATION_IMAGE = "/mascot/lumora-gorilla-3d-uni-no-background.webp";
+const ONBOARDING_REFERRAL_IMAGE = "/mascot/lumora-gorilla-3d-point-no-background.webp";
+const ONBOARDING_PROGRESS_IMAGE = "/mascot/lumora-gorilla-3d-progress-no-background.webp";
+const ONBOARDING_GOALS_IMAGE = "/mascot/lumora-gorilla-3d-head-scratch-no-background.webp";
+const ONBOARDING_FINISH_IMAGE = "/mascot/lumora-gorilla-3d-finish-line-front.webp";
+const ONBOARDING_ACCOUNT_IMAGE = "/mascot/lumora-auth-superhero-plum-v2.webp";
 const LUMORA_LOGO_IMAGE = "/Logo/Lumora%20default%20logo.png";
 const EDUCATION_OPTIONS = [
   "High school student",
@@ -335,10 +335,11 @@ export const APP_CSS = `
 }
 .lumora-auth-divider::before,.lumora-auth-divider::after {content:"";height:1px;flex:1;background:#e7dceb;}
 .lumora-auth-provider {
-  display:flex;
+  display:grid;
+  grid-template-columns: 1.15em minmax(0, 1fr) 1.15em;
   align-items:center;
-  justify-content:center;
   gap:8px;
+  text-align:center;
   width:100%;
   min-height:43px;
   padding:7px 12px;
@@ -351,6 +352,7 @@ export const APP_CSS = `
   font-weight:750;
   cursor:pointer;
 }
+.lumora-auth-provider > :last-child { grid-column:2; }
 .lumora-auth-provider + .lumora-auth-provider { margin-top:7px; }
 .lumora-auth-provider.is-apple { background:#242629;border-color:#242629;color:#fff; }
 .lumora-auth-provider:disabled { opacity:.58;cursor:default; }
@@ -2205,12 +2207,14 @@ async function loadSharedStudyStats(username){
   const result=await fbLoadGroups();
   if(!result.ok)throw new Error(result.error);
   const sharedGroups=result.groups.filter(group=>group.members.includes(target));
-  const boards=await Promise.all(sharedGroups.map(group=>fbLoadGroupBoard(group,"allTime")));
-  for(const board of boards){
+  let failed=false;
+  for(const group of sharedGroups){
+    const board=await fbLoadGroupBoard(group,"allTime");
     const row=board.rows?.find(entry=>entry.username===target);
     if(board.ok&&row)return {totalSecs:row.totalSecs,sessions:row.sessions,periodLabel:"All time"};
+    failed ||= !board.ok;
   }
-  if(boards.some(board=>!board.ok))throw new Error("Shared stats could not be loaded.");
+  if(failed)throw new Error("Shared stats could not be loaded.");
   return null;
 }
 
@@ -5636,7 +5640,7 @@ const am = {
 // avoids mobile WebKit dropping a re-created skin while its sheet is scrolling.
 function LazyShopTree({ skin, enhance=0, scrolling=false }) {
   if(skin.characterImage)return <div style={{height:220,width:"100%",position:"relative",overflow:"hidden",display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
-    <ImageAsset src={skin.characterImage} alt="" loading="lazy" fetchPriority="low" style={{maxWidth:"100%",height:"218px",objectFit:"contain",objectPosition:"center bottom",filter:"drop-shadow(0 7px 9px rgba(35,43,36,.16))",transform:`scale(${skin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>
+    <ImageAsset src={getCharacterCardImage(skin)} alt="" loading="lazy" fetchPriority="low" style={{maxWidth:"100%",height:"218px",objectFit:"contain",objectPosition:"center bottom",filter:"drop-shadow(0 7px 9px rgba(35,43,36,.16))",transform:`scale(${skin.characterImageScale||1})`,transformOrigin:"bottom center"}}/>
   </div>;
   const hostRef=useRef(null);
   const [nearViewport,setNearViewport]=useState(false);
@@ -5681,7 +5685,7 @@ function SkinProgressionPreview({ skin, onClose }) {
   const stageName=stages[stageIndex];
   const focusRange=FOCUS_STAGE_RANGES[stageIndex];
   const isBlank=!!skin.blankProgressions;
-  const imageSrc=isBlank?null:`/Images/${skin.name} (${stageIndex+1}) - ${stageName}.png`;
+  const imageSrc=isBlank?null:getCharacterProgressionImage(skin,stageIndex);
   const goTo=next=>setStageIndex(Math.max(0,Math.min(stages.length-1,next)));
   return <div style={sp.overlay} className="sg-overlay-anim" onClick={onClose}>
     <div style={sp.modal} className="sg-sheet-anim" onClick={event=>event.stopPropagation()}>
@@ -6857,7 +6861,7 @@ function AccountPanel({ user, admin, onClose, onBack }) {
           </div>
         )}
         <div style={ap.section}>
-          <a href={deletionPath()} style={{color:"var(--sg-theme-text,#891F45)",textDecoration:"underline",fontWeight:700}}>Delete account</a>
+          <DeleteAccountLink style={{color:"var(--sg-theme-text,#891F45)",textDecoration:"underline",fontWeight:700}}/>
         </div>
         <button style={ap.doneBtn} onClick={onClose}>Done</button>
       </div>
@@ -8625,20 +8629,22 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
 
 function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay=false }) {
   return (
-    <main style={S.onboardingWelcome}>
-      <section style={S.onboardingWelcomeInner} aria-labelledby="onboarding-finish-title">
+    <main className="setup-finish" style={S.onboardingWelcome}>
+      <section className="setup-finish-content" aria-labelledby="onboarding-finish-title">
         <div style={S.onboardingWelcomeCopy}>
-          <span style={S.onboardingEyebrow}>YOU'RE READY</span>
           <h1 id="onboarding-finish-title" style={S.onboardingQuestionTitle}>Your study setup</h1>
-          <p style={S.onboardingBody}>{isReplay
-            ? "Your account is already set up. Review its sign-in methods or continue to Lumora."
-            : "Create your account to save your progress and start learning."}</p>
+          <p style={{...S.onboardingBody,marginTop:6}}>{isReplay
+            ? "Review your setup before continuing."
+            : "Create an account to save your progress."}</p>
         </div>
 
-        <section className="setup-review" aria-label="Selected options">
-          <CharacterFullBody value={character} style={{height:100,width:100}}/>
-          <button type="button" onClick={()=>onEdit(6)}>Edit character</button>
-          <details open><summary><span className="lumora-cross" aria-hidden="true"/> Study preferences</summary>
+        <div className="setup-character">
+          <CharacterFullBody value={character} style={{height:"100%",width:"100%"}}/>
+        </div>
+        <button className="setup-edit-character" type="button" onClick={()=>onEdit(6)}>Edit character</button>
+
+        <section className="setup-review setup-preferences" aria-label="Selected options">
+          <details><summary>Study preferences</summary>
             {[[2,"Education",answers.educationStage],[3,"How you found Lumora",answers.referralSource],
               [4,"Study hours",answers.studyHours],[5,"Goals",answers.studyGoals.join(", ")]].map(([step,label,value])=>
                 <div className="setup-answer" key={step}><div><strong>{label}</strong><br/>{value||"Skipped"}</div>
@@ -8646,10 +8652,10 @@ function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay
           </details>
         </section>
 
-        <div style={S.onboardingActions}>
+        <div className="setup-finish-actions">
           <OnboardingBackButton onBack={onBack}/>
-          <button type="button" style={{...S.onboardingNextButton,flex:1}} onClick={onNext}>
-            <span>{isReplay?"Review sign-in methods":"Continue to sign up"}</span>
+          <button type="button" className="setup-continue" onClick={onNext}>
+            <span>{isReplay?"Review sign-in":"Continue to sign up"}</span>
             <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
           </button>
         </div>
@@ -8827,7 +8833,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             {loading?"Saving...":"Continue to Lumora"}
           </button>
           <button style={S.linkBtn} onClick={cancelSocialSignIn} disabled={loading}>← Use a different sign-in method</button>
-          <a href={deletionPath()} style={{...S.linkBtn,display:"block",textAlign:"center"}}>Delete account</a>
+          <DeleteAccountLink style={{...S.linkBtn,display:"block",textAlign:"center"}}/>
         </div>
       </div>
     );
@@ -8892,7 +8898,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           : <p className="lumora-apple-status" role="status">Apple sign-in is unavailable in this build. You can continue with email or Google.</p>}
         <button type="button" className="lumora-auth-footer-link lumora-apple-back" disabled={loading} onClick={goBack}>Back to sign-in</button>
         <nav className="launch-legal" aria-label="Account information">
-          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><a href={deletionPath()}>Delete account</a>
+          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><DeleteAccountLink/>
         </nav>
       </section>
     </main>;
@@ -8970,7 +8976,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         {isLinkFlow&&onSwitchAccount&&<button type="button" className="lumora-auth-footer-link"
           onClick={onSwitchAccount} disabled={loading}>Sign out to create a separate account</button>}
         <nav className="launch-legal" aria-label="Account information">
-          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><a href={deletionPath()}>Delete account</a>
+          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><DeleteAccountLink/>
         </nav>
       </section>
     </main>
@@ -9929,31 +9935,40 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     });
   },[user,prefsReady,friendNetworkAttempt]);
 
-  // ── Presence: publish online, studying or paused while this signed-in tab is open ──
+  // Clear only presence this tab published. The opt-in rule controls visibility.
+  const publishedPresence=useRef(null);
+  const clearPublishedPresence=useCallback(username=>{
+    if(publishedPresence.current!==username)return;
+    publishedPresence.current=null;
+    void fbClearPresence(username);
+  },[]);
+
+  // Publish online, studying or paused while the signed-in tab is open.
   useEffect(()=>{
     // Wait for the account's cloud preferences before publishing a subject.
     // Otherwise a fast login switch can briefly advertise the previous
     // account's cached subject under the newly logged-in username.
     if(!user || !prefsReady) return;
-    if(privacyPrefs.sharePresence!==true){fbClearPresence(user);return;}
+    if(privacyPrefs.sharePresence!==true){clearPublishedPresence(user);return;}
     const earningFocus=timerStyle!=="pomodoro"||pomodoroRef.current.phase==="focus";
     const publish=()=>{
       const status=running&&paused?"paused":running&&!paused&&earningFocus?"studying":"online";
-      fbHeartbeat(user,status);
+      publishedPresence.current=user;
+      void fbHeartbeat(user,status);
     };
     publish();
-    const hb=setInterval(publish,45*1000);
+    const hb=setInterval(publish,60*1000);
     return()=>clearInterval(hb);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[running, paused, subject, user, prefsReady, timerStyle, pomodoro.phase, privacyPrefs.sharePresence]);
+  },[running,paused,user,prefsReady,timerStyle,pomodoro.phase,privacyPrefs.sharePresence,clearPublishedPresence]);
 
   // Clear presence if the tab/window closes mid-session
   useEffect(()=>{
     if(!user) return;
-    const onUnload = ()=>{ try{ fbClearPresence(user); }catch(e){} };
+    const onUnload = ()=>clearPublishedPresence(user);
     window.addEventListener("pagehide", onUnload);
     return ()=>window.removeEventListener("pagehide", onUnload);
-  },[user]);
+  },[user,clearPublishedPresence]);
 
   const presenceSubscriptions=useRef(null);
   useEffect(()=>{
@@ -11581,14 +11596,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
                 {/* A calm, static learner stage keeps the focus tab distinct from StudyGrove. */}
                 <div className="lumora-learner-stage">
-                  <div className="lumora-learner-halo" style={{background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>
+                  {!loginStageImage&&<div className="lumora-learner-halo" style={{background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>}
                   <div className="lumora-learner-art">
                     {loginStageImage
                       ? STARTER_SKIN_IDS.includes(loginSkin.id)?<CharacterFullBody value={{...characterAvatar,model:loginSkin.id.endsWith("woman")?"woman":"man"}} stage={durationStageIndex} style={S.loginStageImage}/>:<ImageAsset src={loginStageImage} alt={`${loginSkin.name} ${loginSkin.progressionStages?.[durationStageIndex]||"stage preview"}`} fetchPriority="high" style={S.loginStageImage}/>
                       : <TreeSVG progress={0.85} color={subjectObj.color} paused={false} large skin={activeSkin} enhance={enhancements[activeSkin]||0}/>
                     }
                   </div>
-                  <div className="lumora-learner-mound" style={{background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>
+                  {!loginStageImage&&<div className="lumora-learner-mound" style={{background:`radial-gradient(ellipse at 50% 30%, ${subjectObj.color}26, ${subjectObj.color}12 60%, transparent 75%)`}}/>}
                 </div>
 
                 {/* Weekly target progress (only if set) */}
@@ -11616,12 +11631,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </div>
                 {otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)
                   ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
-                    {!LAUNCH_SERVICES_ENABLED?"Session saving is unavailable in this build.":"A session is running in another tab."}
+                    {otherTabActive?"A session is running in another tab.":"Session saving is unavailable in this build."}
                   </div>
-                  : <div className="lumora-timer-description">
-                    {timerStyle==="pomodoro"
-                      ? (pomodoro.plannedRounds===1?"1 focus round":pomodoro.plannedRounds+" focus rounds")+" · "+pomodoro.breakLengthMinutes+" min breaks"
-                      : mode==="timer"?"Set a duration and grow your learner":"Counts up until you end the session"}
+                  : timerStyle==="pomodoro"&&<div className="lumora-timer-description">
+                    {pomodoro.plannedRounds===1?"1 focus round":pomodoro.plannedRounds+" focus rounds"} · {pomodoro.breakLengthMinutes} min breaks
                   </div>}
               </div>
               {timerStyle==="standard"&&mode==="timer"&&(
@@ -11718,7 +11731,7 @@ const S = {
   subjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",padding:"9px 4px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,cursor:"pointer"},
   subjectBtnActive:{fontWeight:600},
   addSubjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"9px 4px",border:"1.5px dashed #C8D8C4",background:"var(--sg-theme-neutral,#f9fbf8)",borderRadius:12,cursor:"pointer",fontSize:20,color:"#888",minHeight:56},
-  loginStageImage:{width:182,height:228,objectFit:"contain",objectPosition:"center bottom",filter:"drop-shadow(0 11px 13px rgba(29,49,35,.18))"},
+  loginStageImage:{width:182,height:228,objectFit:"contain",objectPosition:"center bottom"},
   todayWrap:{position:"relative",zIndex:3,display:"flex",flexDirection:"column",alignItems:"center",marginBottom:2},
   todayLabel:{fontSize:10,fontWeight:700,letterSpacing:"1.6px",textTransform:"uppercase"},
   todayTime:{fontSize:26,fontWeight:800,letterSpacing:"-0.5px",transition:"color 0.3s"},
