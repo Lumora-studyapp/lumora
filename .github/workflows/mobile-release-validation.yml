@@ -74,6 +74,14 @@ jobs:
         with:
           node-version: 22
       - name: Build iOS simulator app and Live Activity
+        env:
+          # A fresh simulator can render onboarding without account access.
+          VITE_FIREBASE_API_KEY: simulator-fixture-key
+          VITE_FIREBASE_AUTH_DOMAIN: lumora-simulator.invalid
+          VITE_FIREBASE_PROJECT_ID: lumora-c8437
+          VITE_FIREBASE_STORAGE_BUCKET: lumora-simulator.invalid
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+          VITE_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
         run: |
           npm ci
           npm run ios:check
