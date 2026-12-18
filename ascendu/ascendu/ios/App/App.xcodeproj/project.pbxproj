@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A41720010000000000000007 /* achievement.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000008; };
+		A41720010000000000000005 /* sparkle.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000006; };
+		A41720010000000000000003 /* water-drop.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000004; };
+		A41720010000000000000001 /* confirm.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000002; };
 		E86024212AD74478AB8336C6 /* LumoraAppleAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86024212AD74478AB8336C7; };
 		E86024212AD74478AB8336C1 /* LumoraGoogleAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86024212AD74478AB8336C2; };
 		E86024212AD74478AB8336C3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E86024212AD74478AB8336C4; };
@@ -23,6 +27,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A41720010000000000000008 /* achievement.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "achievement.wav"; path = "../../public/sounds/achievement.wav"; sourceTree = SOURCE_ROOT; };
+		A41720010000000000000006 /* sparkle.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "sparkle.wav"; path = "../../public/sounds/sparkle.wav"; sourceTree = SOURCE_ROOT; };
+		A41720010000000000000004 /* water-drop.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "water-drop.wav"; path = "../../public/sounds/water-drop.wav"; sourceTree = SOURCE_ROOT; };
+		A41720010000000000000002 /* confirm.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "confirm.wav"; path = "../../public/sounds/confirm.wav"; sourceTree = SOURCE_ROOT; };
 		E86024212AD74478AB8336C7 /* LumoraAppleAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumoraAppleAuth.swift; sourceTree = "<group>"; };
 		E86024212AD74478AB8336C2 /* LumoraGoogleAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumoraGoogleAuth.swift; sourceTree = "<group>"; };
 		A41710010000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -87,6 +95,10 @@
 				A41710010000000000000002 /* PrivacyInfo.xcprivacy */,
 				A41710010000000000000003 /* App.entitlements */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
+				A41720010000000000000002 /* confirm.wav */,
+				A41720010000000000000004 /* water-drop.wav */,
+				A41720010000000000000006 /* sparkle.wav */,
+				A41720010000000000000008 /* achievement.wav */,
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
@@ -161,6 +173,10 @@
 			files = (
 				A41710010000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 				504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */,
+				A41720010000000000000001 /* confirm.wav in Resources */,
+				A41720010000000000000003 /* water-drop.wav in Resources */,
+				A41720010000000000000005 /* sparkle.wav in Resources */,
+				A41720010000000000000007 /* achievement.wav in Resources */,
 				50B271D11FEDC1A000F3C39B /* public in Resources */,
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,

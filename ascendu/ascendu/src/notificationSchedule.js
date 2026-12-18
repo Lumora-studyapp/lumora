@@ -1,3 +1,4 @@
+import {normalizeNotificationTones} from './notificationTones.js';
 import {advancePomodoroClock, pomodoroPhaseSeconds, sanitizePomodoroState} from './pomodoro.js';
 import {getStudyDateKey, shiftStudyDateKey} from './studyWeek.js';
 
@@ -16,6 +17,7 @@ export function notificationPreferences(value = {}) {
   const input = value || {};
   return {
     ...Object.fromEntries(NOTIFICATION_KINDS.map(([key]) => [key, input[key] === true])),
+    tones: normalizeNotificationTones(input.tones),
     dailyTime: validTime(input.dailyTime, '19:00'),
     streakTime: validTime(input.streakTime, '21:00'),
   };

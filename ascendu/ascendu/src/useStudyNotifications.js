@@ -18,19 +18,12 @@ async function nativePermission() {
   return {display, exact};
 }
 
-async function ensureChannels() {
-  if (!androidNotifications) return;
-  await LocalNotifications.createChannel({id:'lumora-timers', name:'Study sessions', importance:4});
-  await LocalNotifications.createChannel({id:'lumora-reminders', name:'Study and Planner reminders', importance:3});
-}
-
 export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen}) {
   const [preferencesByUser, setPreferences] = useState(null);
   const [permission, setPermission] = useState({display:'unknown', exact:false});
   const [status, setStatus] = useState('');
   const [completion, setCompletion] = useState(null);
   const permissionRequest = useRef(null);
-  const channels = useRef(null);
   const tap = useRef(null);
   const latest = useRef(null);
   const refreshRevision = useRef(0);
@@ -54,12 +47,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
         ...reminderNotifications(preferences, source, now),
         ...(preferences.timer && completion?.owner === uid && completion.item.at > now ? [completion.item] : []),
       ];
-      if (desired.length) {
-        channels.current ||= ensureChannels().catch(error => {channels.current = null; throw error;});
-        await channels.current;
-      }
-      if (version !== refreshRevision.current || latest.current.uid !== uid) return;
-      await reconcileNotifications({owner:uid, desired, exact:current.exact,
+      await reconcileNotifications({owner:uid, desired, tones:preferences.tones, exact:current.exact,
         timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
       if (version === refreshRevision.current) setStatus('');
     } catch {
@@ -99,13 +87,15 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
   }, [refresh]);
 
   function save(patch) {
-    if (!uid) return;
+    if (!uid) return false;
     const value = notificationPreferences({...latest.current.preferences, ...patch});
     try {
       localStorage.setItem(key(uid), JSON.stringify(value));
       setPreferences({uid, value});
+      return true;
     } catch {
       setStatus('Notification preferences couldn’t be saved on this device.');
+      return false;
     }
   }
 
@@ -149,5 +139,5 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     } catch { /* Session recording succeeds independently of notifications. */ }
   }, []);
 
-  return {preferences, permission, status, change, enablePermission, requestExact, refresh, clearForAccount, notifyCompletion};
+  return {preferences, permission, status, saveTones:tones=>save({tones}), change, enablePermission, requestExact, refresh, clearForAccount, notifyCompletion};
 }

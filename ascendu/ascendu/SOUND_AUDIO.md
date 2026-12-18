@@ -23,3 +23,8 @@ not deliberately replay sound history.
 Regression coverage: `node --test src/soundEffects.test.js src/authFlows.test.js`.
 Real provider sign-in and cross-device Firebase sync require an authenticated
 browser on the deployment being reviewed.
+
+
+Native builds also include separate timer and reminder tones in **Sound & Audio**. These choices are saved for the current account on this device. The operating system controls notification loudness. Silent leaves alerts visible without playing a tone.
+
+The iOS resource phase bundles the existing files from `public/sounds`. Android bundles identical copies in `res/raw` with Android-compatible filenames, plus a silent WAV. If a tone changes, update its Android copy alongside the web asset. Channel IDs identify the category and tone because Android preserves existing channel sound settings.

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {NOTIFICATION_TONES} from './notificationTones.js';
 import {createPomodoroState} from './pomodoro.js';
 import {notificationPreferences, reminderNotifications, timerNotifications} from './notificationSchedule.js';
 import {createNotificationQueue} from './nativeNotifications.js';
@@ -81,9 +83,11 @@ test('Planner calculates exam and task deadlines, ignores completed items and ca
 function mockDevice() {
   const pending = new Map();
   const delivered = new Map();
+  const channels = new Map();
   let schedules = 0;
   let waitForSchedule;
   const plugin = {
+    async createChannel(channel) { channels.set(channel.id, channel); },
     async getPending() { return {notifications:[...pending.values()]}; },
     async schedule({notifications}) {
       schedules++;
@@ -94,7 +98,7 @@ function mockDevice() {
     async getDeliveredNotifications() { return {notifications:[...delivered.values()]}; },
     async removeDeliveredNotifications({notifications}) { for (const item of notifications) delivered.delete(item.id); },
   };
-  return {plugin, pending, delivered, count:()=>schedules, block:gate=>{waitForSchedule=gate;}};
+  return {plugin, pending, delivered, channels, count:()=>schedules, block:gate=>{waitForSchedule=gate;}};
 }
 
 test('the native queue reconciles unchanged alarms and replaces them after resume or precision changes', async () => {
@@ -137,4 +141,45 @@ test('email errors distinguish Firebase responses without guessing for masked er
   assert.equal(emailCredentialError('auth/wrong-password'), 'That password is incorrect.');
   assert.equal(emailCredentialError('auth/invalid-credential'), 'That email or password isn’t correct.');
   assert.equal(emailCredentialError('auth/too-many-requests'), null);
+});
+
+test('changing one category tone reschedules its alerts at the original deadline', async () => {
+  for (const android of [false, true]) {
+    const device = mockDevice();
+    const sync = createNotificationQueue(device.plugin, {android, now:()=>startTs});
+    const [timer] = timerNotifications(countdown, startTs);
+    const [daily] = reminderNotifications(notificationPreferences({daily:true}), {}, startTs);
+    const desired = [timer,daily];
+    await sync({owner:'account',desired});
+    assert.equal(device.pending.get(timer.id).sound, 'sparkle.wav');
+    const reminder = device.pending.get(daily.id);
+    assert.equal(reminder.sound, android ? 'water_drop.wav' : 'water-drop.wav');
+
+    await sync({owner:'account',desired,tones:{timer:'silent'}});
+    const updated = device.pending.get(timer.id);
+    assert.equal(updated.schedule.at.getTime(), timer.at);
+    assert.equal(updated.sound, android ? 'lumora_silent.wav' : undefined);
+    assert.equal(device.pending.get(daily.id), reminder);
+    if (android) assert.equal(device.channels.get(updated.channelId).sound,'lumora_silent.wav');
+
+    await sync({owner:'account',desired,tones:{timer:'confirm',reminder:'achievement'}});
+    assert.equal(device.pending.get(timer.id).sound, 'confirm.wav');
+    assert.equal(device.pending.get(daily.id).sound, 'achievement.wav');
+    assert.deepEqual(device.pending.get(daily.id).schedule.on, daily.on);
+  }
+});
+
+test('native projects package the existing preview WAVs and the Android silent tone', () => {
+  const xcode = readFileSync(new URL('../ios/App/App.xcodeproj/project.pbxproj',import.meta.url),'utf8');
+  for (const {file} of NOTIFICATION_TONES.filter(tone => tone.file)) {
+    const wav = readFileSync(new URL('../public/sounds/'+file,import.meta.url));
+    const bundled = readFileSync(new URL('../android/app/src/main/res/raw/'+file.replaceAll('-','_'),import.meta.url));
+    assert.deepEqual(bundled, wav);
+    const reference = xcode.split('\n').find(line => line.includes(`path = "../../public/sounds/${file}"`));
+    assert.ok(reference?.includes('sourceTree = SOURCE_ROOT'));
+    assert.ok(xcode.split('/* Begin PBXResourcesBuildPhase section */')[1].includes(`/* ${file} in Resources */`));
+  }
+  const silent = readFileSync(new URL('../android/app/src/main/res/raw/lumora_silent.wav',import.meta.url));
+  assert.equal(silent.toString('ascii',0,4),'RIFF');
+  assert.ok(silent.subarray(44).every(value=>value===0));
 });
