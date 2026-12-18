@@ -5,20 +5,15 @@ let presenting = false;
 export const adsBusy = () => busy;
 export const adPresentationBlocking = () => presenting;
 
-export function reserveInterstitial(storage, uid, mode, sessionId, policy, now = Date.now()) {
+export function reserveInterstitial(storage, uid, mode, sessionId) {
   if (!sessionId || !uid) return false;
   const key = 'lumora-ad-frequency:' + mode + ':' + uid;
   try {
     const value = JSON.parse(storage.getItem(key) || '{}');
     const ids = Array.isArray(value.ids) ? value.ids : [];
     if (ids.includes(sessionId)) return false;
-    const day = new Date(now).toISOString().slice(0, 10);
-    const count = (Number(value.sessions) || 0) + 1;
-    const shown = value.day === day ? Number(value.attempts) || 0 : 0;
-    const due = count >= policy.sessions && shown < policy.dailyLimit && now - (value.lastAttempt || 0) >= policy.cooldownMs;
-    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId], sessions:due ? 0 : count,
-      day, attempts:shown+(due ? 1 : 0), lastAttempt:due ? now : value.lastAttempt || 0}));
-    return due;
+    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId]}));
+    return true;
   } catch { return false; }
 }
 

@@ -546,3 +546,40 @@ button.lumora-dialog-close {
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+/* Make the dismiss action reachable while a sheet's content scrolls. */
+.lumora-sheet-header {
+  position: sticky !important;
+  top: 0;
+  z-index: 3;
+}
+.sg-sheet-anim > .lumora-sheet-header,
+.lumora-subject-manager-heading,
+.lumora-sound-panel > .lumora-sheet-header {
+  background: var(--sg-theme-panel-solid, #faf7fc) !important;
+  border-radius: 12px;
+}
+.lumora-sheet-actions { display: flex; align-items: center; gap: 8px; }
+.lumora-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-inline: 8px 2px;
+}
+.lumora-menu-header h2 { margin: 0; font-size: 18px; }
+.sg-shell .lumora-subject-toolbar .sg-subject-scroll { scrollbar-width: none; }
+.sg-shell .lumora-subject-toolbar .sg-subject-scroll::-webkit-scrollbar { display: none; }
+.lumora-subject-manager-heading { position: sticky; top: 0; z-index: 1; padding: 4px 8px; }
+.lumora-subject-manager-list {
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--sg-theme-panel-solid, #fff);
+}
+.lumora-subject-manager-item[aria-pressed="true"] {
+  border-color: var(--sg-theme-accent, #9868b2);
+}
+.lumora-subject-manager-actions .lumora-subject-add {
+  background: var(--sg-theme-accent-strong, #63317d);
+  color: white;
+}

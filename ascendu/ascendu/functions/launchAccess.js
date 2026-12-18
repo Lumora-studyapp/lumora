@@ -2,7 +2,12 @@ const { randomBytes } = require("node:crypto");
 const { HttpsError, onCall } = require("firebase-functions/v2/https");
 const { assertAccountActive } = require("./accountDeletion");
 
+const { readRevenueCatPremium } = require("./revenueCat.cjs");
+
 const TERMS_VERSION = 1;
+const FREE_GROUP_LIMIT = 3;
+const FREE_MEMBER_LIMIT = 20;
+const PREMIUM_MEMBER_LIMIT = 100;
 const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
 const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
 const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.members.map(canonical).filter(Boolean))] : [];
@@ -37,13 +42,16 @@ async function launchIdentity(db, request, community = false, reader = db) {
   return { uid, username: mapping.docs[0].id, account };
 }
 
-function createLaunchAccess(db) {
+function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
   const groups = db.collection("leaderboard_groups");
   const memberships = db.collection("leaderboard_group_memberships");
   const invites = db.collection("leaderboard_group_invites");
   const accounts = db.collection("launch_accounts");
   const friendCodes = db.collection("launch_friend_codes");
   const reports = db.collection("launch_reports");
+  const usernames = db.collection("usernames");
+
+  const groupTier = uid => readPremium(uid, process.env.LUMORA_GROUP_BILLING_MODE === "test" ? "test" : "production").catch(() => null);
 
   const groupCard = (snap, username, visible) => {
     const data = snap.data();
@@ -205,12 +213,13 @@ function createLaunchAccess(db) {
       const { username } = await launchIdentity(db, request, true);
       const ids = (await memberships.doc(username).get()).data()?.groupIds || [];
       const checks = new Map();
-      const cards = await Promise.all(ids.slice(0, 3).map(async id => {
-        const snap = await groups.doc(id).get();
-        if (!membersOf(snap.data()).includes(username)) return null;
-        return groupCard(snap, username, await visibleMembers(snap.data(), username, checks));
-      }));
-      return { ok: true, groups: cards.filter(Boolean) };
+      const cards = [];
+      for (let offset = 0; offset < ids.length; offset += 5) {
+        const batch = await db.getAll(...ids.slice(offset, offset + 5).map(id => groups.doc(id)));
+        cards.push(...await Promise.all(batch.filter(snap => membersOf(snap.data()).includes(username))
+          .map(async snap => groupCard(snap, username, await visibleMembers(snap.data(), username, checks)))));
+      }
+      return { ok: true, groups: cards };
     }),
 
     getLaunchGroupBoard: onCall(async request => {
@@ -233,18 +242,33 @@ function createLaunchAccess(db) {
       return { ok: true, rows: [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username)) };
     }),
 
-    updateLaunchGroup: onCall(async request => {
+    updateLaunchGroup: onCall({ secrets: ["LUMORA_REVENUECAT_SECRET_KEY"] }, async request => {
       const { action, groupId, label } = request.data || {};
       const target = canonical(request.data?.username);
       const inputCode = String(request.data?.code || "").trim().toUpperCase();
       const newCode = Array.from(randomBytes(8), byte => codeAlphabet[byte % codeAlphabet.length]).join("");
+      // Reuse a lookup on transaction retry, but re-read the group owner and UID inside the transaction.
+      const tiers = new Map();
+      const tier = uid => {
+        if (!uid) return null;
+        if (!tiers.has(uid)) tiers.set(uid, groupTier(uid));
+        return tiers.get(uid);
+      };
+      const checkMembershipLimit = async (ids, uid) => {
+        if (ids.length < FREE_GROUP_LIMIT) return;
+        const premium = await tier(uid);
+        if (premium?.active) return;
+        if (!premium) throw new HttpsError("unavailable", "We couldn't verify your subscription. Try again shortly.");
+        throw new HttpsError("failed-precondition", "Your Free plan includes three groups total.", { reason: "group-limit" });
+      };
       return db.runTransaction(async tx => {
-        const { username } = await launchIdentity(db, request, true, tx);
+        const { uid, username } = await launchIdentity(db, request, true, tx);
         const membership = memberships.doc(username);
         const ids = (await tx.get(membership)).data()?.groupIds || [];
         const now = Date.now();
         if (action === "create") {
-          if (!GROUP_LABELS.includes(label) || ids.length >= 3) throw new HttpsError("failed-precondition", "Choose a preset label. You can belong to three groups.");
+          if (!GROUP_LABELS.includes(label)) throw new HttpsError("invalid-argument", "Choose a preset group label.");
+          await checkMembershipLimit(ids, uid);
           const group = groups.doc();
           tx.create(invites.doc(newCode), { kind: "code", groupId: group.id, createdAt: now });
           tx.create(group, { name: label, owner: username, members: [username], inviteCode: newCode, createdAt: now, updatedAt: now });
@@ -264,9 +288,22 @@ function createLaunchAccess(db) {
         }
         if (action === "join") {
           if (members.includes(username)) return { ok: true, group: { id } };
-          if (members.length >= 20 || ids.length >= 3 || (await Promise.all(members.map(member => blocked(db, username, member, tx)))).some(Boolean)) {
+          const blocks = members.length ? await tx.getAll(...members.flatMap(member => [
+            blockRef(db, username, member), blockRef(db, member, username),
+          ])) : [];
+          if (blocks.some(snapshot => snapshot.exists)) {
             throw new HttpsError("failed-precondition", "This invitation cannot be used.");
           }
+          if (members.length >= PREMIUM_MEMBER_LIMIT) throw new HttpsError("failed-precondition", "This group is full.");
+          if (members.length >= FREE_MEMBER_LIMIT) {
+            const ownerUid = owner && (await tx.get(usernames.doc(owner))).data()?.uid;
+            const ownerPremium = await tier(ownerUid);
+            if (!ownerPremium?.active) {
+              if (ownerUid && !ownerPremium) throw new HttpsError("unavailable", "Group capacity couldn't be verified. Try again shortly.");
+              throw new HttpsError("failed-precondition", "This group is full.");
+            }
+          }
+          await checkMembershipLimit(ids, uid);
           tx.update(ref, { members: [...members, username], updatedAt: now });
           tx.set(membership, { groupIds: [...new Set([...ids, id])], updatedAt: now });
           return { ok: true, group: { id } };

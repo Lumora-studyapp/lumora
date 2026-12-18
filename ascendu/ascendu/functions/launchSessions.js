@@ -159,7 +159,7 @@ function createLaunchSessions(db) {
         const [prefsDoc, claimsDoc, membership, board] = await tx.getAll(prefs, claims,
           db.collection("leaderboard_group_memberships").doc(username), db.collection("leaderboard_weekly").doc(weekKey));
         if (!board.exists) return { ok: true, pending: true };
-        const ids = (membership.data()?.groupIds || []).slice(0, 3);
+        const ids = membership.data()?.groupIds || [];
         const groups = ids.length ? (await tx.getAll(...ids.map(id => db.collection("leaderboard_groups").doc(id))))
           .filter(doc => doc.exists).map(doc => ({ id: doc.id, ...doc.data() })) : [];
         const totals = new Map();

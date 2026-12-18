@@ -1,3 +1,4 @@
+import SlideOut from "./SlideOut.jsx";
 import { SignOutConfirmation } from "./AccountConfirmation.jsx";
 import DialogCloseButton from "./DialogCloseButton.jsx";
 import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
@@ -5515,7 +5516,7 @@ function SubjectManager({subjects,selected,focusEditId,onSelect,onEdit,onAdd,onT
         </li>)}
       </ul>
       <div className="lumora-subject-manager-actions">
-        <button type="button" onClick={onAdd}>＋ Add subject</button>
+        <button type="button" className="lumora-subject-add" onClick={onAdd}>＋ Add subject</button>
         <button type="button" onClick={onTargets}>Weekly targets</button>
       </div>
     </div>
@@ -5690,8 +5691,8 @@ function SkinProgressionPreview({ skin, onClose }) {
   const imageSrc=isBlank?null:getCharacterProgressionImage(skin,stageIndex);
   const goTo=next=>setStageIndex(Math.max(0,Math.min(stages.length-1,next)));
   return <div style={sp.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <div style={sp.modal} className="sg-sheet-anim" onClick={event=>event.stopPropagation()}>
-      <div style={sp.header}>
+    <SlideOut onDismiss={onClose} aria-label="Skin progression" style={sp.modal} className="sg-sheet-anim">
+      <div style={sp.header} className="lumora-sheet-header">
         <div>
           <div style={sp.kicker}>SKIN PROGRESSION</div>
           <h3 style={sp.title}>{skin.name}</h3>
@@ -5715,7 +5716,7 @@ function SkinProgressionPreview({ skin, onClose }) {
         </div>
         <button style={{...sp.arrow,...(stageIndex===stages.length-1?sp.arrowDisabled:{})}} disabled={stageIndex===stages.length-1} onClick={()=>goTo(stageIndex+1)} aria-label="Next progression">›</button>
       </div>
-    </div>
+    </SlideOut>
   </div>;
 }
 
@@ -5770,19 +5771,22 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
 
   return (
     <div style={sh.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={sh.modal} className="sg-sheet-anim sg-shop-sheet" onClick={e=>e.stopPropagation()} onScroll={onShopScroll}>
-        <div style={sh.header} className="sg-sheet-theme-header">
+      <SlideOut onDismiss={onBack || onClose} aria-label="Skins" style={sh.modal} className="sg-sheet-anim sg-shop-sheet" onScroll={onShopScroll}>
+        <div style={sh.header} className="lumora-sheet-header sg-sheet-theme-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={sh.backBtn} onClick={onBack} title="Back">←</button>}
+            {onBack && <button style={sh.backBtn} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <h3 style={sh.title}>🧑‍🎓 Skins</h3>
               <div style={sh.subtitle}>{ownedSkins.filter(id=>TREE_SHOP_CATALOGUE.some(skin=>skin.id===id)).length} of {TREE_SHOP_CATALOGUE.length} unlocked</div>
             </div>
           </div>
-          <span style={sh.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
+          <div className="lumora-sheet-actions">
+            <span style={sh.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
+            {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close skins"/>}
+          </div>
         </div>
 
-        {onPremium&&<button type="button" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans & bonus coins"} ›</small></button>}
+        {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans & bonus coins"} ›</small></button>}
         <ShopCategoryTabs
           active="trees"
           onTrees={()=>{}}
@@ -5874,7 +5878,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           </div>
         )}
         <button style={sh.closeBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
       {enhSkin && (
         <EnhanceModal skin={enhSkin} tier={enhancements[enhSkin.id]||0} coins={coins}
           onUpgrade={onEnhance} onClose={()=>setEnhancing(null)} onBack={()=>setEnhancing(null)}/>
@@ -5965,16 +5969,19 @@ function EnhanceModal({ skin, tier, coins, onUpgrade, onClose, onBack }) {
 
   return (
     <div style={em.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={em.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={em.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="Enhance skin" style={em.modal} className="sg-sheet-anim">
+        <div style={em.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={em.back} onClick={onBack} title="Back">←</button>}
+            {onBack && <button style={em.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <div style={em.kicker}>ENHANCE</div>
               <h3 style={em.title}>{skin.name}</h3>
             </div>
           </div>
-          <span style={em.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
+          <div className="lumora-sheet-actions">
+            <span style={em.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
+            {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close enhance skin"/>}
+          </div>
         </div>
 
         {/* Live preview — arrows step through tiers; future tiers show locked */}
@@ -6026,7 +6033,7 @@ function EnhanceModal({ skin, tier, coins, onUpgrade, onClose, onBack }) {
         )}
 
         <button style={em.doneBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
     </div>
   );
 }
@@ -6066,13 +6073,16 @@ export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, 
   const earned = BADGES.filter(b=>unlocked.includes(b.id)).length;
   return (
     <div style={bg.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={bg.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={bg.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="Achievements" style={bg.modal} className="sg-sheet-anim">
+        <div style={bg.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={bg.backBtn} onClick={onBack} title="Back">←</button>}
+            {onBack && <button style={bg.backBtn} onClick={onBack} aria-label="Back">←</button>}
             <h3 style={bg.title}>🏅 Achievements</h3>
           </div>
-          <span style={bg.count}>{earned}/{BADGES.length}</span>
+          <div className="lumora-sheet-actions">
+            <span style={bg.count}>{earned}/{BADGES.length}</span>
+            {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close achievements"/>}
+          </div>
         </div>
         <p style={bg.sub}>Earn coins as you build your study habit.</p>
         <div style={bg.milestonePath}>
@@ -6094,7 +6104,7 @@ export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, 
           })}
         </div>
         <button style={bg.closeBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
     </div>
   );
 }
@@ -6200,10 +6210,10 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
 
   return (
     <div style={ap.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={ap.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={ap.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="Admin console" style={ap.modal} className="sg-sheet-anim">
+        <div style={ap.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={ap.back} onClick={onBack} title="Back">←</button>}
+            {onBack && <button style={ap.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <div style={{...ap.kicker,color:"#8B5CB8"}}>ADMIN CONSOLE</div>
               <h3 style={ap.title}>Lumora controls 🛠</h3>
@@ -6356,7 +6366,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
         </div>
 
         <button style={ap.doneBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
       {showSessionEditor && (
         <AdminSessionEditor admin={admin.user} username={target}
           onClose={()=>{setShowSessionEditor(false);doInspect();}}
@@ -6423,15 +6433,16 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
 
   return (
     <div style={ms.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={ms.sheet} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={ms.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="My Sessions" style={ms.sheet} className="sg-sheet-anim">
+        <div style={ms.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={ms.back} onClick={onBack}>←</button>}
+            {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <h3 style={ms.title}>My Sessions</h3>
               <div style={ms.subtitle}>Fix a session that ran too long — last {SESSION_EDIT_WINDOW_DAYS} days only</div>
             </div>
           </div>
+          {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close my sessions"/>}
         </div>
         {toast && <div style={ms.toast}>{toast}</div>}
 
@@ -6486,7 +6497,7 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
         )}
 
         <button style={ms.closeBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
     </div>
   );
 }
@@ -6575,15 +6586,16 @@ function AdminSessionEditor({ admin, username, onClose, onBack }) {
 
   return (
     <div style={ms.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={ms.sheet} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={ms.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="Admin session editor" style={ms.sheet} className="sg-sheet-anim">
+        <div style={ms.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={ms.back} onClick={onBack}>←</button>}
+            {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <h3 style={ms.title}>Sessions — {username}</h3>
               <div style={ms.subtitle}>Full control: any direction, any age, admin entries included</div>
             </div>
           </div>
+          {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close admin session editor"/>}
         </div>
         {toast && <div style={ms.toast}>{toast}</div>}
 
@@ -6650,7 +6662,7 @@ function AdminSessionEditor({ admin, username, onClose, onBack }) {
         )}
 
         <button style={ms.closeBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
     </div>
   );
 }
@@ -6748,10 +6760,10 @@ function AccountPanel({ user, admin, onClose, onBack }) {
 
   return (
     <div style={ap.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={ap.modal} className="sg-sheet-anim" onClick={e=>e.stopPropagation()}>
-        <div style={ap.header}>
+      <SlideOut onDismiss={onBack || onClose} aria-label="Account settings" style={ap.modal} className="sg-sheet-anim">
+        <div style={ap.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={ap.back} onClick={onBack} title="Back">←</button>}
+            {onBack && <button style={ap.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <div style={ap.kicker}>ACCOUNT</div>
               <h3 style={ap.title}>{user}</h3>
@@ -6867,7 +6879,7 @@ function AccountPanel({ user, admin, onClose, onBack }) {
           <DeleteAccountLink style={{color:"var(--sg-theme-text,#891F45)",textDecoration:"underline",fontWeight:700}}/>
         </div>
         <button style={ap.doneBtn} onClick={onClose}>Done</button>
-      </div>
+      </SlideOut>
     </div>
   );
 }
@@ -7284,8 +7296,8 @@ const announceStyles = {
 
 function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <div style={pd.sheet} className="sg-sheet-anim" onClick={event=>event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="privacy-data-title">
-      <div style={pd.header} className="sg-sheet-theme-header">
+    <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim" aria-labelledby="privacy-data-title">
+      <div style={pd.header} className="lumora-sheet-header sg-sheet-theme-header">
         <div style={{display:"flex",alignItems:"center",gap:8}}>
           <button style={ap.back} onClick={onBack||onClose} aria-label="Back">←</button>
           <div><div style={ap.kicker}>PRIVACY & DATA</div><h3 id="privacy-data-title" style={ap.title}>Privacy Policy</h3></div>
@@ -7294,7 +7306,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
       </div>
       <label className="launch-controls"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
-    </div>
+    </SlideOut>
   </div>;
 }
 const pd={
@@ -7309,7 +7321,6 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
   const [grantingCoins,setGrantingCoins]=useState(false);
   const [customisationOpen,setCustomisationOpen]=useState(false);
   const customisationButton=useRef(null);
-  const menuSheet=useRef(null);
   const backToMenu=()=>{
     setCustomisationOpen(false);
     requestAnimationFrame(()=>customisationButton.current?.focus());
@@ -7325,7 +7336,6 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
     { icon:"🧑‍🎓", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
   ];
   const items = [
-    ...(onPremium ? [{icon:"✦",label:"Lumora Premium",sub:premiumActive?"Active subscription":"Plans and bonus coins",onClick:onPremium}] : []),
     { icon:"🎨", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
     { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
     { icon:"📝", label:"My Sessions",   sub:"Fix an over-recorded session", onClick:onSessions },
@@ -7334,9 +7344,10 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
   const accountItems = [
     { icon:"⚙️", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
     { icon:"♫", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
+    ...(onPremium ? [{icon:"✦",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:onPremium}] : []),
   ];
   const boringItems = [
-    { icon:"⚙️", label:"Account", sub:"Account settings, sound and audio", onClick:()=>setAccountOpen(open=>!open) },
+    { icon:"⚙️", label:"Account", sub:"Sign-in, audio and subscriptions", onClick:()=>setAccountOpen(open=>!open) },
     { icon:"◇", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
     { icon:"💡", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
     { icon:"👋", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
@@ -7344,10 +7355,10 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
       <div style={hm.overlay} className="sg-overlay-anim" onClick={onClose}>
-        <div ref={menuSheet} style={hm.sheet} className="sg-sheet-anim sg-main-menu-sheet" onClick={e=>e.stopPropagation()}
-          role="dialog" aria-modal="true" aria-label="Menu"
+        <SlideOut onDismiss={onClose} style={hm.sheet} className="sg-sheet-anim sg-main-menu-sheet"
+          aria-label="Menu"
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
-        <div style={hm.grabber}/>
+        <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
         <button type="button" style={hm.profile} className="sg-tap-card" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
           <ProfileAvatar username={user} allow size={56} avatar={avatar} skinId={skinId}/>
           <div style={{flex:1,minWidth:0,textAlign:"left"}}>
@@ -7419,7 +7430,7 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
               </span>
               <span style={hm.chev} aria-hidden="true">{it.label==="Account"?(accountOpen?"⌃":"⌄"):"›"}</span>
             </button>
-            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev} aria-hidden="true">›</span></button>)}</div>}
+            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev} aria-hidden="true">›</span></button>)}</div>}
             </Fragment>
           ))}
         </div>
@@ -7444,7 +7455,7 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
           <span style={{flex:1,textAlign:"left",fontSize:14,fontWeight:600,color:"#E07B54"}}>Sign out</span>
         </button>
         <button style={hm.closeBtn} onClick={onClose}>Close</button>
-       </div>
+        </SlideOut>
       </div>
     </div>
   ),document.body);
@@ -8063,10 +8074,10 @@ function WeeklyTargetsModal({ subjects, targets, onSave, onClose }) {
   const totalH = subjects.reduce((a,s)=>a+(parseFloat(vals[s.id])||0),0);
   return (
     <div style={wt.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <div style={wt.modal} className="sg-pop-anim" onClick={e=>e.stopPropagation()}>
-        <div style={wt.titleRow}>
-          <h3 style={wt.title}>Weekly Targets</h3>
-          <span style={wt.titleEmoji} aria-hidden="true">🎯</span>
+      <SlideOut style={wt.modal} className="sg-pop-anim" aria-labelledby="weekly-targets-title" onDismiss={onClose}>
+        <div style={wt.titleRow} className="lumora-sheet-header">
+          <h3 id="weekly-targets-title" style={wt.title}>Weekly Targets</h3>
+          <DialogCloseButton onClick={onClose} aria-label="Close weekly targets"/>
         </div>
         <p style={wt.sub}>Set focus hours per subject each week.</p>
         {subjects.map(s=>(
@@ -8084,16 +8095,15 @@ function WeeklyTargetsModal({ subjects, targets, onSave, onClose }) {
           <button style={wt.cancelBtn} onClick={onClose}>Cancel</button>
           <button style={wt.saveBtn} onClick={save}>Save targets</button>
         </div>
-      </div>
+      </SlideOut>
     </div>
   );
 }
 const wt = {
   overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300,padding:20},
   modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:20,padding:"24px 20px",width:"100%",maxWidth:360,boxShadow:"0 8px 32px rgba(0,0,0,0.18)",maxHeight:"82vh",overflowY:"auto"},
-  titleRow:{display:"flex",alignItems:"center",justifyContent:"flex-start",gap:8,marginBottom:4},
+  titleRow:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:4,background:"var(--sg-theme-neutral,#fff)"},
   title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:0},
-  titleEmoji:{display:"inline-flex",alignItems:"center",fontSize:18,lineHeight:1,flexShrink:0},
   sub:{fontSize:14,color:"#aaa",margin:"0 0 16px",lineHeight:1.45},
   row:{display:"flex",alignItems:"center",gap:8,marginBottom:10},
   dot:{width:9,height:9,borderRadius:"50%",flexShrink:0},
@@ -8956,6 +8966,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             ? providerLinked("password")?"Email sign-in linked":loading?"Linking email…":"Link email account"
             : loading?emailSignup?"Creating…":"Checking…":emailSignup?"Create email account":"Continue with email"}
         </button>
+        {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
+          onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
+          {emailSignup?"← I already have an account":"New with email? Create an account"}
+        </button>}
+        {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
+          onClick={()=>{setMode("forgot");setErr("");}}>Reset password</button>}
         <div className="lumora-auth-divider">{isLinkFlow?"or link with":"or continue with"}</div>
         <button type="button" className="lumora-auth-provider" onClick={()=>socialSignIn("google")}
           disabled={loading||providerLinked("google.com")}>
@@ -8969,12 +8985,6 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
           <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>{providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}</span>
         </button>}
-        {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
-          onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
-          {emailSignup?"← I already have an account":"New with email? Create an account"}
-        </button>}
-        {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
-          onClick={()=>{setMode("forgot");setErr("");}}>Forgot password?</button>}
         {isLinkFlow&&onDone&&<button type="button" className="lumora-auth-footer-link is-auth-primary-link"
           onClick={onDone} disabled={loading}>Done — continue to Lumora</button>}
         {isLinkFlow&&onSwitchAccount&&<button type="button" className="lumora-auth-footer-link"
@@ -9208,7 +9218,7 @@ const fr={
   notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
 };
 
-function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile }) {
+function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile, premiumActive, premiumKnown, onPremium }) {
   const initialCode=()=>new URLSearchParams(location.search).get("groupInvite")||new URLSearchParams(location.search).get("group")||"";
   const [groups,setGroups]=useState([]);
   const [activeId,setActiveId]=useState("");
@@ -9218,6 +9228,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   const [label,setLabel]=useState(GROUP_LABELS[0]);
   const [code,setCode]=useState(initialCode);
   const [error,setError]=useState("");
+  const [limitReached,setLimitReached]=useState(false);
   const [boardError,setBoardError]=useState("");
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -9247,10 +9258,10 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   },[active,view,week.key,currentWeekKey]);
 
   async function change(action,data={}){
-    setBusy(true);setError("");setStatus("");
+    setBusy(true);setError("");setStatus("");setLimitReached(false);
     const result=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
     if(result.ok){if(action==="join")setCode("");await refresh(result.group?.id);}
-    else setError(result.error);
+    else {setError(result.error);setLimitReached(result.reason==="group-limit");}
     setBusy(false);
   }
   return <section className="launch-controls" aria-labelledby="launch-groups">
@@ -9258,6 +9269,10 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
     {error&&<p role="alert">{error}</p>}
     {status&&<p role="status">{status}</p>}
     {loading&&<p role="status">Loading groups…</p>}
+    {!loading&&<p>{premiumActive ? `${groups.length} groups · Premium` : premiumKnown
+      ? `${groups.length} of ${GROUP_MAX_PER_USER} groups used on Free` : `${groups.length} groups`}</p>}
+    {!loading&&(limitReached||(!premiumActive&&premiumKnown&&groups.length>=GROUP_MAX_PER_USER))&&
+      <div className="launch-user-safety"><button type="button" onClick={onPremium}>See Premium group benefits</button></div>}
     {groups.length>0&&<div className="launch-user-safety" aria-label="Your groups">
       {groups.map(group=><button type="button" aria-pressed={group.id===activeId} key={group.id}
         onClick={()=>setActiveId(group.id)}>{group.name}</button>)}
@@ -9293,7 +9308,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
       {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}
         periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
     </>}
-    {groups.length<GROUP_MAX_PER_USER&&<>
+    {!loading&&<>
       <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
         <label>Group label <select value={label} onChange={event=>setLabel(event.target.value)}>
           {GROUP_LABELS.map(name=><option key={name}>{name}</option>)}
@@ -9309,7 +9324,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   </section>;
 }
 
-function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile}){
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium}){
   const [section,setSection]=useState("groups");
   return <><CommunityAccess>{account=><>
     <div style={S.toggleRow}>
@@ -9318,7 +9333,8 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
       <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
         aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
     </div>
-    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile}/>
+    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile}
+      premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode} onOpenProfile={onOpenProfile}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
 }
@@ -9621,7 +9637,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [showPremium,setShowPremium]=useState(false);
-  const premiumReturnToShop=useRef(false);
+  const premiumOrigin=useRef(null);
   const studyBusyRef=useRef(false);
   studyBusyRef.current=running||paused||loading;
   const verifiedMonetizationIdentity=()=>authReady&&user&&verifiedStudy.current?.uid===auth.currentUser?.uid&&verifiedStudy.current?.username===user?auth.currentUser:null;
@@ -9629,7 +9645,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     canPresent:()=>!studyBusyRef.current&&!finishingSessionRef.current,
     canPresentInterstitial:()=>!showPremium,
     onRewardBalance:(balance,uid)=>{if(verifiedMonetizationIdentity()?.uid===uid){setCoins(balance);lsSet(LS_COINS,balance);}}});
-  useEffect(()=>{premiumReturnToShop.current=false;setShowPremium(false);},[user]);
+  useEffect(()=>{premiumOrigin.current=null;setShowPremium(false);},[user]);
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
   const [showShop,setShowShop]=useState(false);
   const [showExamModal,setShowExamModal]=useState(false);
@@ -10330,7 +10346,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionStartRef.current=null;
     activeTaskRef.current=null;
     if(saveResult.queued){
-      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,adSessionId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
+      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
       return;
     }
     setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
@@ -11202,7 +11218,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           reject:(entry,error)=>putStudy(identity.uid,entry,error),
           confirmed:async(result,entry)=>{
             setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
-            setShowComplete(previous=>previous?.pendingId===entry.sessionId?{...previous,pendingId:null,coinsEarned:Math.floor(entry.secs/60)*COINS_PER_MIN}:previous);
+            setShowComplete(previous=>previous?.pendingId===entry.sessionId?{...previous,pendingId:null,adSessionId:entry.sessionId,coinsEarned:Math.floor(entry.secs/60)*COINS_PER_MIN}:previous);
             await loadTodaySecs();
           }
         });
@@ -11331,7 +11347,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
-      {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onClose={()=>{setShowPremium(false);if(premiumReturnToShop.current){premiumReturnToShop.current=false;setShowShop(true);}}}/>}
+      {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} canGoBack={Boolean(premiumOrigin.current)} onClose={()=>{
+        const origin=premiumOrigin.current;
+        premiumOrigin.current=null;
+        setShowPremium(false);
+        if(origin==="shop")setShowShop(true);
+        if(origin==="menu"){setMenuAccountExpanded(true);setShowMenu(true);}
+        if(origin)requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
+      }}/>}
       {signOutConfirmation}
       {pendingPanel}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
@@ -11345,7 +11368,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onRemove={subjects.length>1?removeSubject:null} onClose={closeSubjectDialog} existing={subjects}
         onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
-        onPremium={()=>{premiumReturnToShop.current=true;setShowShop(false);setShowPremium(true);}} premiumActive={monetization.premium}
+        onPremium={()=>{premiumOrigin.current="shop";setShowShop(false);setShowPremium(true);}} premiumActive={monetization.premium}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
         onBack={cameFromMenu?()=>{setShowShop(false);setShowMenu(true);}:null}/>}
@@ -11466,7 +11489,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               animationMode={animationMode}
               onAnimationModeChange={changeAnimationMode}
               onTreeShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowShop(true);}}
-              onPremium={()=>{premiumReturnToShop.current=false;setShowMenu(false);setShowPremium(true);}} premiumActive={monetization.premium}
+              onPremium={()=>{premiumOrigin.current="menu";setShowMenu(false);setShowPremium(true);}} premiumActive={monetization.premium}
               onBadges={()=>{setShowMenu(false);setShowBadges(true);}}
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
               onProfile={()=>{setShowMenu(false);openStudyProfile(user);}}
@@ -11680,7 +11703,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board">
               <StudyingNow presence={presence} currentUser={user}/>
               <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
-                onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}/>
+                onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}
+                premiumActive={monetization.premium} premiumKnown={monetization.premiumKnown}
+                onPremium={()=>{premiumOrigin.current=null;setShowPremium(true);}}/>
             </div>
           )}
 

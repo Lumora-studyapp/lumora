@@ -1,4 +1,5 @@
 import DialogCloseButton from "./DialogCloseButton.jsx";
+import SlideOut from "./SlideOut.jsx";
 import {useEffect,useRef,useState} from 'react';
 import {SOUND_EVENTS,SOUND_STYLES,normalizeSoundPreferences,soundEffects} from './soundEffects.js';
 import './soundSettings.css';
@@ -8,8 +9,6 @@ export default function SoundSettings({initialPreferences,onSave,onClose}) {
   const [preferences,setPreferences]=useState(()=>normalizeSoundPreferences(initialPreferences));
   const [status,setStatus]=useState(''),[saving,setSaving]=useState(false);
   const saved=useRef(initialPreferences);
-  const closeButton=useRef(null);
-  useEffect(()=>{const previous=document.activeElement;closeButton.current?.focus();return()=>previous?.focus?.();},[]);
   useEffect(()=>()=>{soundEffects.stop();soundEffects.configure(saved.current);},[]);
   const change=patch=>setPreferences(current=>{const next=normalizeSoundPreferences({...current,...patch});soundEffects.configure(next);setStatus('');return next;});
   const changeEvent=(id,patch)=>change({events:{...preferences.events,[id]:{...preferences.events[id],...patch}}});
@@ -20,9 +19,9 @@ export default function SoundSettings({initialPreferences,onSave,onClose}) {
     catch{setStatus('Could not sync. Your settings are saved on this device; use Save again to retry.');saved.current=preferences;}
     finally{setSaving(false);}
   };
-  return <div className="lumora-sound-overlay" onKeyDown={event=>{if(event.key==='Escape'&&!saving)onClose();}} onClick={event=>{if(event.target===event.currentTarget&&!saving)onClose();}}>
-    <section role="dialog" aria-modal="true" aria-labelledby="sound-settings-title" className="lumora-sound-panel">
-      <header><div><h2 id="sound-settings-title">Sound &amp; Audio</h2><p>Gentle cues for your study routine.</p></div><DialogCloseButton ref={closeButton} onClick={onClose} disabled={saving} aria-label="Close sound settings"/></header>
+  return <div className="lumora-sound-overlay" onClick={event=>{if(event.target===event.currentTarget&&!saving)onClose();}}>
+    <SlideOut onDismiss={onClose} dismissDisabled={saving} aria-labelledby="sound-settings-title" className="lumora-sound-panel">
+      <header className="lumora-sheet-header"><div><h2 id="sound-settings-title">Sound &amp; Audio</h2><p>Gentle cues for your study routine.</p></div><DialogCloseButton onClick={onClose} disabled={saving} aria-label="Close sound settings"/></header>
       <label className="lumora-sound-master"><span>Enable sound effects</span><input type="checkbox" checked={preferences.enabled} onChange={event=>change({enabled:event.target.checked})}/></label>
       <label className="lumora-sound-volume"><span>Sound effects volume <output>{Math.round(preferences.volume*100)}%</output></span><input type="range" min="0" max="100" step="1" value={Math.round(preferences.volume*100)} disabled={!preferences.enabled} onChange={event=>change({volume:Number(event.target.value)/100})}/></label>
       <p className="lumora-sound-note">Controls effects only. Your background study audio keeps its own volume.</p>
@@ -33,6 +32,6 @@ export default function SoundSettings({initialPreferences,onSave,onClose}) {
       </div>)}
       <p className="lumora-sound-note">Previews play the selected style, even when that event is switched off. Browsers may silence reminders while the app is suspended.</p>
       <footer><p role="status">{status}</p><button className="lumora-sound-save" type="button" disabled={saving} onClick={save}>{saving?'Saving…':'Save sound settings'}</button></footer>
-    </section>
+    </SlideOut>
   </div>;
 }

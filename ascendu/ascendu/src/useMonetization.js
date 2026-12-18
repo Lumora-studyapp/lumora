@@ -159,18 +159,6 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     finally { working.current = false; safeSet(uid, {working:false}); }
   }
 
-  async function confirmAdvertisingAge(birthDate) {
-    const config = stateRef.current.config;
-    if (!config?.ads || working.current || !active(uid)) return;
-    working.current = true; safeSet(uid, {working:true, message:''});
-    try {
-      const result = await request(refs.current.identity, config, 'confirmAdvertisingAge', {birthDate});
-      await verifyStatus(uid, config);
-      safeSet(uid, {message:result.adult ? 'Advertising preferences are available.' : 'Advertising is disabled for your account.'});
-    } catch (error) { safeSet(uid, {message:error.message || 'Could not confirm eligibility.'}); }
-    finally { working.current=false; safeSet(uid, {working:false}); }
-  }
-
   async function showReward() {
     const config = stateRef.current.config;
     if (!config?.ads || working.current || adsBusy() || !canShow(uid)) return;
@@ -201,7 +189,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     if (!sessionId || !config?.ads || working.current || adsBusy() || !canShowInterstitial(uid) || customerHasPremium(customerInfo)) return;
     const status = await verifyStatus(uid, config);
     if (!status?.adsEnabled || status.adult !== true || !status.premium || status.premium.active || !canShowInterstitial(uid) || working.current || adsBusy()) return;
-    if (!reserveInterstitial(localStorage,uid,config.backendMode,sessionId,config.frequency)) return;
+    if (!reserveInterstitial(localStorage,uid,config.backendMode,sessionId)) return;
     try {
       await presentAd(config,'interstitial',() => canShowInterstitial(uid),undefined,async () => {
         const latest = await verifyStatus(uid,config);
@@ -225,9 +213,8 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled) ||
       (view.config.mode === 'production' && view.config.productionPurchases && view.server?.purchasesEnabled && view.server.premium))),
     adsAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && view.server?.adult === true),
-    canCheckAge:Boolean(view.config?.ads && view.server?.adsEnabled && view.server.adult === null),
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
     refresh:async () => { if (view.config && active(uid)) await Promise.allSettled([verifyStatus(uid,view.config),refreshNative(uid,view.config,true)]); },
     buy:planId=>storeAction('purchase',planId), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
-    paywall:()=>storeAction('paywall'), confirmAdvertisingAge, showReward, privacyOptions};
+    paywall:()=>storeAction('paywall'), showReward, privacyOptions};
 }

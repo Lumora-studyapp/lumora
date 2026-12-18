@@ -9,16 +9,8 @@ const DEMO_ADS = {
   android:{appId:SAMPLE_PUBLISHER+'~3347511713', rewarded:SAMPLE_PUBLISHER+'/5224354917', interstitial:SAMPLE_PUBLISHER+'/1033173712'},
 };
 
-const boundedNumber = (value, fallback, min, max) => {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && value !== '' && value != null ? Math.min(max, Math.max(min, Math.trunc(numeric))) : fallback;
-};
-
 export function selectMonetizationConfig(platform, native, env = {}) {
-  const settings = {platform, mode:'off', backendMode:'production', apiKey:null, ads:null,
-    frequency:{sessions:boundedNumber(env.VITE_LUMORA_AD_EVERY_SESSIONS, 3, 3, 30),
-      cooldownMs:boundedNumber(env.VITE_LUMORA_AD_COOLDOWN_MINUTES, 30, 15, 240) * 60_000,
-      dailyLimit:boundedNumber(env.VITE_LUMORA_AD_DAILY_LIMIT, 3, 1, 5)}};
+  const settings = {platform, mode:'off', backendMode:'production', apiKey:null, ads:null};
   if (!['ios','android'].includes(platform) || !native) return settings;
   const requested = env.VITE_LUMORA_MONETIZATION_MODE;
   const platformPrefix = platform === 'ios' ? 'IOS' : 'ANDROID';

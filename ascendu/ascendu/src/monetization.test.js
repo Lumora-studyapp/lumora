@@ -82,17 +82,18 @@ test('advertising eligibility is adult only and date boundaries are exact',()=>{
   for (const invalid of ['2015-01-01','2008-02-30','',null]) assert.equal(adultForAds(invalid,now),false);
 });
 
-test('interstitials count unique completed sessions, have a cooldown and daily cap',()=>{
-  const map=new Map();const storage={getItem:key=>map.get(key),setItem:(key,value)=>map.set(key,value)};
-  const policy={sessions:3,cooldownMs:30*60_000,dailyLimit:2};
-  const reserve=(id,time=day)=>reserveInterstitial(storage,'u1','production',id,policy,time);
-  assert.equal(reserve('a'),false);assert.equal(reserve('a'),false);assert.equal(reserve('b'),false);assert.equal(reserve('c'),true);
-  assert.equal(reserve('d'),false);assert.equal(reserve('e'),false);assert.equal(reserve('f'),false);
-  assert.equal(reserve('g',day+31*60_000),true);
-  assert.equal(reserve('h',day+62*60_000),false);assert.equal(reserve('i',day+62*60_000),false);assert.equal(reserve('j',day+62*60_000),false);
-  assert.equal(reserve('k',day+24*60*60_000),true);
-  assert.equal(reserveInterstitial({getItem(){throw Error('blocked');}},'u1','production','s',policy,day),false);
-  assert.equal(reserveTestReward(storage,'u2',day),true);assert.equal(reserveTestReward(storage,'u2',day+1000),false);
+test('interstitials attempt every completed session once, including consecutive sessions',()=>{
+  const map=new Map();
+  const storage={getItem:key=>map.get(key),setItem:(key,value)=>map.set(key,value)};
+  map.set('lumora-ad-frequency:production:u1', JSON.stringify({ids:['old'], sessions:2, attempts:3, lastAttempt:day}));
+  const reserve=id=>reserveInterstitial(storage,'u1','production',id);
+  assert.equal(reserve('old'),false);
+  for (const id of ['a','b','c','d']) assert.equal(reserve(id),true);
+  assert.equal(reserve('a'),false);
+  assert.equal(reserve(null),false);
+  assert.equal(reserveInterstitial({getItem(){throw Error('blocked');}},'u1','production','s'),false);
+  assert.equal(reserveTestReward(storage,'u2',day),true);
+  assert.equal(reserveTestReward(storage,'u2',day+1000),false);
 });
 
 test('Google SSV rejects forged and incomplete callbacks and verifies genuine ECDSA content',async()=>{

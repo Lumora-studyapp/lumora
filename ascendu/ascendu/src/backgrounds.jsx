@@ -1,3 +1,5 @@
+import DialogCloseButton from "./DialogCloseButton.jsx";
+import SlideOut from "./SlideOut.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import ImageAsset, { preloadImageAsset } from "./ImageAsset.jsx";
@@ -882,7 +884,7 @@ function BackgroundPreview({
   onEquip,
   onCancel,
 }) {
-  return <div className="sg-background-preview" role="dialog" aria-modal="true" aria-labelledby="sg-background-preview-title" onClick={event=>event.stopPropagation()}>
+  return <SlideOut className="sg-background-preview" aria-labelledby="sg-background-preview-title" onDismiss={onCancel}>
     <BackgroundArtwork backgroundId={background.id} theme={theme} paused imagePriority="high"/>
     <div className="sg-background-preview-shade"/>
     <div className="sg-background-preview-badge">PREVIEW</div>
@@ -892,7 +894,7 @@ function BackgroundPreview({
         <h3 id="sg-background-preview-title">{background.name}</h3>
         <p>{background.description}</p>
       </div>
-      <div className="sg-background-preview-actions">
+      <div className="sg-background-preview-actions lumora-sheet-header">
         <button type="button" className="sg-background-secondary-btn" onClick={onCancel}>Cancel</button>
         {active
           ? <span className="sg-background-equipped">✓ Equipped</span>
@@ -903,7 +905,7 @@ function BackgroundPreview({
               </button>}
       </div>
     </div>
-  </div>;
+  </SlideOut>;
 }
 
 export function BackgroundShop({
@@ -981,8 +983,8 @@ export function BackgroundShop({
   const previewActive = preview ? activeBackground === preview.id : false;
 
   return <div className="sg-background-shop-overlay sg-overlay-anim" onClick={onClose}>
-    <div className="sg-background-shop sg-sheet-anim sg-shop-sheet" onClick={event => event.stopPropagation()}>
-      <header className="sg-background-shop-header">
+    <SlideOut onDismiss={onBack || onClose} aria-label="Backgrounds" className="sg-background-shop sg-sheet-anim sg-shop-sheet">
+      <header className="lumora-sheet-header sg-background-shop-header">
         <div className="sg-background-shop-heading">
           {onBack && <button type="button" className="sg-background-round-btn" onClick={onBack} aria-label="Back">←</button>}
           <div>
@@ -991,7 +993,8 @@ export function BackgroundShop({
           </div>
         </div>
         <span className="sg-background-coin-balance">🪙 {coins}</span>
-      </header>
+        {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close backgrounds"/>}
+        </header>
 
       <ShopCategoryTabs
         active="backgrounds"
@@ -1076,7 +1079,7 @@ export function BackgroundShop({
         })}
       </div>}
       <button type="button" className="sg-background-done" onClick={onClose}>Done</button>
-    </div>
+    </SlideOut>
 
     {preview && <BackgroundPreview
       background={preview}
