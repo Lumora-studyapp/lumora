@@ -9,6 +9,11 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        def admobAppId = System.getenv('LUMORA_ANDROID_ADMOB_APP_ID') ?: 'ca-app-pub-3940256099942544~3347511713'
+        if (!(admobAppId ==~ /ca-app-pub-\d{16}~\d{10}/)) {
+            throw new GradleException('Invalid LUMORA_ANDROID_ADMOB_APP_ID')
+        }
+        manifestPlaceholders = [admobAppId: admobAppId]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -14,6 +14,9 @@ workflows:
     environment:
       groups:
         - firebase
+      vars:
+        VITE_LUMORA_MONETIZATION_MODE: test
+        VITE_LUMORA_REVENUECAT_TEST_KEY: test_AoYcHirlsTEXexfuMmHsWksIyPE
       node: 24
       xcode: "27.1"
 
@@ -28,6 +31,7 @@ workflows:
           cd ascendu/ascendu
           npm ci
           npm run ios:configure
+          npm run ios:monetization
           npm run ios:check
 
       - name: Build Lumora
@@ -99,8 +103,12 @@ workflows:
           node scripts/check-ios-config.mjs
           # This beta uses local study saving while Firebase billing is disabled.
           export VITE_LUMORA_LAUNCH_FUNCTIONS=false
+          export VITE_LUMORA_MONETIZATION_MODE="${VITE_LUMORA_MONETIZATION_MODE:-off}"
+          if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then export VITE_LUMORA_MONETIZATION_MODE=off; fi
+          export VITE_LUMORA_REVENUECAT_TEST_KEY=""
           npm ci
           npm run ios:configure -- --required
+          npm run ios:monetization
           npm run ios:check
           npm test
           npm run build
@@ -142,3 +150,35 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
+
+  lumora-android-preview:
+    name: Lumora Android Test Build
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      groups:
+        - firebase
+      vars:
+        VITE_LUMORA_MONETIZATION_MODE: test
+        VITE_LUMORA_REVENUECAT_TEST_KEY: test_AoYcHirlsTEXexfuMmHsWksIyPE
+        LUMORA_ANDROID_ADMOB_APP_ID: ca-app-pub-3940256099942544~3347511713
+      node: 24
+      java: 21
+      xcode: "27.1"
+    scripts:
+      - name: Build and verify Lumora
+        working_directory: ascendu/ascendu
+        script: |
+          set -eu
+          node scripts/check-ios-config.mjs
+          npm ci
+          npm test
+          npm run build
+          npx cap sync android
+      - name: Compile Android debug APK
+        working_directory: ascendu/ascendu/android
+        script: |
+          set -eu
+          bash ./gradlew assembleDebug
+    artifacts:
+      - ascendu/ascendu/android/app/build/outputs/apk/debug/*.apk

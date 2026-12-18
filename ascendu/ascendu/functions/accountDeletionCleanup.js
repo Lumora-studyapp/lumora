@@ -14,6 +14,7 @@ const scans = [
   ["announcements", "announcement"], ["announcementSystem", "announcement"],
   ["adminLog", "adminLog"], ["classes", "legacy"], ["rooms", "legacy"],
   ["blocked", "launchBlock", true], ["launch_reports", "launchReport"], ["private_feedback", "feedback"],
+  ["monetizationRewardRequests", "rewardRequest"],
 ];
 
 const normalize = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
@@ -136,6 +137,7 @@ async function processDocument(db, ref, kind, account) {
         if (account.isName(ref.id) || account.isName(ref.parent.parent?.id)) tx.delete(ref);
         break;
       case "feedback":
+      case "rewardRequest":
         if (account.matches(data.uid)) tx.delete(ref);
         break;
       case "launchReport":

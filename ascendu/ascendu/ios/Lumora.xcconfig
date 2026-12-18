@@ -1,3 +1,5 @@
 LUMORA_IOS_GOOGLE_CLIENT_ID =
 LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID = $(PRODUCT_BUNDLE_IDENTIFIER).google-unconfigured
 #include? "LumoraGoogleAuth.local.xcconfig"
+LUMORA_IOS_ADMOB_APP_ID = ca-app-pub-3940256099942544~1458002511
+#include? "LumoraAdMob.local.xcconfig"

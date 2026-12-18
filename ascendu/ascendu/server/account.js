@@ -1,4 +1,4 @@
-import { isAgeEligible } from '../functions/accountEligibility.cjs';
+import { isAgeEligible, isAdultForAdvertising } from '../functions/accountEligibility.cjs';
 
 export class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -19,7 +19,9 @@ export async function resolveAccount(db, identity, input) {
     const [lock, state] = await tx.getAll(db.collection('accountDeletionLocks').doc(uid), account);
     if (lock.exists) throw new AccountError(403, 'Account deletion is in progress.');
     if (action === 'confirmAge') {
-      tx.set(account, { eligible: true }, { merge: true });
+      tx.set(account, { eligible: true, ...(typeof state.get('adsAdultEligible') === 'boolean' ? {} : {
+        adsAdultEligible: isAdultForAdvertising(input.birthDate), adsAgeCheckedAt: Date.now(),
+      }) }, { merge: true });
       return { ok: true };
     }
     if (state.get('eligible') !== true) {

@@ -5,6 +5,8 @@ import { pendingStudy, putStudy, removeStudy, studyProfileKey } from "./iosStudy
 import "./studySetup.css";
 import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
+import { useMonetization } from "./useMonetization.js";
+import PremiumPanel from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
@@ -5737,7 +5739,7 @@ const sp = {
 };
 
 function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEquip, onEnhance,
-  onOpenBackgrounds, onClose, onBack }) {
+  onOpenBackgrounds, onClose, onBack, onPremium, premiumActive }) {
   const [toast, setToast] = useState(null);
   const [enhancing, setEnhancing] = useState(null); // skin id being enhanced
   const [previewing, setPreviewing] = useState(null); // skin id being previewed
@@ -5780,6 +5782,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           <span style={sh.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
         </div>
 
+        {onPremium&&<button type="button" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans & bonus coins"} ›</small></button>}
         <ShopCategoryTabs
           active="trees"
           onTrees={()=>{}}
@@ -7300,7 +7303,7 @@ const pd={
   header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
 };
-export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
   const accountButton=useRef(null);
   const [grantingCoins,setGrantingCoins]=useState(false);
@@ -7322,6 +7325,7 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
     { icon:"🧑‍🎓", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
   ];
   const items = [
+    ...(onPremium ? [{icon:"✦",label:"Lumora Premium",sub:premiumActive?"Active subscription":"Plans and bonus coins",onClick:onPremium}] : []),
     { icon:"🎨", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
     { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
     { icon:"📝", label:"My Sessions",   sub:"Fix an over-recorded session", onClick:onSessions },
@@ -9616,6 +9620,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
+  const [showPremium,setShowPremium]=useState(false);
+  const premiumReturnToShop=useRef(false);
+  const studyBusyRef=useRef(false);
+  studyBusyRef.current=running||paused||loading;
+  const verifiedMonetizationIdentity=()=>authReady&&user&&verifiedStudy.current?.uid===auth.currentUser?.uid&&verifiedStudy.current?.username===user?auth.currentUser:null;
+  const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,
+    canPresent:()=>!studyBusyRef.current&&!finishingSessionRef.current,
+    canPresentInterstitial:()=>!showPremium,
+    onRewardBalance:(balance,uid)=>{if(verifiedMonetizationIdentity()?.uid===uid){setCoins(balance);lsSet(LS_COINS,balance);}}});
+  useEffect(()=>{premiumReturnToShop.current=false;setShowPremium(false);},[user]);
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
   const [showShop,setShowShop]=useState(false);
   const [showExamModal,setShowExamModal]=useState(false);
@@ -10262,6 +10276,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     // Firestore transaction succeeds. If the network drops, a reload can retry
     // the same session instead of silently losing it (or counting extra time).
     const endedAt=Date.now();
+    const completedSessionId=sessionIdRef.current;
     if(!active || active.tabId===tabIdRef.current){
       localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
         startTs:null,base:completedTimerMode==="pomodoro"?0:secs,paused:true,
@@ -10315,13 +10330,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionStartRef.current=null;
     activeTaskRef.current=null;
     if(saveResult.queued){
-      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
+      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,adSessionId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
       return;
     }
     setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
     const fresh = await loadTodaySecs();
     setLoading(false);
-    setShowComplete({secs,coinsEarned,subjectObj:subj,streak:fresh.streak,streakExtended:firstToday&&fresh.streak>0,
+    setShowComplete({secs,coinsEarned,adSessionId:saveResult.alreadySaved?null:completedSessionId,subjectObj:subj,streak:fresh.streak,streakExtended:firstToday&&fresh.streak>0,
       timerMode:completedTimerMode,pomodoro:completedTimerMode==="pomodoro"?completedPomo:null,task:completedTask||null});
     if(!saveResult.alreadySaved&&!goalChimedRef.current)soundEffects.play('studyCompleted');
     if(!saveResult.alreadySaved){
@@ -10535,6 +10550,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const startSession=()=>{
     if(running||paused||finishingSessionRef.current)return;
+    if(monetization.isBlocking()){showToast("Wait until the store or ad closes to start studying.");return;}
     // A shop preview is temporary and must never carry into an active session.
     setPreviewBackgroundId(null);
     setShowShop(false);setShowBackgroundShop(false);
@@ -10566,6 +10582,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     setElapsed(0);
     setPaused(false);
+    studyBusyRef.current=true;
     setRunning(true);
     // Ask once for notification permission so the goal alert can reach you in another tab
     soundEffects.play('studyStarted');
@@ -11314,6 +11331,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
+      {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onClose={()=>{setShowPremium(false);if(premiumReturnToShop.current){premiumReturnToShop.current=false;setShowShop(true);}}}/>}
       {signOutConfirmation}
       {pendingPanel}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
@@ -11327,6 +11345,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onRemove={subjects.length>1?removeSubject:null} onClose={closeSubjectDialog} existing={subjects}
         onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
+        onPremium={()=>{premiumReturnToShop.current=true;setShowShop(false);setShowPremium(true);}} premiumActive={monetization.premium}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
         onBack={cameFromMenu?()=>{setShowShop(false);setShowMenu(true);}:null}/>}
@@ -11402,7 +11421,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   if(result?.ok)setShowComplete(current=>current?{...current,task:null}:current);
                 }
               }}
-              onDismiss={()=>{setShowComplete(null);setElapsed(0);}}/>
+              onDismiss={()=>{const id=showComplete.adSessionId;setShowComplete(null);setElapsed(0);if(id)void monetization.sessionDismissed(id);}}/>
           )}
 
           <header className="sg-main-header" style={S.header}>
@@ -11447,6 +11466,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               animationMode={animationMode}
               onAnimationModeChange={changeAnimationMode}
               onTreeShop={()=>{setShowMenu(false);setCameFromMenu(true);setShowShop(true);}}
+              onPremium={()=>{premiumReturnToShop.current=false;setShowMenu(false);setShowPremium(true);}} premiumActive={monetization.premium}
               onBadges={()=>{setShowMenu(false);setShowBadges(true);}}
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
               onProfile={()=>{setShowMenu(false);openStudyProfile(user);}}

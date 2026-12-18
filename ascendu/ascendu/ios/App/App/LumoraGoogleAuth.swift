@@ -8,6 +8,23 @@ class LumoraViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LumoraStudyStore())
         bridge?.registerPluginInstance(LumoraGoogleAuth())
         bridge?.registerPluginInstance(LumoraAppleAuth())
+        bridge?.registerPluginInstance(LumoraBuildInfo())
+    }
+}
+
+@objc(LumoraBuildInfo)
+final class LumoraBuildInfo: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "LumoraBuildInfo"
+    let jsName = "LumoraBuildInfo"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise)]
+
+    @objc func get(_ call: CAPPluginCall) {
+        #if DEBUG
+        let debug = true
+        #else
+        let debug = false
+        #endif
+        call.resolve(["debug": debug, "adMobAppId": Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String ?? ""])
     }
 }
 

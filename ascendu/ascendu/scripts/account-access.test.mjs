@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Firestore } from '@google-cloud/firestore';
 import { resolveAccount, AccountError } from '../server/account.js';
+import { resolveMonetization, creditVerifiedReward } from '../server/monetization.js';
 
 const projectId = 'demo-lumora-access-tests';
 const firestore = process.env.FIRESTORE_EMULATOR_HOST;
@@ -34,7 +35,11 @@ test('eligibility, retries, competing username claims and personal rules', async
     await assert.rejects(age(first,new Date().toISOString().slice(0,10)),AccountError);
     await assert.rejects(claim(first,'alpha'),AccountError);
     await Promise.all([age(first,'2000-01-01'),age(second,'2000-01-01')]);
-    assert.deepEqual((await db.doc('launch_accounts/'+first.uid).get()).data(),{eligible:true});
+    const eligibility=(await db.doc('launch_accounts/'+first.uid).get()).data();
+    assert.equal(eligibility.eligible,true);
+    assert.equal(eligibility.adsAdultEligible,true);
+    assert.equal(typeof eligibility.adsAgeCheckedAt,'number');
+    assert.equal('birthDate' in eligibility,false);
     assert.equal((await state(first)).username,null);
     const results=await Promise.allSettled([claim(first,'shared'),claim(second,'shared')]);
     assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -51,6 +56,16 @@ test('eligibility, retries, competing username claims and personal rules', async
     assert.equal(await access('launch_accounts/'+other.uid,other,'PATCH',{eligible:{booleanValue:true}}),403);
     assert.equal(await access('usernames/shared',other,'PATCH',{uid:{stringValue:other.uid}}),403);
     assert.equal(await access('usernames/forged',other,'PATCH',{uid:{stringValue:other.uid}}),403);
+    const unit='ca-app-pub-1234567890123456/1234567890';
+    const env={LUMORA_ENABLE_PRODUCTION_ADS:'true',LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
+    const now=Date.now();
+    const reward=await resolveMonetization(db,owner,{action:'beginReward',mode:'production',platform:'ios'},env,now);
+    const event={claimId:reward.claimId,transactionId:'emulator-reward-transaction',adUnit:'1234567890',timestamp:now};
+    const credits=await Promise.all([creditVerifiedReward(db,event,env,now),creditVerifiedReward(db,event,env,now)]);
+    assert.equal(credits.filter(result=>result.credited).length,1);
+    assert.equal((await db.doc('prefs/shared').get()).data().coins,25);
+    assert.equal(await access('monetizationRewardRequests/'+reward.claimId,owner),403);
+    assert.equal(await access('prefs/shared',owner,'PATCH',{coins:{integerValue:'999'}}),403);
     await db.doc('usernames/duplicate').set({uid:owner.uid});
     await assert.rejects(state(owner),e=>e.status===409);
     await db.doc('accountDeletionLocks/'+other.uid).set({locked:true});

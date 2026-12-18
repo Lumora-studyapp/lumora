@@ -6,4 +6,8 @@ function isAgeEligible(value, now = new Date()) {
   return value >= "1900-01-01" && value <= latestYear + now.toISOString().slice(4, 10);
 }
 
-module.exports = { isAgeEligible };
+function isAdultForAdvertising(value, now = new Date()) {
+  return isAgeEligible(value, now) && value <= String(now.getUTCFullYear() - 18) + now.toISOString().slice(4, 10);
+}
+
+module.exports = { isAgeEligible, isAdultForAdvertising };

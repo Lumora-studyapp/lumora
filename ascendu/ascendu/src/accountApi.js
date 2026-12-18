@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
-export async function accountRequest(user, action, data = {}) {
+export async function accountRequest(user, action, data = {}, endpoint = 'account') {
   if (!user) throw new Error('Sign in to continue.');
   const token = await user.getIdToken();
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type':'application/json' };
@@ -10,7 +10,7 @@ export async function accountRequest(user, action, data = {}) {
   if (Capacitor.isNativePlatform()) {
     // Bundled pages run on capacitor://localhost. Only send ID tokens to our account API.
     const response = await CapacitorHttp.post({
-      url: 'https://lumora-one.vercel.app/api/account',
+      url: 'https://lumora-one.vercel.app/api/' + endpoint,
       headers, data: payload, connectTimeout: 10000, readTimeout: 20000,
       disableRedirects: true,
     }).catch(cause => { throw Object.assign(new Error("Could not reach Lumora.", {cause}), {transportFailure:true}); });
@@ -20,7 +20,7 @@ export async function accountRequest(user, action, data = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
-      const response = await fetch('/api/account', {
+      const response = await fetch('/api/' + endpoint, {
         method: 'POST', headers, body: JSON.stringify(payload), signal: controller.signal,
       });
       status = response.status;
@@ -28,7 +28,7 @@ export async function accountRequest(user, action, data = {}) {
     } finally { clearTimeout(timeout); }
   }
   if (status < 200 || status >= 300 || result?.ok !== true) throw Object.assign(new Error(result?.error || 'Lumora could not reach the account service. Please try again.'), {accountResponse:true,status});
-  if (action === 'status' && (typeof result.eligible !== 'boolean' ||
+  if (endpoint === 'account' && action === 'status' && (typeof result.eligible !== 'boolean' ||
       (result.eligible && result.username !== null && typeof result.username !== 'string'))) throw Object.assign(new Error('Lumora returned an incomplete account record.'), {accountResponse:true,status});
   return result;
 }

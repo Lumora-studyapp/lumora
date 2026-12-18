@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parse } from '@babel/parser'
 import { fileURLToPath } from 'node:url'
@@ -239,6 +239,11 @@ function copyReleaseAssets() {
       const sourceDir = realpathSync(PUBLIC_ROOT)
       const unusedImages = path.join(sourceDir, 'Unused images')
       cpSync(sourceDir, dir, { recursive: true, filter: source => source !== unusedImages })
+      const publisher = process.env.LUMORA_ADMOB_PUBLISHER_ID?.trim()
+      if (publisher) {
+        if (!/^pub-\d{16}$/.test(publisher) || publisher === 'pub-3940256099942544') throw new Error('Set the actual AdMob publisher ID for app-ads.txt.')
+        writeFileSync(path.join(dir, 'app-ads.txt'), 'google.com, ' + publisher + ', DIRECT, f08c47fec0942fa0\n')
+      }
     },
   }
 }
@@ -412,6 +417,12 @@ export default defineConfig({
         try {
           const {default: account} = await import('./api/account.js');
           await account(req,res);
+        } catch (error) { next(error); }
+      });
+      server.middlewares.use('/api/monetization', async (req,res,next) => {
+        try {
+          const {default: monetization} = await import('./api/monetization.js');
+          await monetization(req,res);
         } catch (error) { next(error); }
       });
     },

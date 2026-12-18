@@ -42,6 +42,14 @@ service cloud.firestore {
       allow get: if activeAuth() && request.auth.uid == uid;
     }
 
+    // Only the authenticated monetization server and Google's verified callback can access these receipts.
+    match /monetizationRewardRequests/{claimId} {
+      allow read, write: if false;
+    }
+    match /monetizationRewardReceipts/{receiptId} {
+      allow read, write: if false;
+    }
+
     match /launch_reports/{id} {
       allow read: if activeAuth()
         && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.get("communityModerator", false) == true;
