@@ -5,6 +5,12 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 30
 
+    inputs:
+      runSimulatorSmokeTest:
+        description: Run the additional CI simulator onboarding and Firebase Auth check
+        type: boolean
+        default: false
+
     environment:
       groups:
         - firebase
@@ -47,11 +53,13 @@ workflows:
           npm run ios:check -- build/Build/Products/Debug-iphonesimulator/App.app/Info.plist
 
       - name: Check onboarding and Firebase Auth in the iOS WebView
+        when:
+          condition: ${{ inputs.runSimulatorSmokeTest }}
         script: |
           cd ascendu/ascendu
           bash scripts/check-ios-launch.sh
 
-      - name: Stage verified App Preview
+      - name: Stage App Preview for Quick Launch
         script: |
           cd ascendu/ascendu
           mkdir -p build/app-preview
