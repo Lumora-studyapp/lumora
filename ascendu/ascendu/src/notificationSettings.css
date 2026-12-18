@@ -1,0 +1,12 @@
+.lumora-notification-panel .lumora-sound-row > input[type="time"] {
+  min-height: 40px;
+  max-width: 100%;
+  padding-inline: 8px;
+  border: 1px solid var(--sg-theme-border, #e6dbe9);
+  border-radius: 10px;
+  background: var(--sg-theme-neutral, #fff);
+  color: var(--sg-theme-text, #302237);
+  font: inherit;
+}
+.lumora-notification-access,
+.lumora-notification-panel > p { font-size: 13px; line-height: 1.45; }

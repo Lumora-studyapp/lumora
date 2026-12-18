@@ -1,0 +1,41 @@
+.lumora-colour-picker,
+.lumora-colour-custom {
+  --lumora-colour-spectrum: conic-gradient(
+    hsl(0 82% 60%), hsl(60 82% 60%), hsl(120 82% 60%), hsl(180 82% 60%),
+    hsl(240 82% 60%), hsl(300 82% 60%), hsl(360 82% 60%)
+  );
+}
+.lumora-colour-picker {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--sg-theme-border,#e6dbe9);
+  border-radius: 12px;
+  color: var(--sg-theme-text,#302237);
+}
+.lumora-colour-wheel {
+  position: relative;
+  width: min(160px,100%);
+  aspect-ratio: 1;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: crosshair;
+  background:
+    radial-gradient(circle, var(--sg-theme-panel-solid,#fff), transparent 70.71%),
+    var(--lumora-colour-spectrum);
+}
+.lumora-colour-pointer {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--sg-theme-panel-solid,#fff);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--sg-theme-accent,#9463ad);
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+}
+.lumora-colour-custom { background: var(--lumora-colour-spectrum); }
+.lumora-colour-swatch[aria-pressed="true"],
+.lumora-colour-swatch[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px var(--sg-theme-panel-solid,#fff), 0 0 0 4px var(--sg-theme-accent,#9463ad);
+}

@@ -583,3 +583,9 @@ button.lumora-dialog-close {
   background: var(--sg-theme-accent-strong, #63317d);
   color: white;
 }
+
+.sg-shell .lumora-skins-unlocked {
+  color: var(--sg-theme-text,#38274b) !important;
+  font-weight: 650;
+  opacity: 1;
+}

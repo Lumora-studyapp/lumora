@@ -86,6 +86,12 @@ A new iOS bundle ID installs in a separate app sandbox. Returning users can sign
 - **AdMob.** Register and link the iOS app to its new App Store listing. Add the new iOS AdMob app ID as `GADApplicationIdentifier` and configure ad units, consent and attribution when adding the ads SDK. [Google Mobile Ads iOS setup](https://developers.google.com/admob/ios/quick-start)
 - **Live Activities.** Add an ActivityKit widget extension with an ID prefixed by `com.lumorastudy.app.` and enable `NSSupportsLiveActivities` on the host. When using remote updates, configure APNs with `com.lumorastudy.app.push-type.liveactivity` and use ActivityKit push tokens. [ActivityKit push configuration](https://developer.apple.com/documentation/ActivityKit/starting-and-updating-live-activities-with-activitykit-push-notifications)
 
+## Native notifications and sign-in checks
+
+**Menu → Account → Notifications** has per-device switches for sessions, daily study, streaks, exams, and Planner due dates. Test on physical iOS and Android devices with the app backgrounded and the phone locked. Start a countdown, pause past its original deadline, resume it, and stop before a deadline. Confirm that a Pomodoro continues to deliver reachable boundaries while locked and stops at a manual next-round prompt. Test denied notification access, the Android alarm setting, opt-out, Planner edits, sign-out, and iOS offline study. Android can delay alarms in Doze or after changes to device settings. Check the web and native build with the existing Codemagic iOS and Android workflows. Capacitor sync registers both plugins. Local alerts require no Apple push entitlement or Firebase Cloud Messaging configuration.
+
+For precise email sign-in errors, verify staging with Firebase Authentication's email enumeration protection turned off. Confirm the SDK returns `auth/user-not-found` and `auth/wrong-password` for the respective cases and that password reset still gives the same public response for both. The Firebase setting is project-wide and can reveal whether an email is registered. Apply the production setting only after those staging checks. When Firebase returns a masked credential error, Lumora displays a combined message.
+
 ## Vercel
 
 Keep the existing Lumora project and settings:
