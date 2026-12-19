@@ -36,7 +36,9 @@ workflows:
 
       - name: Build Lumora
         script: |
+          set -e
           cd ascendu/ascendu
+          npm test
           npm run build
 
       - name: Sync Capacitor

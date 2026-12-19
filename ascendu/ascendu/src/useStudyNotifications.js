@@ -29,7 +29,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
   const refreshRevision = useRef(0);
 
   const storedPreferences = useMemo(() => loadPreferences(uid), [uid]);
-  const preferences = preferencesByUser?.uid === uid ? preferencesByUser.value : storedPreferences;
+  const preferences = preferencesByUser && preferencesByUser.uid === uid ? preferencesByUser.value : storedPreferences;
   latest.current = {uid, ready, preferences, completion, getSchedule, onOpen, beforeRefresh};
 
   const refresh = useCallback(async () => {
