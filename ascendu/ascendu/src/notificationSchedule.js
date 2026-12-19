@@ -18,6 +18,7 @@ export function notificationPreferences(value = {}) {
   return {
     ...Object.fromEntries(NOTIFICATION_KINDS.map(([key]) => [key, input[key] === true])),
     tones: normalizeNotificationTones(input.tones),
+    liveTimer: input.liveTimer !== false,
     dailyTime: validTime(input.dailyTime, '19:00'),
     streakTime: validTime(input.streakTime, '21:00'),
   };

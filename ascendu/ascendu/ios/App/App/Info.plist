@@ -91,9 +91,12 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>$(LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID)</string>
+				<string>lumora-study-timer</string>
 			</array>
 		</dict>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

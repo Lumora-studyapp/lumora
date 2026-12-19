@@ -54,7 +54,8 @@ workflows:
         script: |
           cd ascendu/ascendu
           node scripts/check-ios-bundle.mjs build/Build/Products/Debug-iphonesimulator/App.app/public
-          npm run ios:check -- build/Build/Products/Debug-iphonesimulator/App.app/Info.plist
+          app=build/Build/Products/Debug-iphonesimulator/App.app
+          npm run ios:check -- "$app/Info.plist" "$app/PlugIns/LiveActivity.appex/Info.plist"
 
       - name: Check onboarding and Firebase Auth in the iOS WebView
         when:
@@ -92,6 +93,7 @@ workflows:
         bundle_identifier: com.lumorastudy.app
       vars:
         LUMORA_IOS_PROVISIONING_PROFILE: Lumora_AppStore
+        LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE: Lumora_LiveActivity_AppStore
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
       node: 24
       xcode: latest
@@ -114,37 +116,9 @@ workflows:
           npm run build
           npm run ios:sync
           node scripts/check-ios-bundle.mjs ios/App/App/public
-      - name: Sign and archive Lumora
-        working_directory: ascendu/ascendu/ios/App
-        script: |
-          set -euo pipefail
-          profile="$(node ../../scripts/check-ios-signing.mjs select)"
-          xcode-project use-profiles --project App.xcodeproj --profile "$profile" --archive-method app-store
-          agvtool new-version -all "$PROJECT_BUILD_NUMBER"
-          xcode-project build-ipa --project App.xcodeproj --scheme App
-          set -- build/ios/ipa/*.ipa
-          test "$#" -eq 1
-          test -f "$1"
-          if ! plist_entry="$(zipinfo -1 "$1" | awk -F / '
-            NF == 3 && $1 == "Payload" && $2 ~ /^.+[.]app$/ && $3 == "Info.plist" {
-              entry = $0
-              count++
-            }
-            END {
-              if (count != 1) exit 1
-              print entry
-            }
-          ')"; then
-            echo "Expected exactly one top-level app Info.plist in $1." >&2
-            exit 1
-          fi
-          archive_metadata="$(mktemp -d)"
-          trap 'rm -rf "$archive_metadata"' EXIT
-          unzip -p "$1" "$plist_entry" > "$archive_metadata/Info.plist"
-          unzip -p "$1" "${plist_entry%/*}/embedded.mobileprovision" > "$archive_metadata/embedded.mobileprovision"
-          cd ../..
-          npm run ios:check -- "$archive_metadata/Info.plist" --require-google
-          node scripts/check-ios-signing.mjs verify "$archive_metadata/embedded.mobileprovision"
+      - name: Sign and verify Lumora and Live Activity
+        working_directory: ascendu/ascendu
+        script: bash scripts/build-ios-archive.sh
     artifacts:
       - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
     publishing:

@@ -25,6 +25,8 @@ import NotificationSettings from "./NotificationSettings.jsx";
 import {NativeApp,nativeNotificationsAvailable} from "./nativeNotifications.js";
 import {useStudyNotifications} from "./useStudyNotifications.js";
 import {emailCredentialError} from "./emailCredentialError.js";
+import {applyStudyTimerCommands,makeStudyTimerState,onStudyTimerAction,onStudyTimerOpen,
+  readStudyTimerCommands,scopeStudyTimer,syncStudyTimer} from "./studyTimerActivity.js";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
 import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
@@ -9813,6 +9815,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       if(!active)return;
       setSignOutRequest(request=>request?.uid===firebaseUser?.uid?request:null);
       notifications.clearForAccount(firebaseUser?.uid, !firebaseUser);
+      scopeStudyTimer(firebaseUser?.uid || "");
       verifiedStudy.current=null;setOfflineStudy(false);setQueueRows([]);
       if(!firebaseUser){
         // During a redirect Firebase briefly reports no current user before
@@ -9830,6 +9833,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(isIOSWebView&&(!account.eligible||!account.username))lsRemove(studyProfileKey(firebaseUser.uid));
         if(!account.eligible){
           notifications.clearForAccount(null, true);
+          scopeStudyTimer("");
           setUser(null);setAgeGate(true);setAccountHydrationError("");return;
         }
         if(account.username){
@@ -9843,6 +9847,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(!onboardingReplayRef.current)setOnboardingStep(0);
         }else{
           notifications.clearForAccount(null, true);
+          scopeStudyTimer("");
           setUser(null);
           setAccountHydrationError("");
           setRedirectSocialUser(firebaseUser);
@@ -9857,6 +9862,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if([401,403,404].includes(error.status)){
             if(isIOSWebView)lsRemove(studyProfileKey(firebaseUser.uid));
             notifications.clearForAccount(null, true);
+            scopeStudyTimer("");
           }
           const cached=isIOSWebView&&!error.accountResponse&&(!navigator.onLine||error.transportFailure||error.code==="auth/network-request-failed")&&lsGet(studyProfileKey(firebaseUser.uid),null);
           if(verifiedProfile(cached,firebaseUser.uid)){
@@ -10027,6 +10033,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       .map(contact=>normalizeFriendUsername(contact?.username||contact)).filter(Boolean));
   },[user,prefsReady,friendNetwork.friends]);
   const intervalRef  = useRef(null);
+  const nativeSequenceRef = useRef(0);
+  const nativeRecoveryPending = useRef(false);
+  const nativeClockBusy = useRef(false);
+  const nativeEndPending = useRef(false);
+  const [nativeClockRevision,setNativeClockRevision]=useState(0);
   const startTimeRef = useRef(null);
   const baseElapsed  = useRef(0);
   const goalChimedRef = useRef(false);  // has the timer-goal chime fired this session?
@@ -10149,7 +10160,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const task=activeTaskRef.current;
     return {
       subject,mode,duration,startTs:startTimeRef.current,sessionStartTs:sessionStartRef.current,
-      base:baseElapsed.current,paused:!!paused,...sessionLook.current,
+      base:baseElapsed.current,paused:!!paused,pauseCount:pauseCountRef.current,nativeSequence:nativeSequenceRef.current,...sessionLook.current,
       subjectSegmentMarkers:subjectSegmentMarkersRef.current,
       sessionId:sessionIdRef.current,username:canonUsername(user),...(isIOSWebView?{ownerUid:auth.currentUser?.uid}:{}),tabId:tabIdRef.current,hb:Date.now(),
       timerMode:timerStyle,
@@ -10159,18 +10170,60 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     };
   },[subject,mode,duration,paused,activeSkin,user,timerStyle]);
 
+  const applyCurrentTimerCommands=useCallback(commands=>{
+    if(!commands.length||!sessionIdRef.current||finishingSessionRef.current)return;
+    const before=activeSnapshot({paused:!startTimeRef.current});
+    const next=applyStudyTimerCommands(before,commands);
+    if(next===before)return;
+    // Persist first so relaunching during acknowledgement cannot replay a pause twice.
+    try{localStorage.setItem(LS_ACTIVE,JSON.stringify(next));}
+    catch{return;}
+    nativeSequenceRef.current=next.nativeSequence;
+    pauseCountRef.current=next.pauseCount;
+    baseElapsed.current=next.base;
+    startTimeRef.current=next.startTs;
+    if(next.pomodoro){pomodoroRef.current=next.pomodoro;setPomodoro(next.pomodoro);}
+    setPaused(next.paused);
+    setElapsed(getTrueElapsed());
+    setNativeClockRevision(revision=>revision+1);
+  },[activeSnapshot,getTrueElapsed]);
+
+  const pullNativeClock=useCallback(async (hide=false)=>{
+    const owner=auth.currentUser?.uid;
+    const sessionId=sessionIdRef.current;
+    if(!nativeNotificationsAvailable||!owner||!sessionId)return;
+    const commands=await readStudyTimerCommands(owner,sessionId,{hide});
+    if(auth.currentUser?.uid===owner&&sessionIdRef.current===sessionId)applyCurrentTimerCommands(commands);
+  },[applyCurrentTimerCommands]);
+
+  const reconcileClockBoundary=useCallback(async ()=>{
+    if(nativeClockBusy.current||pomodoroTransitionRef.current||nativeEndPending.current)return;
+    nativeClockBusy.current=true;
+    const sessionId=sessionIdRef.current;
+    try{
+      if(nativeNotificationsAvailable)await pullNativeClock();
+      if(!sessionId||sessionIdRef.current!==sessionId||!startTimeRef.current||nativeEndPending.current||
+        finishingSessionRef.current||pomodoroTransitionRef.current)return;
+      const elapsed=getTrueElapsed();
+      if(elapsed<pomodoroPhaseSeconds(pomodoroRef.current))return;
+      pomodoroTransitionRef.current=true;
+      try{await pomodoroBoundaryRef.current(elapsed);}
+      finally{pomodoroTransitionRef.current=false;}
+    }finally{nativeClockBusy.current=false;}
+  },[getTrueElapsed,pullNativeClock]);
+
   useEffect(()=>{
     if(running && !paused){
-      startTimeRef.current = Date.now();
+      startTimeRef.current ||= Date.now();
       // Persist so a closed tab doesn't lose the session — tagged with this
       // tab's id + a heartbeat so other tabs can tell it's genuinely live.
       localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({startTs:startTimeRef.current,paused:false})));
       let tickCount = 0;
       intervalRef.current = setInterval(()=>{
+        if(!startTimeRef.current||nativeEndPending.current)return;
         const e = getTrueElapsed();
-        if(timerStyle==="pomodoro"&&e>=pomodoroPhaseSeconds(pomodoroRef.current)&&!pomodoroTransitionRef.current){
-          pomodoroTransitionRef.current=true;
-          Promise.resolve(pomodoroBoundaryRef.current(e)).finally(()=>{pomodoroTransitionRef.current=false;});
+        if(timerStyle==="pomodoro"&&e>=pomodoroPhaseSeconds(pomodoroRef.current)){
+          void reconcileClockBoundary();
         // Standard timer reached its goal: chime ONCE, then keeps overtime.
         }else if(timerStyle!=="pomodoro"&&mode==="timer" && e >= duration && !goalChimedRef.current){
           goalChimedRef.current = true;
@@ -10202,7 +10255,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     return () => clearInterval(intervalRef.current);
   },[running,paused,duration,mode,subject,activeSkin,user,timerStyle,pomodoro.phase,pomodoro.round,
-    getTrueElapsed,notifyGoalReached,activeSnapshot]);
+    getTrueElapsed,notifyGoalReached,activeSnapshot,reconcileClockBoundary]);
 
   // A paused timer or completed break still owns the cross-tab lock. Keep its
   // heartbeat fresh without updating elapsed time, so another tab cannot start
@@ -10232,42 +10285,40 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return () => { window.removeEventListener("storage", onStorage); clearInterval(poll); };
   },[]);
 
-  // Catch up from the wall clock when the app or browser returns to the foreground.
+  // Read durable native actions before processing elapsed phases after unlock.
   useEffect(()=>{
-    const onVisible = () => catchUp(false);
-    const catchUp = nativeActive => {
-      if((nativeActive||!document.hidden) && running && !paused && startTimeRef.current){
-        const e = getTrueElapsed();
-        if(timerStyle==="pomodoro"&&e>=pomodoroPhaseSeconds(pomodoroRef.current)&&!pomodoroTransitionRef.current){
-          pomodoroTransitionRef.current=true;
-          Promise.resolve(pomodoroBoundaryRef.current(e)).finally(()=>{pomodoroTransitionRef.current=false;});
-        }else if(timerStyle!=="pomodoro"&&mode==="timer" && e >= duration && !goalChimedRef.current){
-          goalChimedRef.current = true;
+    let active=true;
+    const catchUp=async nativeActive=>{
+      if(!nativeActive&&document.hidden)return;
+      if(nativeNotificationsAvailable)await pullNativeClock();
+      if(!active||!running||!startTimeRef.current||nativeEndPending.current)return;
+      const elapsed=getTrueElapsed();
+      if(timerStyle==="pomodoro"&&elapsed>=pomodoroPhaseSeconds(pomodoroRef.current)){
+        void reconcileClockBoundary();
+      }else{
+        if(timerStyle!=="pomodoro"&&mode==="timer"&&elapsed>=duration&&!goalChimedRef.current){
+          goalChimedRef.current=true;
           notifyGoalReached();
         }
-        setElapsed(e);
+        setElapsed(elapsed);
       }
     };
-    // Locking a phone's screen usually does NOT flip document.visibilityState
-    // (only switching tabs/apps does) — the OS just suspends timers while the
-    // screen is dark. So visibilitychange alone misses the most common case:
-    // lock the phone mid-session, study for real, unlock, and `elapsed` is
-    // still whatever it read the instant the screen went dark. `focus` and
-    // `pageshow` (bfcache restore) both fire on unlock in practice, so they
-    // catch what visibilitychange doesn't.
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onVisible);
-    window.addEventListener("pageshow", onVisible);
-    const resumeHandle=nativeNotificationsAvailable
-      ? NativeApp.addListener("appStateChange",({isActive})=>{if(isActive)catchUp(true);})
+    const visible=()=>{void catchUp(false);};
+    document.addEventListener("visibilitychange",visible);
+    window.addEventListener("focus",visible);
+    window.addEventListener("pageshow",visible);
+    const handle=nativeNotificationsAvailable
+      ? NativeApp.addListener("appStateChange",({isActive})=>{if(isActive)void catchUp(true);})
       : null;
-    return () => {
-      void resumeHandle?.then(handle=>handle.remove()).catch(()=>{});
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
-      window.removeEventListener("pageshow", onVisible);
+    const actionHandle=onStudyTimerAction(visible);
+    return ()=>{
+      active=false;
+      for(const listener of [handle,actionHandle])void listener?.then(value=>value.remove()).catch(()=>{});
+      document.removeEventListener("visibilitychange",visible);
+      window.removeEventListener("focus",visible);
+      window.removeEventListener("pageshow",visible);
     };
-  },[running, paused, duration, mode, timerStyle]);
+  },[running,duration,mode,timerStyle,pullNativeClock,getTrueElapsed,notifyGoalReached,reconcileClockBoundary]);
 
   // Live countdown/stopwatch in the browser TAB TITLE — keeps ticking even
   // when you switch to another tab. Uses the wall clock + a self-correcting
@@ -10452,7 +10503,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     (async()=>{
       const raw = localStorage.getItem(LS_ACTIVE);
       if(!raw){ recoveredRef.current=true; return; }
-      const a = parseActive(raw);
+      let a = parseActive(raw);
       if(!a){ recoveredRef.current=true; localStorage.removeItem(LS_ACTIVE); return; }
       // A snapshot belongs to the account that created it. This prevents a
       // stale session from account A being credited after account B logs in on
@@ -10465,7 +10516,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       // snapshot untouched and retry when the cross-tab state becomes stale.
       if(isLiveElsewhere(a, tabIdRef.current)) return;
       recoveredRef.current=true;
+      nativeRecoveryPending.current=true;
       try{
+        if(nativeNotificationsAvailable && a.sessionId){
+          const owner=auth.currentUser?.uid;
+          const commands=await readStudyTimerCommands(owner,a.sessionId);
+          if(cancelled||owner!==auth.currentUser?.uid)return;
+          a=applyStudyTimerCommands(a,commands);
+          localStorage.setItem(LS_ACTIVE,JSON.stringify(a));
+        }
+        nativeSequenceRef.current=a.nativeSequence||0;
+        pauseCountRef.current=a.pauseCount||0;
         sessionLook.current={skin:a.skin,...(a.skin===STUDIO?{avatar:snapshotOf(a.avatar)}:{})};
         if(a.timerMode==="pomodoro"||a.pomodoro){
           const restored=sanitizePomodoroState(a.pomodoro||{});
@@ -10489,7 +10550,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             }));
             const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
               sessionId:recoverySessionId,startTs:a.sessionStartTs||Date.now()-secs*1000,endTs:a.endTs||Date.now(),
-              goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",
+              goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",pauses:a.pauseCount||0,
               ...getCompletedCharacterStageMeta(a.skin,secs),
               subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
               completedRounds:advanced.state.completedRounds,plannedRounds:advanced.state.plannedRounds,
@@ -10548,7 +10609,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             startTs:a.sessionStartTs||Date.now()-secs*1000,
             endTs:a.endTs||Date.now(),
             goalSecs:a.mode==="timer" ? a.duration||0 : 0,
-            mode:a.mode||"timer",
+            mode:a.mode||"timer",pauses:a.pauseCount||0,
             ...getCompletedCharacterStageMeta(a.skin,secs),
             subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
           },coinsEarned);
@@ -10566,6 +10627,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(!cancelled) showToast(`🌱 Recovered ${fmtMins(secs)} from your last session (+${coinsEarned} 🪙)`);
         } else localStorage.removeItem(LS_ACTIVE);
       }catch(e){ console.error("Session recovery failed:", e); }
+      finally{nativeRecoveryPending.current=false;setNativeClockRevision(revision=>revision+1);}
     })();
     return ()=>{cancelled=true;};
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -10615,6 +10677,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionLook.current={skin:activeSkin,...(activeSkin===STUDIO?{avatar:snapshotOf(studioData?.look)}:{})};
     sessionStartRef.current=Date.now();   // wall-clock start, for analytics
     sessionIdRef.current=`session_${genTabId()}`;
+    nativeSequenceRef.current=0;
     pauseCountRef.current=0;
     subjectSegmentMarkersRef.current=[{subject,startElapsed:0}];
     activeTaskRef.current=selectedTask?{id:selectedTask.id,title:selectedTask.title}:null;
@@ -10634,7 +10697,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       }
     } catch(e) {}
   };
-  const pauseSession=()=>{if(!paused)soundEffects.play("breakStarted");setPaused(p=>!p);};
+  const pauseSession=async ()=>{
+    const id=sessionIdRef.current;
+    if(nativeNotificationsAvailable)await pullNativeClock();
+    if(!id||sessionIdRef.current!==id||finishingSessionRef.current||nativeEndPending.current)return;
+    const willPause=Boolean(startTimeRef.current);
+    if(willPause)soundEffects.play("breakStarted");
+    setPaused(willPause);
+  };
   const startNextPomodoro=()=>{
     if(timerStyle!=="pomodoro")return;
     const endingBreak=pomodoroRef.current.phase==="break"&&!pomodoroRef.current.awaitingNext;
@@ -10648,9 +10718,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     startNextPomodoro();
     showToast("Break skipped — next focus round started.",true);
   };
-  const endSession=()=>{
+  const endSessionFromFocus=async ()=>{
+    if(finishingSessionRef.current||nativeEndPending.current||!sessionIdRef.current)return;
+    const endingId=sessionIdRef.current;
+    if(nativeNotificationsAvailable){
+      nativeEndPending.current=true;
+      try{await pullNativeClock(true);}
+      finally{nativeEndPending.current=false;}
+      if(sessionIdRef.current!==endingId||finishingSessionRef.current)return;
+    }
+    endSession(!startTimeRef.current);
+  };
+  const endSession=(clockPaused=paused)=>{
     // A double tap or an automatic Pomodoro completion may already be saving.
-    // Do not reinterpret its reset clock as a second, zero-length session.
     if(finishingSessionRef.current||!sessionIdRef.current)return;
     soundEffects.stop();soundEffects.play("studyCompleted");goalChimedRef.current=true;
     // Never trust `elapsed` state here — it's only refreshed by the interval
@@ -10658,7 +10738,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     // lock/unlock. Recompute from the wall clock at the exact moment the
     // session ends, so a phone that slept through most of the session still
     // gets credited for the time that actually passed.
-    const trueElapsed = paused ? baseElapsed.current : getTrueElapsed();
+    const trueElapsed = clockPaused ? baseElapsed.current : getTrueElapsed();
     let creditedElapsed=trueElapsed,completedPomo=null;
     if(timerStyle==="pomodoro"){
       const advanced=advancePomodoroClock(pomodoroRef.current,trueElapsed);
@@ -10753,6 +10833,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     fbClearPresence(user);
     await firebaseSignOut(auth);
     notifications.clearForAccount(null, true);
+    scopeStudyTimer("");
     setOfflineStudy(false);setQueueRows([]);
     if(isIOSWebView&&uid)lsRemove(studyProfileKey(uid));
     verifiedStudy.current=null;
@@ -11276,10 +11357,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const notificationReady=Boolean(authReady&&user&&prefsReady&&notificationUid&&
     (offlineStudy||verifiedStudy.current?.uid===notificationUid&&verifiedStudy.current?.username===user));
   const notificationRevision=useMemo(()=>({}),[activeSnapshot,running,paused,pomodoro.phase,pomodoro.round,
-    pomodoro.awaitingNext,exams,tasks,history,queueRows,notificationDayKey,otherTabActive]);
+    pomodoro.awaitingNext,exams,tasks,history,queueRows,notificationDayKey,otherTabActive,nativeClockRevision]);
   const notifications=useStudyNotifications({uid:notificationUid,ready:notificationReady,revision:notificationRevision,
+    beforeRefresh:()=>running&&!nativeEndPending.current ? pullNativeClock() : undefined,
     getSchedule:()=>({
-      timer:running&&!paused ? activeSnapshot() : null,
+      timer:running&&startTimeRef.current ? activeSnapshot({paused:false}) : null,
       exams:lsGet(`lumora.notifications.exams:${notificationUid}`,[]),
       tasks:lsGet(taskCacheKey(user),[]),
       studyDates:[...lsGet(`lumora.notifications.studyDates:${notificationUid}`,[]),
@@ -11287,6 +11369,48 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }),
     onOpen:kind=>setTab(kind==="exams"||kind==="plans" ? "planner" : "timer"),
   });
+  const liveTimerEnabled=notifications.preferences.liveTimer;
+  const publishTimer=useCallback(async ()=>{
+    if(!notificationReady||nativeRecoveryPending.current||nativeEndPending.current||otherTabActive)return;
+    if(!nativeNotificationsAvailable)return;
+    const state=makeStudyTimerState(running ? activeSnapshot({paused:!startTimeRef.current}) : null,subjectObj?.label);
+    if(running&&!state){await pullNativeClock(true);return;}
+    const commands=await syncStudyTimer(notificationUid,state,liveTimerEnabled);
+    if(auth.currentUser?.uid===notificationUid&&state?.sessionId===sessionIdRef.current){
+      applyCurrentTimerCommands(commands);
+    }
+  },[notificationReady,notificationUid,running,activeSnapshot,subjectObj?.label,liveTimerEnabled,
+    otherTabActive,applyCurrentTimerCommands,pullNativeClock,pomodoro.phase,pomodoro.round,pomodoro.awaitingNext,nativeClockRevision]);
+
+  useEffect(()=>{
+    if(!nativeNotificationsAvailable)return;
+    void publishTimer();
+    const handle=NativeApp.addListener("appStateChange",({isActive})=>{if(isActive)void publishTimer();});
+    return ()=>{void handle.then(listener=>listener.remove()).catch(()=>{});};
+  },[publishTimer]);
+
+  useEffect(()=>{
+    if(!nativeNotificationsAvailable)return;
+    const open=sessionId=>{
+      const saved=parseActive(localStorage.getItem(LS_ACTIVE));
+      if(!sessionId||sessionId===sessionIdRef.current||
+        (sessionId===saved?.sessionId&&activeBelongsToUser(saved,user)))setTab("timer");
+    };
+    const openUrl=({url})=>{
+      try{
+        const link=new URL(url);
+        if(link.protocol==="lumora-study-timer:"&&link.hostname==="open")open(link.searchParams.get("session"));
+      }catch{}
+    };
+    const handles=[onStudyTimerOpen(event=>open(event.sessionId)),NativeApp.addListener("appUrlOpen",openUrl)];
+    let disposed=false;
+    void NativeApp.getLaunchUrl().then(event=>{if(event&&!disposed)openUrl(event);}).catch(()=>{});
+    return ()=>{
+      disposed=true;
+      for(const handle of handles)void handle?.then(value=>value.remove()).catch(()=>{});
+    };
+  },[user]);
+
   const closeNotificationSettings=()=>{
     setShowNotificationSettings(false);
     if(!offlineStudy){
@@ -11483,7 +11607,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {running||paused ? (
         <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
           sessionId={sessionIdRef.current} animationMode={animationMode} animationsDisabled={animationsDisabled}
-          paused={paused} onPause={pauseSession} onEnd={endSession} coins={walletCoins} avatar={sessionLook.current.skin===STUDIO?sessionLook.current.avatar:characterAvatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
+          paused={paused} onPause={pauseSession} onEnd={endSessionFromFocus} coins={walletCoins} avatar={sessionLook.current.skin===STUDIO?sessionLook.current.avatar:characterAvatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
           subjects={subjects} onChangeSubject={changeFocusSubject}
           presence={pomodoro.phase==="break"&&timerStyle==="pomodoro"?null:presence} currentUser={user}
           timerStyle={timerStyle} pomodoro={pomodoro} task={activeTaskRef.current}

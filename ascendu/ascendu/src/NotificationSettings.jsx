@@ -20,6 +20,11 @@ export default function NotificationSettings({notifications, onClose}) {
           <p>Android may delay timer alerts. Allow alarms and reminders for more precise timing.</p>
           <button type="button" onClick={requestExact}>Open alarm settings</button>
         </div>}
+      <div className="lumora-sound-row">
+        <label><input type="checkbox" checked={preferences.liveTimer}
+          onChange={e=>void (androidNotifications?change({liveTimer:e.target.checked}):notifications.saveLiveTimer(e.target.checked))}/>
+          <strong>Show study timer on Lock Screen</strong></label>
+      </div>
       {NOTIFICATION_KINDS.map(([kind, label]) =>
         <div className="lumora-sound-row" key={kind}>
           <label><input type="checkbox" checked={preferences[kind]} onChange={e=>void change({[kind]:e.target.checked})}/><strong>{label}</strong></label>

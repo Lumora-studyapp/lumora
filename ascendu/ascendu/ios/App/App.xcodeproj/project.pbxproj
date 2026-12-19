@@ -7,6 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A4173001000000000000000B /* LumoraTimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000001; };
+		A4173001000000000000000C /* StudyTimerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000002; };
+		A4173001000000000000000F /* StudyTimerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000002; };
+		A4173001000000000000000D /* StudyTimerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000003; };
+		A41730010000000000000010 /* StudyTimerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000003; };
+		A41730010000000000000011 /* StudyTimerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41730010000000000000004; };
+		A41730010000000000000012 /* LiveActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A41730010000000000000006; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A41720010000000000000007 /* achievement.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000008; };
 		A41720010000000000000005 /* sparkle.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000006; };
 		A41720010000000000000003 /* water-drop.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000004; };
@@ -27,6 +34,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A41730010000000000000001 /* LumoraTimerActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/LumoraTimerActivity.swift; name = LumoraTimerActivity.swift; sourceTree = SOURCE_ROOT; };
+		A41730010000000000000002 /* StudyTimerAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivity/StudyTimerAttributes.swift; name = StudyTimerAttributes.swift; sourceTree = SOURCE_ROOT; };
+		A41730010000000000000003 /* StudyTimerIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivity/StudyTimerIntent.swift; name = StudyTimerIntent.swift; sourceTree = SOURCE_ROOT; };
+		A41730010000000000000004 /* StudyTimerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivity/StudyTimerWidget.swift; name = StudyTimerWidget.swift; sourceTree = SOURCE_ROOT; };
+		A41730010000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = LiveActivity/Info.plist; name = Info.plist; sourceTree = SOURCE_ROOT; };
+		A41730010000000000000006 /* LiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A41720010000000000000008 /* achievement.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "achievement.wav"; path = "../../public/sounds/achievement.wav"; sourceTree = SOURCE_ROOT; };
 		A41720010000000000000006 /* sparkle.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "sparkle.wav"; path = "../../public/sounds/sparkle.wav"; sourceTree = SOURCE_ROOT; };
 		A41720010000000000000004 /* water-drop.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "water-drop.wav"; path = "../../public/sounds/water-drop.wav"; sourceTree = SOURCE_ROOT; };
@@ -49,7 +62,35 @@
 		27F724E2F0B24FF2AFB257F6 /* Lumora.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Lumora.xcconfig; path = ../Lumora.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
+/* Begin PBXContainerItemProxy section */
+		A41730010000000000000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A41730010000000000000014;
+			remoteInfo = LiveActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A41730010000000000000015 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (A41730010000000000000012 /* LiveActivity.appex in Embed App Extensions */, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFrameworksBuildPhase section */
+		A41730010000000000000016 /* Live Activity Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3011FED79650016851F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -76,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				A41730010000000000000006 /* LiveActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -83,6 +125,11 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				A41730010000000000000001 /* LumoraTimerActivity.swift */,
+				A41730010000000000000002 /* StudyTimerAttributes.swift */,
+				A41730010000000000000003 /* StudyTimerIntent.swift */,
+				A41730010000000000000004 /* StudyTimerWidget.swift */,
+				A41730010000000000000005 /* Info.plist */,
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				E86024212AD74478AB8336C2 /* LumoraGoogleAuth.swift */,
 				E86024212AD74478AB8336C7 /* LumoraAppleAuth.swift */,
@@ -114,11 +161,11 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				A41730010000000000000015 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
-			dependencies = (
-			);
+			dependencies = (A41730010000000000000017 /* PBXTargetDependency */, );
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
@@ -127,6 +174,17 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A41730010000000000000014 /* LiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A41730010000000000000018 /* Build configuration list for LiveActivity */;
+			buildPhases = (A41730010000000000000019 /* Live Activity Sources */, A41730010000000000000016 /* Live Activity Frameworks */, );
+			buildRules = ();
+			dependencies = ();
+			name = LiveActivity;
+			productName = LiveActivity;
+			productReference = A41730010000000000000006 /* LiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -162,6 +220,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				A41730010000000000000014 /* LiveActivity */,
 			);
 		};
 /* End PBXProject section */
@@ -188,10 +247,23 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A41730010000000000000019 /* Live Activity Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A4173001000000000000000F /* StudyTimerAttributes.swift in Sources */,
+				A41730010000000000000010 /* StudyTimerIntent.swift in Sources */,
+				A41730010000000000000011 /* StudyTimerWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A4173001000000000000000B /* LumoraTimerActivity.swift in Sources */,
+				A4173001000000000000000C /* StudyTimerAttributes.swift in Sources */,
+				A4173001000000000000000D /* StudyTimerIntent.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				E86024212AD74478AB8336C1 /* LumoraGoogleAuth.swift in Sources */,
@@ -200,6 +272,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A41730010000000000000017 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A41730010000000000000014 /* LiveActivity */;
+			targetProxy = A41730010000000000000013 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -360,7 +440,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
-				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_STYLE = "$(LUMORA_SIGNING_STYLE)";
+				PROVISIONING_PROFILE_SPECIFIER = "$(LUMORA_APP_PROFILE)";
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
@@ -372,6 +453,49 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.lumorastudy.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A4173001000000000000001A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 27F724E2F0B24FF2AFB257F6 /* Lumora.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lumorastudy.app.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LUMORA_WIDGET";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A4173001000000000000001B /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 27F724E2F0B24FF2AFB257F6 /* Lumora.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = "$(LUMORA_SIGNING_STYLE)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lumorastudy.app.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "$(LUMORA_LIVE_ACTIVITY_PROFILE)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LUMORA_WIDGET";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -395,6 +519,12 @@
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
 			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A41730010000000000000018 /* Build configuration list for LiveActivity */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A4173001000000000000001A /* Debug */, A4173001000000000000001B /* Release */, );
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

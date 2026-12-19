@@ -18,7 +18,7 @@ async function nativePermission() {
   return {display, exact};
 }
 
-export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen}) {
+export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen, beforeRefresh}) {
   const [preferencesByUser, setPreferences] = useState(null);
   const [permission, setPermission] = useState({display:'unknown', exact:false});
   const [status, setStatus] = useState('');
@@ -30,14 +30,16 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
 
   const storedPreferences = useMemo(() => loadPreferences(uid), [uid]);
   const preferences = preferencesByUser?.uid === uid ? preferencesByUser.value : storedPreferences;
-  latest.current = {uid, ready, preferences, completion, getSchedule, onOpen};
+  latest.current = {uid, ready, preferences, completion, getSchedule, onOpen, beforeRefresh};
 
   const refresh = useCallback(async () => {
     const version = ++refreshRevision.current;
-    const {uid, ready, preferences, getSchedule, completion} = latest.current;
+    const {uid, ready, preferences, getSchedule, completion, beforeRefresh} = latest.current;
     if (!nativeNotificationsAvailable || !uid || !ready || permissionRequest.current) return;
     try {
       const current = await nativePermission();
+      if (version !== refreshRevision.current || latest.current.uid !== uid) return;
+      await beforeRefresh?.();
       if (version !== refreshRevision.current || latest.current.uid !== uid) return;
       setPermission(current);
       const now = Date.now();
@@ -139,5 +141,5 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     } catch { /* Session recording succeeds independently of notifications. */ }
   }, []);
 
-  return {preferences, permission, status, saveTones:tones=>save({tones}), change, enablePermission, requestExact, refresh, clearForAccount, notifyCompletion};
+  return {preferences, permission, status, saveTones:tones=>save({tones}), saveLiveTimer:liveTimer=>save({liveTimer}), change, enablePermission, requestExact, refresh, clearForAccount, notifyCompletion};
 }

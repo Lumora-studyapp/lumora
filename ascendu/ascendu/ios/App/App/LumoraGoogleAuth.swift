@@ -9,6 +9,7 @@ class LumoraViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(LumoraGoogleAuth())
         bridge?.registerPluginInstance(LumoraAppleAuth())
         bridge?.registerPluginInstance(LumoraBuildInfo())
+        bridge?.registerPluginInstance(LumoraTimerActivity())
     }
 }
 

@@ -8,7 +8,7 @@ import {advancePomodoroClock,validPomodoroFocusSeconds,createPomodoroState} from
 // Exercise the actual finish button handler, including its save-in-progress
 // guard and wall-clock path, without writing to a real user's Firestore data.
 const app=readFileSync(new URL('./App.jsx',import.meta.url),'utf8');
-const handler=app.slice(app.indexOf('  const endSession=()=>{'),app.indexOf('  const showToast=',app.indexOf('  const endSession=()=>{')));
+const handler=app.slice(app.indexOf('  const endSession=(clockPaused=paused)=>{'),app.indexOf('  const showToast=',app.indexOf('  const endSession=(clockPaused=paused)=>{')));
 function runEnd(overrides={}) {
   const saves=[],messages=[];
   const context={

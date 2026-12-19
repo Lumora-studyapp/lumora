@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LumoraBuildInfo.class);
+        registerPlugin(LumoraTimerActivity.class);
         super.onCreate(savedInstanceState);
     }
 }

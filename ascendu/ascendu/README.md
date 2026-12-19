@@ -69,6 +69,12 @@ firebase deploy --project <staging-project-id> --only functions,firestore,storag
 
 The Codemagic simulator workflow imports the six Firebase client settings from the `firebase` group. It validates configuration, checks the bundled assets, then installs and launches the app on an iPhone simulator. Inspect the launch screenshot in the build artifacts. The native account API uses the HTTPS endpoint on lumora-one.vercel.app.
 
+### Live study timer
+
+On iPhone, the timer appears on the Lock Screen and Dynamic Island on iOS 16.2 or later. Pause and Resume require iOS 17 or later. Android uses a quiet ongoing notification and its existing notification permission. The **Show study timer on Lock Screen** switch is under **Menu → Account → Notifications**. Automatic Pomodoros display the full plan clock while the app sleeps. The label shows the last confirmed phase until Lumora wakes. Tap **Open Lumora** to end and save the session. Local completion reminders are reconciled when the app processes a native timer action.
+
+For TestFlight, register the explicit extension App ID `com.lumorastudy.app.LiveActivity` under the host app’s Apple team. Upload an App Store distribution profile named `Lumora_LiveActivity_AppStore` to the Codemagic team alongside `Lumora_AppStore` and their matching distribution certificate. The `lumora-testflight` workflow picks up uploaded profiles for the host and its extension, archives both targets with matching versions, and verifies both embedded profiles before publishing. No push entitlement or extra Apple sign-in entitlement is required for the extension.
+
 ### iOS bundle ID and release setup
 
 iOS uses `com.lumorastudy.app`. Android uses `com.lumora.app`. For iOS, run `npm run build`, `npm run ios:configure`, then `npm run ios:sync`. For Android, run `npm run build` and `npx cap sync android`. Always name a platform when syncing or copying native assets. On macOS use Xcode to archive, and use JDK 21 for Android.
@@ -84,7 +90,6 @@ A new iOS bundle ID installs in a separate app sandbox. Returning users can sign
 - **Push notifications.** Enable Push Notifications for the new explicit App ID and target, regenerate signing profiles, and configure Apple Push Notification service (APNs) credentials for the new Firebase iOS app if using FCM. Use `com.lumorastudy.app` as the regular APNs topic. Register fresh device tokens. [Firebase Messaging setup](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
 - **In-app purchases.** Configure StoreKit products and subscriptions in the App Store Connect record for `com.lumorastudy.app`. Point transaction verification and App Store Server Notifications at that record and test purchase and restore in the sandbox. [App Store Connect in-app purchases](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/overview-for-configuring-in-app-purchases/)
 - **AdMob.** Register and link the iOS app to its new App Store listing. Add the new iOS AdMob app ID as `GADApplicationIdentifier` and configure ad units, consent and attribution when adding the ads SDK. [Google Mobile Ads iOS setup](https://developers.google.com/admob/ios/quick-start)
-- **Live Activities.** Add an ActivityKit widget extension with an ID prefixed by `com.lumorastudy.app.` and enable `NSSupportsLiveActivities` on the host. When using remote updates, configure APNs with `com.lumorastudy.app.push-type.liveactivity` and use ActivityKit push tokens. [ActivityKit push configuration](https://developer.apple.com/documentation/ActivityKit/starting-and-updating-live-activities-with-activitykit-push-notifications)
 
 ## Native notifications and sign-in checks
 

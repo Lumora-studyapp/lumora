@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { googleClientSettings } from "../scripts/configure-ios-google.mjs";
 
-import { checkSigningProfile } from "../scripts/check-ios-signing.mjs";
+import { checkSigningPair, checkSigningProfile, ipaEntries } from "../scripts/check-ios-signing.mjs";
 
 const config = {
   BUNDLE_ID: "com.lumorastudy.app",
@@ -59,4 +59,34 @@ test("reject an incorrect, expired or device-specific signing profile", () => {
   assert.throws(() => checkProfile({ ...signingProfile, ProvisionsAllDevices: true }), /App Store distribution/);
   assert.throws(() => checkProfile(withEntitlements({ "com.apple.developer.applesignin": [] })), /Sign in with Apple/);
   assert.throws(() => checkProfile({ ...signingProfile, ExpirationDate: new Date(0) }), /expired/);
+});
+
+test("require exact profiles for both targets on the same Apple team", () => {
+  const extension = {
+    ...signingProfile,
+    Name: "Lumora_LiveActivity_AppStore",
+    Entitlements: {
+      "application-identifier": "EXAMPLETEAM.com.lumorastudy.app.LiveActivity",
+      "com.apple.developer.team-identifier": "EXAMPLETEAM",
+      "get-task-allow": false,
+    },
+  };
+  const names = {app:profileName, extension:extension.Name};
+  const now = Date.parse("2026-12-13");
+  assert.equal(checkSigningPair(signingProfile,extension,names,now),"EXAMPLETEAM");
+  assert.throws(() => checkSigningPair(signingProfile,{...signingProfile,Name:extension.Name},names,now), /must authorize/);
+  assert.throws(() => checkSigningPair(signingProfile,{...extension,
+    TeamIdentifier:["OTHERTEAM"],Entitlements:{...extension.Entitlements,
+      "com.apple.developer.team-identifier":"OTHERTEAM"}},names,now), /same Apple team/);
+  assert.throws(() => checkSigningPair({...signingProfile,DeveloperCertificates:[Buffer.from("one")]},
+    {...extension,DeveloperCertificates:[Buffer.from("two")]},names,now),/share a distribution certificate/);
+});
+
+test("IPA verification locates the embedded extension and requires both profiles", () => {
+  const app = "Payload/App.app/";
+  const extension = app + "PlugIns/LiveActivity.appex/";
+  const files = [app+"Info.plist",extension+"Info.plist",app+"embedded.mobileprovision",extension+"embedded.mobileprovision"];
+  assert.deepEqual(ipaEntries(files),{app,extension});
+  assert.throws(() => ipaEntries(files.slice(0,3)),/No embedded provisioning profile/);
+  assert.throws(() => ipaEntries(files.filter(path=>!path.includes("PlugIns"))),/exactly one embedded/);
 });
