@@ -14,17 +14,18 @@ if [[ ! "$build_number" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# Use target-specific signing variables so Swift package targets retain their own signing settings.
 xcodebuild archive \
   -project ios/App/App.xcodeproj \
   -scheme App \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive" \
-  "DEVELOPMENT_TEAM=$team" \
+  "LUMORA_DEVELOPMENT_TEAM=$team" \
   "LUMORA_SIGNING_STYLE=Manual" \
   "LUMORA_APP_PROFILE=$app_profile" \
   "LUMORA_LIVE_ACTIVITY_PROFILE=$extension_profile" \
-  "CODE_SIGN_IDENTITY=Apple Distribution" \
+  "LUMORA_CODE_SIGN_IDENTITY=Apple Distribution" \
   "CURRENT_PROJECT_VERSION=$build_number"
 
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$export_plist" -exportPath "$out_dir/ipa"

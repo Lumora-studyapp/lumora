@@ -24,6 +24,13 @@ assert.equal(info.GADApplicationIdentifier, "$(LUMORA_IOS_ADMOB_APP_ID)");
 assert.equal(info.GADDelayAppMeasurementInit, true);
 assert.ok(info.NSUserTrackingUsageDescription);
 assert.match(xcode, /com\.apple\.InAppPurchase\s*=\s*\{\s*enabled\s*=\s*1;/);
+const archiveScript = read("scripts/build-ios-archive.sh");
+assert.match(archiveScript, /"LUMORA_CODE_SIGN_IDENTITY=Apple Distribution"/);
+assert.match(archiveScript, /"LUMORA_DEVELOPMENT_TEAM=\$team"/);
+assert.doesNotMatch(archiveScript, /^\s*"(CODE_SIGN_IDENTITY|CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PROVISIONING_PROFILE_SPECIFIER)=/m,
+  "Archive signing overrides must not propagate to Swift package targets");
+assert.equal([...xcode.matchAll(/CODE_SIGN_IDENTITY = "\$\(LUMORA_CODE_SIGN_IDENTITY\)";/g)].length, 2);
+assert.equal([...xcode.matchAll(/DEVELOPMENT_TEAM = "\$\(LUMORA_DEVELOPMENT_TEAM\)";/g)].length, 2);
 assert.ok(info.SKAdNetworkItems.some(item => item.SKAdNetworkIdentifier === 'cstr6suwn9.skadnetwork'));
 assert.deepEqual(info.CFBundleURLTypes.flatMap(type => type.CFBundleURLSchemes), ["$(LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID)", "lumora-study-timer"]);
 assert.equal(read("../../codemagic.yaml").match(/^\s*bundle_identifier: (\S+)$/m)?.[1], ids.ios);
