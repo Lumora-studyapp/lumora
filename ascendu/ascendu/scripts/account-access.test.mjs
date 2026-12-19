@@ -59,11 +59,11 @@ test('eligibility, retries, competing username claims and personal rules', async
     const unit='ca-app-pub-1234567890123456/1234567890';
     const env={LUMORA_ENABLE_PRODUCTION_ADS:'true',LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
     const now=Date.now();
-    const reward=await resolveMonetization(db,owner,{action:'beginReward',mode:'production',platform:'ios'},env,now);
-    const event={claimId:reward.claimId,transactionId:'emulator-reward-transaction',adUnit:'1234567890',timestamp:now};
+    const reward=await resolveMonetization(db,owner,{action:'beginReward',mode:'production',platform:'ios'},env,now,async()=>({active:false}));
+    const event={claimId:reward.claimId,transactionId:'emulator-reward-transaction',adUnit:'1234567890',timestamp:now,rewardCoins:50};
     const credits=await Promise.all([creditVerifiedReward(db,event,env,now),creditVerifiedReward(db,event,env,now)]);
     assert.equal(credits.filter(result=>result.credited).length,1);
-    assert.equal((await db.doc('prefs/shared').get()).data().coins,25);
+    assert.equal((await db.doc('prefs/shared').get()).data().coins,50);
     assert.equal(await access('monetizationRewardRequests/'+reward.claimId,owner),403);
     assert.equal(await access('prefs/shared',owner,'PATCH',{coins:{integerValue:'999'}}),403);
     await db.doc('usernames/duplicate').set({uid:owner.uid});

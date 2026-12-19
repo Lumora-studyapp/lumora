@@ -22,6 +22,8 @@ assert.equal(info.CFBundleIdentifier, "$(PRODUCT_BUNDLE_IDENTIFIER)");
 assert.equal(info.GIDClientID, "$(LUMORA_IOS_GOOGLE_CLIENT_ID)");
 assert.equal(info.GADApplicationIdentifier, "$(LUMORA_IOS_ADMOB_APP_ID)");
 assert.equal(info.GADDelayAppMeasurementInit, true);
+assert.ok(info.NSUserTrackingUsageDescription);
+assert.match(xcode, /com\.apple\.InAppPurchase\s*=\s*\{\s*enabled\s*=\s*1;/);
 assert.ok(info.SKAdNetworkItems.some(item => item.SKAdNetworkIdentifier === 'cstr6suwn9.skadnetwork'));
 assert.deepEqual(info.CFBundleURLTypes.flatMap(type => type.CFBundleURLSchemes), ["$(LUMORA_IOS_GOOGLE_REVERSED_CLIENT_ID)", "lumora-study-timer"]);
 assert.equal(read("../../codemagic.yaml").match(/^\s*bundle_identifier: (\S+)$/m)?.[1], ids.ios);
@@ -43,7 +45,12 @@ if (builtPlist) {
   assert.equal(extension.CFBundleVersion, resolved.CFBundleVersion, "The app and extension build numbers must match");
   assert.equal(extension.CFBundleShortVersionString, resolved.CFBundleShortVersionString, "The app and extension marketing versions must match");
   assert.match(resolved.GADApplicationIdentifier ?? "", /^ca-app-pub-\d{16}~\d{10}$/, "Built iOS app must contain a resolved AdMob app ID.");
-  if (resolved.CAPACITOR_DEBUG === 'true' && process.env.VITE_LUMORA_MONETIZATION_MODE === 'test') assert.equal(resolved.GADApplicationIdentifier, 'ca-app-pub-3940256099942544~1458002511');
+  const mode = process.env.VITE_LUMORA_MONETIZATION_MODE;
+  if (mode === 'test' || mode === 'sandbox') assert.equal(resolved.GADApplicationIdentifier, 'ca-app-pub-3940256099942544~1458002511');
+  if (mode === 'production' && process.env.VITE_LUMORA_ENABLE_PRODUCTION_ADS === 'true') {
+    assert.equal(resolved.GADApplicationIdentifier, process.env.VITE_LUMORA_ADMOB_IOS_APP_ID);
+    assert.notEqual(resolved.GADApplicationIdentifier, 'ca-app-pub-3940256099942544~1458002511');
+  }
   const client = resolved.GIDClientID;
   const schemes = resolved.CFBundleURLTypes.flatMap(type => type.CFBundleURLSchemes);
   if (client || process.argv.includes("--require-google")) {

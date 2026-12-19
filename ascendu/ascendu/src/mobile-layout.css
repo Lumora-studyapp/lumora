@@ -83,6 +83,8 @@ body { margin: 0; }
   font-weight: 750;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  font-family: inherit;
+  cursor: pointer;
 }
 .lumora-study-coins-unit {
   position: absolute;

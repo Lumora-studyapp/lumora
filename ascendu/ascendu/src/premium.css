@@ -115,6 +115,8 @@
 .lumora-premium-reward h3 { font-size: 15px; margin: 0 0 6px; }
 .lumora-premium-reward p { font-size: 13px; line-height: 1.4; margin: 0 0 8px; }
 .lumora-premium-reward button { margin: 0 6px 4px 0; }
+.lumora-premium-reward .lumora-premium-primary { margin: 0; border: 0; color: #fff; background: var(--sg-theme-accent-strong, #69469a); }
+.lumora-coin-rewards { display: grid; gap: 12px; margin-top: 18px; }
 .lumora-premium-message { font-size: 13px; background: var(--sg-theme-accent-wash, #f0e8f8); padding: 10px; border-radius: 10px; }
 .lumora-premium-legal { display: flex; flex-wrap: wrap; gap: 4px 16px; border-top: 1px solid var(--sg-theme-border, #e6dbf0); font-size: 12px; }
 .lumora-premium-legal a { display: flex; align-items: center; min-height: 44px; color: inherit; }

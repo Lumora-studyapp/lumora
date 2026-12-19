@@ -7,7 +7,7 @@ import "./studySetup.css";
 import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { useMonetization } from "./useMonetization.js";
-import PremiumPanel from "./PremiumPanel.jsx";
+import PremiumPanel, {CoinRewardsPanel} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
@@ -5742,7 +5742,7 @@ const sp = {
 };
 
 function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEquip, onEnhance,
-  onOpenBackgrounds, onClose, onBack, onPremium, premiumActive }) {
+  onOpenBackgrounds, onClose, onBack, onPremium, onCoins, premiumActive }) {
   const [toast, setToast] = useState(null);
   const [enhancing, setEnhancing] = useState(null); // skin id being enhanced
   const [previewing, setPreviewing] = useState(null); // skin id being previewed
@@ -5783,12 +5783,12 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
             </div>
           </div>
           <div className="lumora-sheet-actions">
-            <span style={sh.coinBal}><AnimatedNumber value={coins} prefix="🪙 "/></span>
+            <button type="button" id="lumora-shop-coins" style={{...sh.coinBal,cursor:"pointer",fontFamily:"inherit"}} aria-label={coins+" coins, view coin rewards"} onClick={onCoins}><AnimatedNumber value={coins} prefix="🪙 "/></button>
             {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close skins"/>}
           </div>
         </div>
 
-        {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans & bonus coins"} ›</small></button>}
+        {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans"} ›</small></button>}
         <ShopCategoryTabs
           active="trees"
           onTrees={()=>{}}
@@ -9650,15 +9650,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [showPremium,setShowPremium]=useState(false);
+  const [showCoinRewards,setShowCoinRewards]=useState(false);
+  const coinOrigin=useRef(null);
   const premiumOrigin=useRef(null);
   const studyBusyRef=useRef(false);
   studyBusyRef.current=running||paused||loading;
   const verifiedMonetizationIdentity=()=>authReady&&user&&verifiedStudy.current?.uid===auth.currentUser?.uid&&verifiedStudy.current?.username===user?auth.currentUser:null;
   const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,
     canPresent:()=>!studyBusyRef.current&&!finishingSessionRef.current,
-    canPresentInterstitial:()=>!showPremium,
+    canPresentInterstitial:()=>!showPremium&&!showCoinRewards,
     onRewardBalance:(balance,uid)=>{if(verifiedMonetizationIdentity()?.uid===uid){setCoins(balance);lsSet(LS_COINS,balance);}}});
-  useEffect(()=>{premiumOrigin.current=null;setShowPremium(false);},[user]);
+  useEffect(()=>{premiumOrigin.current=null;coinOrigin.current=null;setShowPremium(false);setShowCoinRewards(false);},[user]);
   const [claimedMilestoneRewards,setClaimedMilestoneRewards]=useState([]);
   const [showShop,setShowShop]=useState(false);
   const [showExamModal,setShowExamModal]=useState(false);
@@ -11543,6 +11545,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(origin==="menu"){setMenuAccountExpanded(true);setShowMenu(true);}
         if(origin)requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
       }}/>}
+      {showCoinRewards&&!running&&!paused&&<CoinRewardsPanel billing={monetization} coins={walletCoins} onClose={()=>{
+        const origin=coinOrigin.current;
+        coinOrigin.current=null;
+        setShowCoinRewards(false);
+        if(origin==="shop")setShowShop(true);
+        if(origin==="background")setShowBackgroundShop(true);
+        requestAnimationFrame(()=>document.getElementById(origin==="shop"?"lumora-shop-coins":origin==="background"?"lumora-background-coins":"lumora-header-coins")?.focus());
+      }}/>}
       {signOutConfirmation}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
         onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
@@ -11556,6 +11566,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onPremium={()=>{premiumOrigin.current="shop";setShowShop(false);setShowPremium(true);}} premiumActive={monetization.premium}
+        onCoins={()=>{coinOrigin.current="shop";setShowShop(false);setShowCoinRewards(true);}}
         onBuy={handleBuySkin} onEquip={handleEquipSkin} onEnhance={handleEnhanceSkin} onClose={()=>setShowShop(false)}
         onOpenBackgrounds={()=>{setShowShop(false);setShowBackgroundShop(true);}}
         onBack={cameFromMenu?()=>{setShowShop(false);setShowMenu(true);}:null}/>}
@@ -11567,6 +11578,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onBuy={handleBuyBackground}
         onEquip={handleEquipBackground}
         onPreview={setPreviewBackgroundId}
+        onCoins={()=>{coinOrigin.current="background";setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowCoinRewards(true);}}
         onClose={()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);}}
         onOpenTrees={()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowShop(true);}}
         onBack={cameFromMenu?()=>{setPreviewBackgroundId(null);setShowBackgroundShop(false);setShowMenu(true);}:null}
@@ -11638,10 +11650,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           <header className="sg-main-header" style={S.header}>
             <span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>
             <div className="lumora-study-header-actions">
-              {tab==="timer"&&<span className="lumora-study-coins" title="Coin balance">
+              {tab==="timer"&&<button type="button" id="lumora-header-coins" className="lumora-study-coins" title="Coin balance and rewards" aria-label={walletCoins+" coins, view coin rewards"} onClick={()=>{coinOrigin.current="header";setShowCoinRewards(true);}}>
                 <span className="lumora-study-coin-icon" aria-hidden="true">🪙</span>
                 <span>{walletCoins.toLocaleString()}<span className="lumora-study-coins-unit"> coins</span></span>
-              </span>}
+              </button>}
               <button
                 className="sg-main-menu-button"
                 onClick={()=>{setMenuAccountExpanded(false);setShowMenu(true);}}

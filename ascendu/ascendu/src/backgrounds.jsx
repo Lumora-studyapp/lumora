@@ -919,6 +919,7 @@ export function BackgroundShop({
   onClose,
   onBack,
   onOpenTrees,
+  onCoins,
 }) {
   const ownedIds = normalizeOwnedBackgrounds(ownedBackgrounds);
   const [activeCollection, setActiveCollection] = useState("all");
@@ -992,7 +993,7 @@ export function BackgroundShop({
             <p>{ownedIds.length} of {BACKGROUND_CATALOGUE.length} owned</p>
           </div>
         </div>
-        <span className="sg-background-coin-balance">🪙 {coins}</span>
+        {onCoins?<button type="button" className="sg-background-coin-balance" id="lumora-background-coins" aria-label={coins+" coins, view coin rewards"} onClick={onCoins}>🪙 {coins}</button>:<span className="sg-background-coin-balance">🪙 {coins}</span>}
         {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close backgrounds"/>}
         </header>
 
@@ -1579,7 +1580,7 @@ export const BACKGROUND_CSS = `
 .sg-background-shop-header{position:sticky;top:-22px;z-index:8;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin:-22px 0 10px;padding:22px 0 10px;background:linear-gradient(180deg,#fff 82%,rgba(255,255,255,.95))}
 .sg-background-shop-heading{display:flex;align-items:center;gap:8px;min-width:0}.sg-background-shop-heading h3{font-size:18px;color:#1A1A2E;margin:0}.sg-background-shop-heading p{font-size:11.5px;color:#98A39A;font-weight:600;margin:2px 0 0}
 .sg-background-round-btn{width:32px;height:32px;border:0;border-radius:50%;background:#F0F2EE;color:#666;font-size:17px;cursor:pointer}
-.sg-background-coin-balance{flex-shrink:0;font-size:14px;font-weight:700;color:#B8860B;background:#FFF8E7;border:1px solid #F0D060;border-radius:20px;padding:5px 10px}
+.sg-background-coin-balance{flex-shrink:0;font-family:inherit;font-size:14px;font-weight:700;color:#B8860B;background:#FFF8E7;border:1px solid #F0D060;border-radius:20px;padding:5px 10px}
 .sg-background-collection-wrap{position:relative;width:100%;min-width:0;overflow:hidden;margin-bottom:7px}
 .sg-background-collection-row{display:flex;gap:7px;overflow-x:auto;overflow-y:hidden;padding:1px 0 5px;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 .sg-background-collection-row::-webkit-scrollbar{display:none}
