@@ -11,6 +11,7 @@ const testEnv = {VITE_LUMORA_MONETIZATION_MODE:'test', VITE_LUMORA_REVENUECAT_TE
 const sampleIOS = {debug:true, adMobAppId:'ca-app-pub-3940256099942544~1458002511'};
 const sampleAndroid = {debug:true, adMobAppId:'ca-app-pub-3940256099942544~3347511713'};
 const unit = 'ca-app-pub-1234567890123456/1234567890';
+const freeAccount = async () => ({active:false});
 
 test('test keys and demo ads are available only on native debug builds',()=>{
   for (const [platform,native] of [['ios', sampleIOS],['android',sampleAndroid]]) {
@@ -22,6 +23,10 @@ test('test keys and demo ads are available only on native debug builds',()=>{
     assert.equal(release.apiKey,null);
     assert.equal(release.ads,null);
   }
+  const sandbox = selectMonetizationConfig('ios',{...sampleIOS,debug:false},{VITE_LUMORA_MONETIZATION_MODE:'sandbox',VITE_LUMORA_REVENUECAT_IOS_KEY:'appl_fixture'});
+  assert.equal(sandbox.apiKey,'appl_fixture');
+  assert.equal(sandbox.ads.testing,true);
+  assert.equal(sandbox.backendMode,'test');
   const web = selectMonetizationConfig('web',null,testEnv);
   assert.equal(web.apiKey,null);
   assert.equal(web.ads,null);
@@ -75,6 +80,22 @@ test('server queries the authenticated account and only its chosen environment',
   assert.equal(await readRevenueCatPremium('u1','test',{},fetcher),null);
 });
 
+test('only server-allowlisted review accounts can receive sandbox entitlement in a production build',async()=>{
+  const env={LUMORA_REVENUECAT_PROJECT_ID:'proj_fixture',LUMORA_REVENUECAT_SECRET_KEY:'secret_fixture',
+    LUMORA_ALLOW_TEST_MONETIZATION:'true',LUMORA_REVENUECAT_SANDBOX_UIDS:'reviewer'};
+  const calls=[];
+  const fetcher=async url=>{
+    calls.push(new URL(url));
+    return {ok:true,json:async()=>({items:[{environment:'sandbox',gives_access:true,ends_at:day+1000,
+      entitlements:{items:[{lookup_key:'lumora_premium'}]}}],next_page:null})};
+  };
+  assert.equal((await readRevenueCatPremium('ordinary','production',env,fetcher)).active,false);
+  assert.equal((await readRevenueCatPremium('reviewer','production',env,fetcher)).active,true);
+  assert.equal(calls.at(-1).searchParams.get('environment'),'sandbox');
+  assert.match(calls.at(-1).pathname,/customers\/reviewer\/subscriptions/);
+  assert.equal((await readRevenueCatPremium('reviewer','production',{...env,LUMORA_ALLOW_TEST_MONETIZATION:'false'},fetcher)).active,false);
+});
+
 test('advertising eligibility is adult only and date boundaries are exact',()=>{
   const now=new Date(day);
   assert.equal(adultForAds('2008-12-18',now),true);
@@ -101,12 +122,15 @@ test('Google SSV rejects forged and incomplete callbacks and verifies genuine EC
   const keyId='987654321';
   const mockFetch=async()=>({ok:true,json:async()=>({keys:[{keyId,pem:publicKey.export({type:'spki',format:'pem'})}]})});
   const claimId='a'.repeat(48);
-  const content='ad_network=123&ad_unit=1234567890&custom_data='+claimId+'&reward_amount=25&reward_item=coins&timestamp='+day+'&transaction_id=transaction_fixture';
+  const content='ad_network=123&ad_unit=1234567890&custom_data='+claimId+'&reward_amount=50&reward_item=coins&timestamp='+day+'&transaction_id=transaction_fixture';
   const signature=sign('sha256',Buffer.from(content),privateKey).toString('base64url');
   const url='/api/admob-ssv?'+content+'&signature='+signature+'&key_id='+keyId;
-  assert.deepEqual(await verifyAdMobCallback(url,mockFetch,day),{claimId,transactionId:'transaction_fixture',timestamp:day,adUnit:'1234567890'});
-  await assert.rejects(()=>verifyAdMobCallback(url.replace('reward_amount=25','reward_amount=2500'),mockFetch,day),/signature/);
+  assert.deepEqual(await verifyAdMobCallback(url,mockFetch,day),{claimId,transactionId:'transaction_fixture',timestamp:day,rewardCoins:50,adUnit:'1234567890'});
+  await assert.rejects(()=>verifyAdMobCallback(url.replace('reward_amount=50','reward_amount=5000'),mockFetch,day),/signature/);
   await assert.rejects(()=>verifyAdMobCallback(url+'&user_id=other',mockFetch,day),/signature/);
+  const probe=content.replace(claimId,'lumora-ssv-verification');
+  const probeSignature=sign('sha256',Buffer.from(probe),privateKey).toString('base64url');
+  assert.equal((await verifyAdMobCallback('/api/admob-ssv?'+probe+'&signature='+probeSignature+'&key_id='+keyId,mockFetch,day)).claimId,'lumora-ssv-verification');
 });
 
 function fakeDb(initial) {
@@ -123,28 +147,44 @@ function fakeDb(initial) {
   }};
 }
 
+test('the signed dashboard verification claim can confirm setup without accessing a wallet',async()=>{
+  const env={LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
+  const event={claimId:'lumora-ssv-verification',transactionId:'dashboard-probe',timestamp:day,rewardCoins:50,adUnit:'1234567890'};
+  assert.deepEqual(await creditVerifiedReward(null,event,env,day),{credited:false,verification:true});
+  await assert.rejects(()=>creditVerifiedReward(null,{...event,adUnit:'unknown'},env,day),/configuration/);
+});
+
 test('a verified reward credits the protected wallet once and cannot be replayed across accounts',async()=>{
   const claimId='b'.repeat(48);
-  const fixture={uid:'owner',unit,createdAt:day-1000,expiresAt:day+1000,credited:false};
+  const fixture={uid:'owner',unit,createdAt:day-1000,expiresAt:day+1000,rewardCoins:50,credited:false};
   const db=fakeDb({'launch_accounts/owner':{eligible:true,adsAdultEligible:true},'usernames/learner':{uid:'owner'},'prefs/learner':{ownerUid:'owner',coins:50},
     ['monetizationRewardRequests/'+claimId]:fixture});
-  const event={claimId,transactionId:'unique-google-transaction',timestamp:day,adUnit:'1234567890'};
+  const event={claimId,transactionId:'unique-google-transaction',timestamp:day,rewardCoins:50,adUnit:'1234567890'};
   const env={LUMORA_ENABLE_PRODUCTION_ADS:'true',LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
   await assert.rejects(()=>creditVerifiedReward(db,{...event,adUnit:'wrong'},env,day),/match/);
+  await assert.rejects(()=>creditVerifiedReward(db,{...event,rewardCoins:25},env,day),/amount/);
   const [first,duplicate]=await Promise.all([creditVerifiedReward(db,event,env,day),creditVerifiedReward(db,event,env,day)]);
-  assert.equal(first.credited,true);assert.equal(duplicate.duplicate,true);assert.equal(db.records.get('prefs/learner').coins,75);
+  assert.equal(first.credited,true);assert.equal(duplicate.duplicate,true);assert.equal(db.records.get('prefs/learner').coins,100);
   const otherClaim='c'.repeat(48);db.records.set('monetizationRewardRequests/'+otherClaim,{...fixture,credited:false});
   assert.equal((await creditVerifiedReward(db,{...event,claimId:otherClaim},env,day)).duplicate,true);
-  assert.equal(db.records.get('prefs/learner').coins,75);
+  assert.equal(db.records.get('prefs/learner').coins,100);
+  const legacyClaim='d'.repeat(48);
+  const {rewardCoins,...legacyFixture}=fixture;
+  db.records.set('monetizationRewardRequests/'+legacyClaim,legacyFixture);
+  await creditVerifiedReward(db,{...event,claimId:legacyClaim,transactionId:'legacy',rewardCoins:25},env,day);
+  assert.equal(db.records.get('prefs/learner').coins,125);
 });
 
 test('reward requests require a real eligible adult and are rate limited before any callback',async()=>{
   const db=fakeDb({'launch_accounts/owner':{eligible:true,adsAdultEligible:true},'usernames/learner':{uid:'owner'}});
   const env={LUMORA_ENABLE_PRODUCTION_ADS:'true',LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
   const input={action:'beginReward',mode:'production',platform:'ios',uid:'different-user'};
-  const result=await resolveMonetization(db,{uid:'owner'},input,env,day);
+  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day,async()=>({active:true})),/unavailable/);
+  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day,async()=>null),/unavailable/);
+  const result=await resolveMonetization(db,{uid:'owner'},input,env,day,freeAccount);
+  assert.equal(result.rewardCoins,50);
   assert.equal(db.records.get('monetizationRewardRequests/'+result.claimId).uid,'owner');
-  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+1000),/limit/);
+  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+1000,freeAccount),/limit/);
   db.records.set('launch_accounts/owner',{eligible:true,adsAdultEligible:false});
-  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+600000),/unavailable/);
+  await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+600000,freeAccount),/unavailable/);
 });

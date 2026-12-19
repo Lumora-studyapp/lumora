@@ -15,14 +15,10 @@ function subscriptionAccess(subscriptions) {
   };
 }
 
-// The environment is a server-side decision; test and production never share a customer ID.
-async function readRevenueCatPremium(uid, mode, env = process.env, fetcher = fetch) {
-  if (mode === 'test' && env.LUMORA_ALLOW_TEST_MONETIZATION !== 'true') return null;
+async function readSubscriptions(customerId, environment, env, fetcher) {
   const project = env.LUMORA_REVENUECAT_PROJECT_ID;
   const secret = env.LUMORA_REVENUECAT_SECRET_KEY;
-  if (!project || !secret) return null;
-  const path = '/v2/projects/' + encodeURIComponent(project) + '/customers/' + encodeURIComponent(billingCustomerId(uid, mode)) + '/subscriptions';
-  const environment = mode === 'test' ? 'sandbox' : 'production';
+  const path = '/v2/projects/' + encodeURIComponent(project) + '/customers/' + encodeURIComponent(customerId) + '/subscriptions';
   let next = 'https://api.revenuecat.com' + path + '?environment=' + environment + '&limit=100';
   const signal = AbortSignal.timeout(8000);
   const subscriptions = [];
@@ -33,7 +29,7 @@ async function readRevenueCatPremium(uid, mode, env = process.env, fetcher = fet
     url.searchParams.set('environment', environment);
     seen.add(url.href);
     const response = await fetcher(url, { headers:{ Authorization:'Bearer ' + secret }, signal });
-    if (response.status === 404 && subscriptions.length === 0) return { active:false, expiresAt:null, renewing:false };
+    if (response.status === 404 && seen.size === 1) return { active:false, expiresAt:null, renewing:false };
     if (!response.ok) throw new Error('RevenueCat subscription service unavailable');
     const data = await response.json();
     if (!Array.isArray(data.items)) throw new Error('Invalid RevenueCat response');
@@ -41,6 +37,21 @@ async function readRevenueCatPremium(uid, mode, env = process.env, fetcher = fet
     next = data.next_page;
   }
   return subscriptionAccess(subscriptions);
+}
+
+// Test builds use separate customer IDs. The actual App Store review build
+// may use a store sandbox receipt with its regular Firebase UID.
+async function readRevenueCatPremium(uid, mode, env = process.env, fetcher = fetch) {
+  const testEnabled = env.LUMORA_ALLOW_TEST_MONETIZATION === 'true';
+  if (!env.LUMORA_REVENUECAT_PROJECT_ID || !env.LUMORA_REVENUECAT_SECRET_KEY || (mode === 'test' && !testEnabled)) return null;
+  const customerId = billingCustomerId(uid, mode);
+  const environment = mode === 'test' ? 'sandbox' : 'production';
+  const premium = await readSubscriptions(customerId, environment, env, fetcher);
+  if (mode === 'production' && !premium.active && testEnabled &&
+      (env.LUMORA_REVENUECAT_SANDBOX_UIDS || '').split(',').map(id => id.trim()).includes(uid)) {
+    return readSubscriptions(customerId, 'sandbox', env, fetcher);
+  }
+  return premium;
 }
 
 module.exports = { PREMIUM_ENTITLEMENT, billingCustomerId, subscriptionAccess, readRevenueCatPremium };

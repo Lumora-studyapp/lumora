@@ -1,1 +1,1 @@
-# Lumora's authorized AdMob publisher will be declared here when configured.
+google.com, pub-6557740185513583, DIRECT, f08c47fec0942fa0

@@ -36,9 +36,10 @@ function withTimeout(promise, milliseconds) {
 }
 
 async function requestConsent(sdk, canPresent) {
-  const {AdMob, AdmobConsentStatus} = sdk;
+  const {AdMob} = sdk;
+  await consentRefresh;
   let consent = await withTimeout(AdMob.requestConsentInfo({tagForUnderAgeOfConsent:false}), 10_000);
-  if (consent.status === AdmobConsentStatus.REQUIRED && consent.isConsentFormAvailable && canPresent()) {
+  if (consent.isConsentFormAvailable && canPresent()) {
     presenting = true;
     try { consent = await AdMob.showConsentForm(); }
     finally { presenting = false; }
@@ -46,9 +47,21 @@ async function requestConsent(sdk, canPresent) {
   return consent;
 }
 
+// Request UMP status on launch once the signed-in account is approved for
+// advertising. A required form is presented only at the safe ad entry point.
+let consentRefresh;
+export function refreshAdConsent() {
+  if (!consentRefresh) {
+    consentRefresh = import('@capacitor-community/admob').then(({AdMob}) =>
+      withTimeout(AdMob.requestConsentInfo({tagForUnderAgeOfConsent:false}), 10_000)
+    ).catch(() => { consentRefresh = null; });
+  }
+  return consentRefresh;
+}
+
 async function ensureAds(sdk, testing, canPresent) {
   const consent = await requestConsent(sdk, canPresent);
-  if (!consent.canRequestAds || consent.status === sdk.AdmobConsentStatus.UNKNOWN || !canPresent()) return false;
+  if (!consent.canRequestAds || [sdk.AdmobConsentStatus.UNKNOWN, sdk.AdmobConsentStatus.REQUIRED].includes(consent.status) || !canPresent()) return false;
   if (!initialized) {
     await withTimeout(sdk.AdMob.initialize({initializeForTesting:testing, tagForChildDirectedTreatment:false,
       tagForUnderAgeOfConsent:false, maxAdContentRating:sdk.MaxAdContentRating.General}), 35_000);

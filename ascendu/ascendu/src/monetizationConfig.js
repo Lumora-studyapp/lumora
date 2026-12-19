@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const PREMIUM_ENTITLEMENT = 'lumora_premium';
-export const BONUS_COINS = 25;
+export const BONUS_COINS = 50;
 const buildInfo = registerPlugin('LumoraBuildInfo');
 const SAMPLE_PUBLISHER = 'ca-app-pub-3940256099942544';
 const DEMO_ADS = {
@@ -26,6 +26,7 @@ export function selectMonetizationConfig(platform, native, env = {}) {
     settings.mode = 'sandbox';
     settings.backendMode = 'test';
     settings.apiKey = storeKey;
+    if (native.adMobAppId === DEMO_ADS[platform].appId) settings.ads = {...DEMO_ADS[platform], testing:true};
   } else if (requested === 'production' && native.debug === false) {
     settings.mode = 'production';
     if (validStoreKey) settings.apiKey = storeKey;
@@ -36,7 +37,7 @@ export function selectMonetizationConfig(platform, native, env = {}) {
     const publisher = expectedAppId?.split('~')[0];
     const validUnit = id => /^ca-app-pub-\d{16}\/\d{10}$/.test(id || '') && id.startsWith(publisher + '/');
     if (env.VITE_LUMORA_ENABLE_PRODUCTION_ADS === 'true' && /^ca-app-pub-\d{16}~\d{10}$/.test(expectedAppId || '') &&
-      native.adMobAppId === expectedAppId && publisher !== SAMPLE_PUBLISHER && validUnit(rewarded) && validUnit(interstitial)) {
+      native.adMobAppId === expectedAppId && publisher !== SAMPLE_PUBLISHER && validUnit(rewarded) && validUnit(interstitial) && rewarded !== interstitial) {
       settings.ads = {appId:expectedAppId, rewarded, interstitial, testing:false};
     }
   }

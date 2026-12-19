@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import DialogCloseButton from './DialogCloseButton.jsx';
 import SlideOut from './SlideOut.jsx';
+import {AgeField} from './LaunchSafety.jsx';
 import './premium.css';
 
 export default function PremiumPanel({billing,onClose,canGoBack=false}) {
@@ -32,7 +33,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
           <div><h2 id="lumora-premium-title">Lumora Premium</h2><p className="lumora-premium-intro">More focus. More room to study together.</p></div>
         </div>
         <ul className="lumora-premium-benefits">
-          <li>No automatic ads</li><li>Create and join unlimited study groups</li><li>Host up to 100 members per group</li>
+          <li>No ads</li><li>Create and join unlimited study groups</li><li>Host up to 100 members per group</li>
         </ul>
         {billing.premium ? <div className="lumora-premium-active" role="status">
           <strong>Premium is active</strong>
@@ -53,7 +54,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
           {activePlan&&<button className="lumora-premium-primary" type="button" disabled={!billing.purchasesAvailable||billing.working} onClick={()=>billing.buy(activePlan.id)}>
             Continue with {activePlan.name.toLowerCase()} · {activePlan.pkg.product.priceString}
           </button>}
-          {activePlan&&<p className="lumora-premium-note">Subscriptions renew automatically unless cancelled through your store before renewal.</p>}
+          {activePlan&&<p className="lumora-premium-note">Payment is charged to your store account. The subscription renews automatically unless cancelled at least 24 hours before the current period ends. Manage or cancel in your store settings.</p>}
         </>}
         <div className="lumora-premium-links">
           {billing.nativeStore&&<button type="button" disabled={billing.working} onClick={billing.restore}>Restore purchases</button>}
@@ -62,15 +63,59 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
           {!billing.premium&&billing.plans.length>0&&billing.purchasesAvailable&&<button type="button" disabled={billing.working} onClick={billing.paywall}>View store offers</button>}
           <button type="button" disabled={billing.working} onClick={billing.refresh}>Refresh status</button>
         </div>
-        {billing.adsAvailable&&<div className="lumora-premium-reward">
-          <h3>Bonus coins</h3>
-          <p>{billing.testing?'Preview a rewarded video using a test ad.':'Watch an optional video to earn '+billing.bonusCoins+' coins. Rewards are verified before they are added.'}</p>
-          <button type="button" disabled={billing.working} onClick={billing.showReward}>{billing.testing?'Play test video':'Watch video · +'+billing.bonusCoins+' coins'}</button>
-          <button type="button" className="lumora-premium-text" disabled={billing.working} onClick={billing.privacyOptions}>Advertising privacy choices</button>
-        </div>}
+        {billing.adsAvailable&&<RewardOffer billing={billing}/>}
+        {billing.adsPrivacyAvailable&&<AdPrivacyLinks billing={billing}/>}
         {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}
         {billing.message&&<p role="status" className="lumora-premium-message">{billing.message}</p>}
-        <div className="lumora-premium-legal"><a href="/?privacy-policy">Privacy policy</a><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></div>
+        <div className="lumora-premium-legal"><a href="https://lumora-one.vercel.app/privacy" target="_blank" rel="noreferrer">Privacy policy</a><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></div>
+      </div>
+    </SlideOut>
+  </div>;
+}
+
+function AdPrivacyLinks({billing}) {
+  return <div className="lumora-premium-links">
+    <button type="button" className="lumora-premium-text" disabled={billing.working} onClick={billing.privacyOptions}>Advertising privacy choices</button>
+    <a className="lumora-premium-text" href="mailto:lumora.studyapp@gmail.com?subject=Report%20an%20advertisement">Report an inappropriate ad</a>
+  </div>;
+}
+
+function RewardOffer({billing}) {
+  return <div className="lumora-premium-reward">
+    <h3>Bonus coins</h3>
+    <p>{billing.testing ? 'Preview a rewarded video using a test ad. Test videos do not add coins.' : 'Watch an optional video to earn '+billing.bonusCoins+' coins. Rewards are added after verification.'}</p>
+    <button type="button" className="lumora-premium-primary" disabled={billing.working} onClick={billing.showReward}>
+      {billing.testing ? 'Play test video' : 'Watch video · +'+billing.bonusCoins+' coins'}
+    </button>
+  </div>;
+}
+
+export function CoinRewardsPanel({billing, coins, onClose}) {
+  const [birthDate,setBirthDate] = useState('');
+  const needsAge = billing.adsConfigured && billing.premiumKnown && !billing.premium && billing.server?.adult === null;
+  return <div className="lumora-premium-overlay" onClick={()=>{if(!billing.working)onClose();}}>
+    <SlideOut className="lumora-premium-sheet" aria-labelledby="lumora-coins-title" onDismiss={onClose} dismissDisabled={billing.working}>
+      <header className="lumora-premium-header lumora-sheet-header">
+        <span>Coins</span>
+        <DialogCloseButton aria-label="Close coins" disabled={billing.working} onClick={onClose}/>
+      </header>
+      <div className="lumora-premium-body">
+        <div className="lumora-premium-hero">
+          <span className="lumora-premium-emblem" aria-hidden="true">🪙</span>
+          <div><h2 id="lumora-coins-title">{coins.toLocaleString()} coins</h2><p className="lumora-premium-intro">Your coin balance</p></div>
+        </div>
+        <div className="lumora-coin-rewards">
+          {billing.adsAvailable ? <RewardOffer billing={billing}/> :
+            needsAge ? <form onSubmit={event=>{event.preventDefault();void billing.confirmAdvertisingAge(birthDate);setBirthDate('');}}>
+              <p className="lumora-premium-note">Confirm your age to check whether optional rewarded videos are available to your account.</p>
+              <AgeField value={birthDate} onChange={setBirthDate}/>
+              <button type="submit" className="lumora-premium-primary" disabled={!birthDate||billing.working}>Check eligibility</button>
+            </form> :
+            <p className="lumora-premium-note">{billing.premium ? 'Your Premium account is ad-free.' : billing.loading ? 'Checking reward availability…' : 'Rewarded videos are currently unavailable for this account.'}</p>}
+          {billing.adsPrivacyAvailable&&<AdPrivacyLinks billing={billing}/>}
+          {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}
+          {billing.message&&<p role="status" className="lumora-premium-message">{billing.message}</p>}
+        </div>
       </div>
     </SlideOut>
   </div>;

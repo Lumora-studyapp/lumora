@@ -97,6 +97,10 @@ workflows:
         LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
         LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE: LumoraLIVE
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+        LUMORA_IOS_ADMOB_APP_ID: ca-app-pub-6557740185513583~1936750119
+        VITE_LUMORA_ADMOB_IOS_APP_ID: ca-app-pub-6557740185513583~1936750119
+        VITE_LUMORA_ADMOB_IOS_REWARDED_ID: ca-app-pub-6557740185513583/2768284352
+        VITE_LUMORA_ADMOB_IOS_INTERSTITIAL_ID: ca-app-pub-6557740185513583/9714992770
       node: 24
       xcode: latest
     scripts:
@@ -105,11 +109,17 @@ workflows:
         script: |
           set -eu
           node scripts/check-ios-config.mjs
-          # This beta uses local study saving while Firebase billing is disabled.
-          export VITE_LUMORA_LAUNCH_FUNCTIONS=false
+          # Release builds use real Apple products; sandbox uses demo AdMob units.
+          export VITE_LUMORA_LAUNCH_FUNCTIONS="${VITE_LUMORA_LAUNCH_FUNCTIONS:-false}"
           export VITE_LUMORA_MONETIZATION_MODE="${VITE_LUMORA_MONETIZATION_MODE:-off}"
-          if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then export VITE_LUMORA_MONETIZATION_MODE=off; fi
+          if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then
+            echo "Use sandbox for signed TestFlight builds, or test for the simulator workflow."
+            exit 1
+          fi
           export VITE_LUMORA_REVENUECAT_TEST_KEY=""
+          if [ "$VITE_LUMORA_MONETIZATION_MODE" = sandbox ]; then
+            export LUMORA_IOS_ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
+          fi
           npm ci
           npm run ios:configure -- --required
           npm run ios:monetization
