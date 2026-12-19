@@ -6388,7 +6388,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
 // no way to drag past it — the constraint is physically self-evident rather
 // than something you find out via an error message. Scoped to the last
 // SESSION_EDIT_WINDOW_DAYS and excludes admin-set sessions (shown read-only).
-function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
+function MySessionsPanel({ user, history, queueRows, subjects, onEdit, onClose, onBack }) {
   const [openTs, setOpenTs] = useState(null); // which session's editor is expanded
   const [draftMin, setDraftMin] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -6396,9 +6396,13 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
   const showT = m => { setToast(m); setTimeout(()=>setToast(null), 2400); };
 
   const cutoff = Date.now() - SESSION_EDIT_WINDOW_DAYS*24*3600*1000;
-  const recent = (history||[])
-    .filter(s => s.ts >= cutoff)
-    .sort((a,b) => b.ts - a.ts);
+  const saved = history || [];
+  const syncedIds = new Set(saved.map(session => session.sessionId));
+  const recent = [
+    ...saved.filter(session => session.ts >= cutoff),
+    ...queueRows.filter(({entry}) => !syncedIds.has(entry.sessionId))
+      .map(({entry,error}) => ({...entry, ts:entry.startTs, local:true, syncError:error})),
+  ].sort((a,b) => b.ts - a.ts);
 
   const subjFor = id => subjects.find(x=>x.id===id) || { emoji:"📘", label:"Session", color:"#56B68B" };
   const dayLabel = ts => {
@@ -6441,7 +6445,7 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
             {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <h3 style={ms.title}>My Sessions</h3>
-              <div style={ms.subtitle}>Fix a session that ran too long — last {SESSION_EDIT_WINDOW_DAYS} days only</div>
+              <div style={ms.subtitle}>View your saved study sessions</div>
             </div>
           </div>
           {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close my sessions"/>}
@@ -6449,25 +6453,28 @@ function MySessionsPanel({ user, history, subjects, onEdit, onClose, onBack }) {
         {toast && <div style={ms.toast}>{toast}</div>}
 
         {recent.length===0 ? (
-          <div style={ms.empty}>No sessions in the last {SESSION_EDIT_WINDOW_DAYS} days yet.</div>
+          <div style={ms.empty}>No recent study sessions yet.</div>
         ) : (
           <div style={ms.list}>
             {recent.map(s => {
               const subj = subjFor(s.subject);
-              const isOpen = openTs === s.ts;
+              const readOnly = s.local || s.admin;
+              const isOpen = !readOnly && openTs === s.ts;
+              const Row = readOnly ? "div" : "button";
               const minMin = 1, maxMin = Math.floor(s.secs/60);
               return (
-                <div key={s.ts} style={ms.card} className="sg-card-anim">
-                  <button style={ms.row} onClick={()=> s.admin ? null : (isOpen ? setOpenTs(null) : openEditor(s))}
-                    disabled={s.admin}>
+                <div key={s.sessionId || s.ts} style={ms.card} className="sg-card-anim">
+                  <Row style={readOnly?{...ms.row,cursor:"default"}:ms.row}
+                    {...(!readOnly && {type:"button",onClick:()=>isOpen ? setOpenTs(null) : openEditor(s)})}>
                     <span style={{...ms.icon, background:(subj.color||"#56B68B")+"22"}}>{subj.emoji}</span>
                     <span style={{flex:1,textAlign:"left"}}>
                       <span style={ms.subjLabel}>{subj.label}{s.edited && <span style={ms.editedTag}>edited</span>}{s.admin && <span style={ms.adminTag}>🛠 admin</span>}</span>
                       <span style={ms.when}>{dayLabel(s.ts)} · {timeLabel(s.ts)}</span>
+                      {s.local&&<span style={ms.when}>{s.syncError || (LAUNCH_SERVICES_ENABLED ? "Pending sync" : "Saved on this device")}</span>}
                     </span>
                     <span style={ms.dur}>{fmtMins(s.secs)}</span>
-                    {!s.admin && <span style={ms.chev}>{isOpen?"︿":"›"}</span>}
-                  </button>
+                    {!readOnly && <span style={ms.chev}>{isOpen?"︿":"›"}</span>}
+                  </Row>
 
                   {isOpen && (
                     <div style={ms.editor} className="sg-view-anim">
@@ -7340,7 +7347,7 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
   const items = [
     { icon:"🎨", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
     { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
-    { icon:"📝", label:"My Sessions",   sub:"Fix an over-recorded session", onClick:onSessions },
+    { icon:"📝", label:"My Sessions",   sub:"View your saved sessions", onClick:onSessions },
     ...(isAdmin ? [{ icon:"🛠", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
   ];
   const accountItems = [
@@ -10423,7 +10430,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     sessionStartRef.current=null;
     activeTaskRef.current=null;
     if(saveResult.queued){
-      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
+      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,adSessionId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
       return;
     }
     setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
@@ -11428,11 +11435,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setSignOutRequest(null);
     }}
   />;
-  const pendingPanel=queueRows.length>0&&<details><summary>{queueRows.length} saved on this iPhone</summary>{!LAUNCH_SERVICES_ENABLED&&<p>This build saves locally. Account sync requires a sync-enabled build.</p>}{queueRows.map(({entry,error})=><p key={entry.sessionId}>{new Date(entry.startTs).toLocaleString()} · {fmtMins(entry.secs)} · {error||"Pending sync"}</p>)}<button onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry sync</button></details>;
   if(authReady&&user&&offlineStudy&&!running&&!paused)return <main className="setup-review"><h1>Offline study</h1>
     {showNotificationSettings&&<NotificationSettings notifications={notifications} onClose={closeNotificationSettings}/>}<label>Subject <select value={subject} onChange={e=>setSubject(e.target.value)}>{subjects.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     <label>Timer <select value={timerStyle==="pomodoro"?"pomodoro":mode} onChange={e=>{setTimerStyle(e.target.value==="pomodoro"?"pomodoro":"standard");setMode(e.target.value==="stopwatch"?"stopwatch":"timer");}}><option value="stopwatch">Stopwatch</option><option value="timer">Countdown</option><option value="pomodoro">Pomodoro</option></select></label>
-    {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button>{pendingPanel}<p role="status">{toast}</p>{nativeNotificationsAvailable&&<button type="button" onClick={()=>setShowNotificationSettings(true)}>Notifications</button>}<button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
+    {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button><button type="button" onClick={()=>setShowSessions(true)}>My Sessions</button>
+    {showSessions&&<MySessionsPanel user={user} history={[]} queueRows={queueRows} subjects={subjects} onClose={()=>setShowSessions(false)}/>}
+    <p role="status">{toast}</p>{nativeNotificationsAvailable&&<button type="button" onClick={()=>setShowNotificationSettings(true)}>Notifications</button>}<button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
   if(ageGate)return <><AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={requestAuthSignOut}/>{signOutConfirmation}</>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
@@ -11536,7 +11544,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(origin)requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
       }}/>}
       {signOutConfirmation}
-      {pendingPanel}
       {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
         onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
         onEdit={item=>setSubjectDialog({page:"edit",subject:item})}
@@ -11574,7 +11581,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
         onClose={()=>setProfileSelection(null)}
       />}
-      {showSessions&&<MySessionsPanel user={user} history={history} subjects={subjects} onEdit={handleSessionEdited}
+      {showSessions&&<MySessionsPanel user={user} history={history} queueRows={queueRows} subjects={subjects} onEdit={handleSessionEdited}
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
       {showNotificationSettings&&<NotificationSettings notifications={notifications} onClose={closeNotificationSettings}/>}
@@ -11731,7 +11738,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </div>
 
                 {timerStyle==="pomodoro"&&<details className="lumora-pomodoro-settings">
-                  <summary>Pomodoro settings</summary>
+                  <summary>
+                    <span className="lumora-pomodoro-settings-icon" aria-hidden="true">⚙</span>
+                    <span>Pomodoro settings</span>
+                    <span className="lumora-pomodoro-settings-chevron" aria-hidden="true"/>
+                  </summary>
                   <section style={S.pomodoroSetup} aria-label="Pomodoro settings">
                     <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
                       {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}

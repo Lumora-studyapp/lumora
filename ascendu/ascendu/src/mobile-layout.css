@@ -278,19 +278,47 @@ button.lumora-dialog-close {
   border-radius: 12px !important;
 }
 .lumora-pomodoro-settings { margin: 0 0 8px; }
-.lumora-pomodoro-settings summary {
+.lumora-pomodoro-settings > summary {
   box-sizing: border-box;
-  min-height: 40px;
-  width: fit-content;
-  padding: 10px 12px;
-  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 6px 12px;
+  list-style: none;
+  border: 1px solid var(--sg-theme-border, #e5dced);
+  border-radius: 12px;
   background: var(--sg-theme-panel-solid, #f6f0fa);
   color: var(--sg-theme-text, #392b42);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
-.lumora-pomodoro-settings[open] summary { margin-bottom: 6px; }
+.lumora-pomodoro-settings > summary::-webkit-details-marker { display: none; }
+.lumora-pomodoro-settings > summary:focus-visible {
+  outline: 2px solid var(--sg-theme-accent, #7958aa);
+  outline-offset: 2px;
+}
+.lumora-pomodoro-settings-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--sg-theme-neutral, #fff);
+  color: var(--sg-theme-accent-strong, #624481);
+  font-size: 16px;
+}
+.lumora-pomodoro-settings-chevron {
+  margin-inline-start: auto;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.lumora-pomodoro-settings[open] > summary { margin-bottom: 6px; }
+.lumora-pomodoro-settings[open] .lumora-pomodoro-settings-chevron { transform: rotate(225deg); }
 .lumora-subject-toolbar {
   display: flex;
   align-items: start;
