@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { googleClientSettings } from "../scripts/configure-ios-google.mjs";
 
-import { checkSigningPair, checkSigningProfile, ipaEntries } from "../scripts/check-ios-signing.mjs";
+import { checkSigningPair, checkSigningProfile, ipaEntries, selectProfile } from "../scripts/check-ios-signing.mjs";
 
 const config = {
   BUNDLE_ID: "com.lumorastudy.app",
@@ -44,6 +44,18 @@ const checkProfile = profile => checkSigningProfile(profile, profileName, Date.p
 
 test("accept the configured App Store profile for the new iOS bundle ID", () => {
   checkProfile(signingProfile);
+});
+
+test("resolve a Codemagic reference to the unique Apple profile for the exact bundle ID", () => {
+  const app = {...signingProfile, UUID:"app-profile"};
+  const alternative = {...app, Name:"Other profile", UUID:"other-profile"};
+  const sibling = {...app, Name:"Lumora_iOS_Production_2026", UUID:"sibling-profile", Entitlements:{
+    ...app.Entitlements, "application-identifier":"EXAMPLETEAM.com.lumorastudy.app.LiveActivity",
+  }};
+  assert.equal(selectProfile([sibling, app, {...app}], sibling.Name, config.BUNDLE_ID), app);
+  assert.equal(selectProfile([alternative, app], app.Name, config.BUNDLE_ID), app);
+  assert.throws(() => selectProfile([alternative, app], sibling.Name, config.BUNDLE_ID), /Could not select/);
+  assert.throws(() => selectProfile([sibling], sibling.Name, config.BUNDLE_ID), /Could not select/);
 });
 
 test("reject an incorrect, expired or device-specific signing profile", () => {

@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import plist from "plist";
 import ids from "../native-app-ids.json" with { type: "json" };
 
+function profileAuthorizes(profile, bundleId) {
+  return profile.ApplicationIdentifierPrefix?.some(prefix =>
+    profile.Entitlements?.["application-identifier"] === `${prefix}.${bundleId}`);
+}
+
 export function checkSigningProfile(profile, name, now = Date.now(), bundleId = ids.ios) {
   assert.equal(profile.Name, name, "Wrong Apple provisioning profile");
   const entitlements = profile.Entitlements ?? {};
-  assert.ok(profile.ApplicationIdentifierPrefix?.some(prefix =>
-    entitlements["application-identifier"] === `${prefix}.${bundleId}`),
-  `Provisioning profile must authorize ${bundleId}`);
+  assert.ok(profileAuthorizes(profile, bundleId), `Provisioning profile must authorize ${bundleId}`);
   const team = entitlements["com.apple.developer.team-identifier"];
   assert.ok(team && profile.TeamIdentifier?.includes(team), "Invalid Apple signing team");
   assert.ok(entitlements["get-task-allow"] === false && !profile.ProvisionedDevices && !profile.ProvisionsAllDevices,
@@ -52,16 +55,16 @@ function installedProfiles() {
   });
 }
 
-function selectProfile(profiles, name, bundleId) {
-  const matching = profiles.filter(profile => profile.Name === name &&
-    profile.ApplicationIdentifierPrefix?.some(prefix =>
-      profile.Entitlements?.["application-identifier"] === `${prefix}.${bundleId}`))
+export function selectProfile(profiles, name, bundleId) {
+  const matching = profiles.filter(profile => profileAuthorizes(profile, bundleId))
     .sort((a, b) => Date.parse(b.ExpirationDate) - Date.parse(a.ExpirationDate));
-  if (!matching.length) {
-    const available = profiles.map(profile => `${profile.Name} (${profile.Entitlements?.["application-identifier"] ?? "no App ID"})`).join(", ");
-    throw new Error(`Install the App Store provisioning profile "${name}" for ${bundleId}. Installed profiles: ${available || "none"}.`);
-  }
-  return matching[0];
+  const named = matching.find(profile => profile.Name === name);
+  if (named) return named;
+  // Codemagic can give an uploaded profile a reference name distinct from its Apple name.
+  const unique = new Set(matching.map(profile => profile.UUID || profile));
+  if (unique.size === 1) return matching[0];
+  const available = matching.map(profile => profile.Name).join(", ");
+  throw new Error(`Could not select App Store profile "${name}" for ${bundleId}. Matching bundle ID profiles: ${available || "none"}.`);
 }
 
 export function ipaEntries(entries) {
@@ -100,13 +103,15 @@ function checkIPA(file, names) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const names = {app:process.env.LUMORA_IOS_PROVISIONING_PROFILE, extension:process.env.LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE};
-  assert.ok(names.app && names.extension, "Set both Lumora App Store provisioning profile names.");
-  const [mode, file] = process.argv.slice(2);
+  const [mode, file, exportOptions] = process.argv.slice(2);
   if (mode === "prepare" && file) {
+    const appName = process.env.LUMORA_IOS_PROVISIONING_PROFILE;
+    const extensionName = process.env.LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE;
+    assert.ok(appName && extensionName, "Set both Lumora App Store provisioning profile names.");
     const profiles = installedProfiles();
-    const app = selectProfile(profiles, names.app, ids.ios);
-    const extension = selectProfile(profiles, names.extension, ids.iosLiveActivity);
+    const app = selectProfile(profiles, appName, ids.ios);
+    const extension = selectProfile(profiles, extensionName, ids.iosLiveActivity);
+    const names = {app:app.Name, extension:extension.Name};
     const teamID = checkSigningPair(app, extension, names);
     writeFileSync(file, plist.build({
       method:"app-store-connect", signingStyle:"manual", signingCertificate:"Apple Distribution", teamID,
@@ -114,10 +119,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       manageAppVersionAndBuildNumber:false,
     }));
     console.log(teamID);
-  } else if (mode === "verify-ipa" && file) {
-    checkIPA(resolve(file), names);
+  } else if (mode === "verify-ipa" && file && exportOptions) {
+    const {provisioningProfiles} = plist.parse(readFileSync(exportOptions, "utf8"));
+    checkIPA(resolve(file), {app:provisioningProfiles[ids.ios], extension:provisioningProfiles[ids.iosLiveActivity]});
     console.log("Verified the signed app and Live Activity profiles in the IPA.");
   } else {
-    throw new Error("Use check-ios-signing.mjs prepare <export options plist> or verify-ipa <IPA>.");
+    throw new Error("Use check-ios-signing.mjs prepare <export options plist> or verify-ipa <IPA> <export options plist>.");
   }
 }
