@@ -10,6 +10,16 @@ const scopes = ['https://www.googleapis.com/auth/cloud-platform'];
 let services;
 export async function accountServices() {
   if (services) return services;
+  if (process.env.LUMORA_LOCAL_FULL_PREVIEW === '1') {
+    if (process.env.VERCEL || process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9099' ||
+        process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080') {
+      throw new Error('Full preview requires the local Auth and Firestore emulators');
+    }
+    const projectId = 'demo-lumora-preview';
+    const app = initializeApp({ projectId }, 'lumora-full-preview');
+    services = { auth: getAuth(app), db: new Firestore({ projectId }) };
+    return services;
+  }
   const teamProject = 'prj_e6WAAhVaPnzDk3BVgFEFewPdM8Hx';
   // Routing only. Google's token exchange authenticates the project and deployment.
   let project = process.env.VERCEL_PROJECT_ID;

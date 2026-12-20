@@ -413,6 +413,9 @@ export default defineConfig({
     name: 'lumora-local-account-api',
     apply: 'serve',
     configureServer(server) {
+      if (server.config.mode === "full-preview" && (process.env.LUMORA_LOCAL_FULL_PREVIEW !== "1" || process.env.VERCEL || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099" || process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080")) {
+        throw new Error("full-preview requires the isolated local Firebase emulators");
+      }
       server.middlewares.use('/api/account', async (req,res,next) => {
         try {
           const {default: account} = await import('./api/account.js');
@@ -443,6 +446,7 @@ export default defineConfig({
   optimizeDeps: { entries: ["index.html"] },
   build: {
     target: ["es2020", "safari15"],
+    manifest: 'lumora-bundle-manifest.json',
     copyPublicDir: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {

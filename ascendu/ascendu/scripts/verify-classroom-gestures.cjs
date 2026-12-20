@@ -1,10 +1,13 @@
-const {chromium}=require('C:/Users/VSAN7/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium}=require(process.env.LUMORA_PLAYWRIGHT_PATH || 'playwright');
 const assert=require('node:assert/strict');
 (async()=>{
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const origin=new URL(process.env.LUMORA_PREVIEW_URL || 'http://127.0.0.1:5173');
+  assert.ok(['127.0.0.1','localhost'].includes(origin.hostname),'Expected a local preview server');
+  const browser=await chromium.launch({channel:process.env.LUMORA_BROWSER_CHANNEL || 'msedge',headless:true});
   try {
     const page=await browser.newPage({viewport:{width:493,height:632},hasTouch:true});
-    await page.goto('http://localhost:5173/scripts/stage-preview.html');
+    await page.route(url=>url.origin!==origin.origin,route=>route.abort());
+    await page.goto(new URL('/scripts/stage-preview.html',origin).href);
     await page.waitForSelector('.sg-stage-badge');
     await page.evaluate(async()=>{
       window.unmount();
