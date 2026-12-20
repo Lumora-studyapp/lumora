@@ -39,6 +39,7 @@ import {sessionPresenceSnapshot} from "./presenceSession.js";
 import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
 import StatsPage from "./StatsDashboard.jsx";
 import {canSaveSession} from "./sessionDuration.js";
+import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence} from "./taskRecurrence.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
@@ -1310,6 +1311,7 @@ export const APP_CSS = `
 .sg-task-date-button>span:first-child{width:25px;height:25px;display:grid;place-items:center;border-radius:8px;background:var(--sg-theme-accent-wash,#E8F5EE);color:var(--sg-theme-accent-strong,#2D6A4F);font-size:17px;line-height:1}
 .sg-task-date-button>span:nth-child(2){flex:1}.sg-task-date-button>span:last-child{color:var(--sg-theme-muted,#718078);font-size:10px}
 .sg-task-calendar{position:absolute;top:calc(100% + 6px);right:0;z-index:70;width:min(350px,calc(100vw - 36px));box-sizing:border-box;margin:0;padding:12px;border:1px solid var(--sg-theme-border,#DDE5DB);border-radius:14px;background:var(--sg-theme-panel-solid,#fff);box-shadow:0 10px 28px var(--sg-theme-shadow,rgba(25,45,31,.16))}
+.sg-task-card .sg-task-calendar{position:relative;top:auto;right:auto;width:100%;max-width:350px;margin:6px auto 0}
 .sg-task-calendar-header{display:grid;grid-template-columns:30px 1fr 30px;align-items:center;gap:6px;margin-bottom:7px}.sg-task-calendar-header strong{text-align:center;font-size:12px;color:var(--sg-theme-text,#31443A)}
 .sg-task-calendar-header button{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:9px;background:var(--sg-theme-accent-wash,#E8F5EE);color:var(--sg-theme-accent-strong,#2D6A4F);font-size:17px;line-height:1;cursor:pointer}
 .sg-task-calendar-weekdays,.sg-task-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.sg-task-calendar-weekdays span{text-align:center;color:var(--sg-theme-muted,#89938C);font-size:8.5px;font-weight:800;padding:3px 0}
@@ -1317,7 +1319,7 @@ export const APP_CSS = `
 .sg-task-calendar-footer{display:flex;justify-content:space-between;gap:7px;margin-top:8px}.sg-task-calendar-footer button{border:0;border-radius:9px;background:var(--sg-theme-accent-wash,#E8F5EE);color:var(--sg-theme-accent-strong,#2D6A4F);padding:7px 10px;font-size:10.5px;font-weight:750;cursor:pointer}
 .sg-task-schedule{grid-column:1/-1}
 .sg-task-recurrence{grid-column:1/-1;cursor:pointer}
-.sg-task-actions{display:flex;gap:7px;justify-content:flex-end;margin-top:7px}
+.sg-task-actions{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end;margin-top:7px}
 .sg-task-actions button{min-height:38px;border:0;border-radius:10px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer}
 .sg-break-screen{background:linear-gradient(160deg,#EAF4EF 0%,#F7F2E9 100%)!important}
 .sg-focus-task{position:relative;z-index:3;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:#68766D;background:rgba(255,255,255,.68);border:1px solid rgba(255,255,255,.85);border-radius:16px;padding:6px 11px;margin:0 0 10px}
@@ -2577,10 +2579,6 @@ const cleanTaskTitle=value=>{
 };
 const cleanTaskSubject=value=>String(value||"").trim().slice(0,80);
 const cleanTaskDueDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):"";
-const TASK_RECURRENCE_OPTIONS=Object.freeze([
-  {value:"daily",label:"Daily"},{value:"weekly",label:"Weekly"},{value:"monthly",label:"Monthly"},
-]);
-const cleanTaskRecurrence=value=>TASK_RECURRENCE_OPTIONS.some(option=>option.value===value)?value:"";
 const taskRecurrenceLabel=value=>TASK_RECURRENCE_OPTIONS.find(option=>option.value===value)?.label||"";
 const taskDateKey=date=>{
   const local=new Date(date.getFullYear(),date.getMonth(),date.getDate());
@@ -2600,7 +2598,7 @@ const taskDateFromShortcut=(value,now=new Date())=>{
 };
 const taskRef=(username,id)=>doc(db,"tasks",canonUsername(username),"items",String(id));
 const normalizeTask=(id,data={})=>{
-  const recurrence=cleanTaskRecurrence(data.recurrence)||(data.recurring===true?"daily":"");
+  const recurrence=normalizeTaskRecurrence(data);
   return {
     id:String(id),
     title:cleanTaskTitle(data.title),
@@ -2623,7 +2621,7 @@ async function fbLoadTasks(usernameRaw,password){
     const accountSnap=await getDoc(doc(db,"usernames",username));
     if(!accountSnap.exists()||accountSnap.data().uid!==passwordHash)
       throw new Error("Your session could not be verified. Please sign in again.");
-    const snap=await getDocs(query(collection(db,"tasks",username,"items"),orderBy("order","asc"),limit(200)));
+    const snap=await getDocs(query(collection(db,"tasks",username,"items"),orderBy("order","asc")));
     return {ok:true,tasks:snap.docs.map(item=>normalizeTask(item.id,item.data())).filter(item=>item.title)};
   }catch(e){
     console.error("Checklist load error:",e);
@@ -7860,6 +7858,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const [adding,setAdding]=useState(false);
   const [draft,setDraft]=useState({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
   const [editing,setEditing]=useState(null);
+  const [deleting,setDeleting]=useState(null);
   const [editDraft,setEditDraft]=useState({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
   const [busy,setBusy]=useState("");
   const [completingIds,setCompletingIds]=useState([]);
@@ -7869,7 +7868,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const [taskView,setTaskView]=useState("upcoming");
   const activeTasks=tasks.filter(task=>!task.completed);
   const todayTaskKey=taskDateKey(new Date());
-  const tasksForView=taskView==="today"?activeTasks.filter(task=>task.dueDate&&task.dueDate<=todayTaskKey):activeTasks;
+  const tasksForView=taskView==="completed"?tasks.filter(task=>task.completed):taskView==="today"?activeTasks.filter(task=>task.dueDate&&task.dueDate<=todayTaskKey):activeTasks;
   const visible=subjectFilter?tasksForView.filter(task=>task.subject===subjectFilter):tasksForView;
   const filteredSubject=subjects.find(subject=>subject.id===subjectFilter);
   useEffect(()=>{
@@ -7894,24 +7893,41 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     setDraft({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
     setAdding(false);
     setExpanded(true);
+    setTaskView("upcoming");
     const result=await run("add",()=>onCreate(submitted));
     if(!result?.ok){setDraft(submitted);setAdding(true);}
   };
+  const cancelAdd=()=>{
+    setDraft({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
+    setAdding(false);
+  };
   const beginEdit=task=>{
     setEditing(task.id);
+    setDeleting(null);
     setEditDraft({title:task.title,subject:task.subject||"",dueDate:task.dueDate||"",recurrence:task.recurrence||"",schedule:""});
   };
   const saveEdit=async task=>{
     const result=await run(task.id,()=>onUpdate(task.id,editDraft));
-    if(result?.ok)setEditing(null);
+    if(result?.ok){setEditing(null);setDeleting(null);}
   };
   const completeTask=async task=>{
-    if(completingIds.includes(task.id)||busy)return;
+    if(completingIds.length||busy)return;
     setCompletingIds(ids=>[...ids,task.id]);
-    await new Promise(resolve=>setTimeout(resolve,520));
-    try{await run(task.id,()=>onUpdate(task.id,{completed:true}));}
+    try{await run(task.id,async()=>{
+      await new Promise(resolve=>setTimeout(resolve,520));
+      return onUpdate(task.id,{completed:true});
+    });}
     finally{setCompletingIds(ids=>ids.filter(id=>id!==task.id));}
   };
+  const confirmDelete=async task=>{
+    const result=await run(task.id,()=>onDelete(task.id));
+    if(result?.ok){setDeleting(null);setEditing(null);}
+  };
+  const viewTabs=<div style={taskStyles.viewTabs} role="group" aria-label="Task date view">
+    {[["today","Today"],["upcoming","Upcoming"],["completed","Completed"]].map(([id,label])=>
+      <button key={id} type="button" aria-pressed={taskView===id} style={{...taskStyles.viewTab,...(taskView===id?taskStyles.viewTabActive:{})}}
+        onClick={()=>{setTaskView(id);setEditing(null);setDeleting(null);}}>{label}</button>)}
+  </div>;
   return <section className="sg-task-card" style={{...taskStyles.card,...(filterOpen?taskStyles.cardFilterOpen:{})}} aria-labelledby="study-task-heading"
     onClickCapture={event=>{if(filterOpen&&!event.target.closest("[data-task-filter]"))setFilterOpen(false);}}>
     <button type="button" style={taskStyles.header} onClick={()=>setExpanded(value=>!value)}
@@ -7927,7 +7943,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     {expanded&&<div id="study-task-list" style={taskStyles.body}>
       {(error||localError)&&<div role="status" style={taskStyles.error}>{localError||error}</div>}
       <div style={taskStyles.toolbar}>
-        <button type="button" style={taskStyles.addButton} onClick={()=>setAdding(value=>!value)} aria-expanded={adding}>＋ Add task</button>
+        <button type="button" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>＋ Add task</button>
         <div style={taskStyles.filterWrap} data-task-filter>
           <button type="button" style={taskStyles.filterButton} onClick={()=>setFilterOpen(open=>!open)}
             aria-expanded={filterOpen} aria-haspopup="listbox">
@@ -7942,12 +7958,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           </div>}
         </div>
       </div>
-      {!adding&&<div style={taskStyles.viewTabs} role="group" aria-label="Task date view">
-        <button type="button" aria-pressed={taskView==="today"} style={{...taskStyles.viewTab,...(taskView==="today"?taskStyles.viewTabActive:{})}}
-          onClick={()=>setTaskView("today")}>Today</button>
-        <button type="button" aria-pressed={taskView==="upcoming"} style={{...taskStyles.viewTab,...(taskView==="upcoming"?taskStyles.viewTabActive:{})}}
-          onClick={()=>setTaskView("upcoming")}>Upcoming</button>
-      </div>}
+      {!adding&&viewTabs}
       {adding&&<form onSubmit={add} style={taskStyles.form}>
         <div className="sg-task-edit">
           <input value={draft.title} maxLength={180} autoFocus placeholder="What do you need to study?"
@@ -7958,40 +7969,37 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           <TaskDatePicker value={draft.dueDate} onChange={dueDate=>setDraft({...draft,dueDate})}/>
           <input className="sg-task-schedule" value={draft.schedule} placeholder="Schedule: tod, tmr, Mon…" aria-label="Schedule shortcut"
             onChange={event=>{const schedule=event.target.value;const date=taskDateFromShortcut(schedule);setDraft({...draft,schedule,...(date?{dueDate:date}:{})});}}/>
-          <TaskDropdown className="sg-task-recurrence" value={draft.recurrence} label="Task recurrence" placeholder="Recurring" placeholderIcon="↻" emptyLabel="Not recurring" emptyIcon="⊘"
+          <TaskDropdown className="sg-task-recurrence" value={draft.recurrence} label="Task recurrence" placeholder="Not recurring" placeholderIcon="⊘" emptyLabel="Not recurring" emptyIcon="⊘"
             options={TASK_RECURRENCE_OPTIONS.map((option,index)=>({...option,icon:["☀","▦","◷"][index]}))}
             onChange={recurrence=>setDraft({...draft,recurrence})}/>
         </div>
         <div className="sg-task-actions">
-          <button type="button" style={taskStyles.secondary} onClick={()=>setAdding(false)}>Cancel</button>
-          <button type="submit" style={taskStyles.primary} disabled={busy==="add"||!cleanTaskTitle(draft.title)}>
+          <button type="button" style={taskStyles.secondary} onClick={cancelAdd}>Cancel</button>
+          <button type="submit" style={taskStyles.primary} disabled={!!busy||!cleanTaskTitle(draft.title)}>
             {busy==="add"?"Saving…":"Add"}
           </button>
         </div>
       </form>}
-      {adding&&<div style={taskStyles.viewTabs} role="group" aria-label="Task date view">
-        <button type="button" aria-pressed={taskView==="today"} style={{...taskStyles.viewTab,...(taskView==="today"?taskStyles.viewTabActive:{})}}
-          onClick={()=>setTaskView("today")}>Today</button>
-        <button type="button" aria-pressed={taskView==="upcoming"} style={{...taskStyles.viewTab,...(taskView==="upcoming"?taskStyles.viewTabActive:{})}}
-          onClick={()=>setTaskView("upcoming")}>Upcoming</button>
-      </div>}
+      {adding&&viewTabs}
       {!loading&&!visible.length&&!adding&&<div style={taskStyles.empty}>
-        {taskView==="today"
+        {taskView==="completed"?"No completed tasks.":taskView==="today"
           ? `No${subjectFilter?` ${filteredSubject?.label||"subject"}`:""} tasks due today or overdue.`
-          : subjectFilter?`No active ${filteredSubject?.label||"subject"} tasks.`:tasks.length?"Completed tasks are hidden.":"Add one small task for your next study block."}
+          : subjectFilter?`No active ${filteredSubject?.label||"subject"} tasks.`:tasks.length?"No active tasks. View Completed to see finished tasks.":"Add one small task for your next study block."}
       </div>}
       <div>
         {visible.map(task=>{
           const subject=subjects.find(item=>item.id===task.subject);
           const isSelected=task.id===selectedTaskId&&!task.completed;
           const completing=completingIds.includes(task.id);
-          const overdue=!!task.dueDate&&task.dueDate<todayTaskKey;
+          const overdue=!task.completed&&!!task.dueDate&&task.dueDate<todayTaskKey;
+          const isEditing=editing===task.id;
           return <div key={task.id} className="sg-task-row" data-completing={completing}>
-            <button type="button" className="sg-task-check" data-checked={completing} data-overdue={overdue} aria-label={`Mark ${task.title} complete${overdue?" — overdue":""}`}
-              disabled={completing||busy===task.id} onClick={()=>completeTask(task)}>
+            <button type="button" className="sg-task-check" data-checked={completing||task.completed} data-overdue={overdue} aria-label={task.completed?`Mark ${task.title} incomplete`:`Mark ${task.title} complete${overdue?" — overdue":""}`}
+              disabled={completingIds.length>0||!!busy} onClick={()=>task.completed?run(task.id,()=>onUpdate(task.id,{completed:false})):completeTask(task)}>
+              {task.completed?"✓":""}
             </button>
-            <div style={{minWidth:0}}>
-              {editing===task.id?<div>
+            <div style={{minWidth:0,...(isEditing?{gridColumn:"2 / -1"}:{})}}>
+              {isEditing?<div>
                 <div className="sg-task-edit">
                   <input value={editDraft.title} maxLength={180} aria-label="Edit task title"
                     onChange={event=>setEditDraft({...editDraft,title:event.target.value})}/>
@@ -8001,17 +8009,25 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
                   <TaskDatePicker value={editDraft.dueDate} label="Edit task due date" onChange={dueDate=>setEditDraft({...editDraft,dueDate})}/>
                   <input className="sg-task-schedule" value={editDraft.schedule} placeholder="Schedule: tod, tmr, Mon…" aria-label="Edit schedule shortcut"
                     onChange={event=>{const schedule=event.target.value;const date=taskDateFromShortcut(schedule);setEditDraft({...editDraft,schedule,...(date?{dueDate:date}:{})});}}/>
-                  <TaskDropdown className="sg-task-recurrence" value={editDraft.recurrence} label="Edit task recurrence" placeholder="Recurring" placeholderIcon="↻" emptyLabel="Not recurring" emptyIcon="⊘"
+                  <TaskDropdown className="sg-task-recurrence" value={editDraft.recurrence} label="Edit task recurrence" placeholder="Not recurring" placeholderIcon="⊘" emptyLabel="Not recurring" emptyIcon="⊘"
                     options={TASK_RECURRENCE_OPTIONS.map((option,index)=>({...option,icon:["☀","▦","◷"][index]}))}
                     onChange={recurrence=>setEditDraft({...editDraft,recurrence})}/>
                 </div>
                 <div className="sg-task-actions">
-                  <button type="button" style={taskStyles.secondary} onClick={()=>setEditing(null)}>Cancel</button>
-                  <button type="button" style={taskStyles.primary} disabled={!cleanTaskTitle(editDraft.title)||busy===task.id}
+                  <button type="button" style={taskStyles.secondary} disabled={!!busy} onClick={()=>setDeleting(task.id)}>Delete task</button>
+                  <button type="button" style={taskStyles.secondary} onClick={()=>{setEditing(null);setDeleting(null);}}>Cancel</button>
+                  <button type="button" style={taskStyles.primary} disabled={!cleanTaskTitle(editDraft.title)||!!busy}
                     onClick={()=>saveEdit(task)}>{busy===task.id?"Saving…":"Save"}</button>
                 </div>
+                {deleting===task.id&&<div role="group" aria-label="Confirm task deletion" style={taskStyles.error}>
+                  <p>Delete “{task.title}”?</p>
+                  <div className="sg-task-actions">
+                    <button type="button" style={taskStyles.secondary} disabled={!!busy} onClick={()=>setDeleting(null)}>Cancel deletion</button>
+                    <button type="button" style={taskStyles.primary} disabled={!!busy} onClick={()=>confirmDelete(task)}>Confirm deletion</button>
+                  </div>
+                </div>}
               </div>:<>
-                <div className="sg-task-title" data-complete={completing}>{task.title}</div>
+                <div className="sg-task-title" data-complete={completing||task.completed}>{task.title}</div>
                 {(subject||task.dueDate||task.recurrence)&&<div style={taskStyles.meta}>
                   {subject&&<span style={{...taskStyles.subjectLabel,color:subject.color,background:`${subject.color}14`}}>{subject.label}</span>}
                   {task.dueDate&&<span style={taskStyles.dueLabel}>▣ Due {formatAssessmentDate(task.dueDate,true)}</span>}
@@ -8019,14 +8035,12 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
                 </div>}
               </>}
             </div>
-            <button type="button" className="sg-task-icon" aria-pressed={isSelected}
+            {!isEditing&&<><button type="button" className="sg-task-icon" aria-pressed={isSelected}
               aria-label={isSelected?`Remove ${task.title} from the next focus session`:`Use ${task.title} in the next focus session`}
               title={isSelected?"Selected for focus":"Use in next focus"}
-              disabled={task.completed||busy===task.id} onClick={()=>onSelect(isSelected?"":task.id)}>◎</button>
+              disabled={task.completed||!!busy} onClick={()=>onSelect(isSelected?"":task.id)}>◎</button>
             <button type="button" className="sg-task-icon" aria-label={`Edit ${task.title}`}
-              disabled={busy===task.id} onClick={()=>editing===task.id
-                ? (window.confirm(`Delete “${task.title}”?`)&&run(task.id,()=>onDelete(task.id)))
-                : beginEdit(task)}>{editing===task.id?"🗑":"✎"}</button>
+              disabled={!!busy} onClick={()=>beginEdit(task)}>✎</button></>}
           </div>;
         })}
       </div>
@@ -8052,7 +8066,7 @@ const taskStyles={
   filterMenu:{position:"absolute",zIndex:12,top:"calc(100% + 5px)",right:0,width:170,maxHeight:210,overflowY:"auto",padding:5,border:"1px solid var(--sg-theme-border,#DDE5DA)",borderRadius:12,background:"var(--sg-theme-panel-solid,#fff)",boxShadow:"0 8px 22px var(--sg-theme-shadow,rgba(25,45,31,.14))"},
   filterOption:{display:"block",width:"100%",border:0,borderRadius:8,background:"transparent",color:"var(--sg-theme-text,#34453B)",padding:"8px 9px",fontSize:11.5,fontWeight:650,textAlign:"left",cursor:"pointer"},
   filterOptionActive:{background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)"},
-  viewTabs:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:0,overflow:"hidden",border:"1px solid var(--sg-theme-border,#DDE5DA)",borderRadius:10,margin:"0 0 8px",background:"transparent"},
+  viewTabs:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:0,overflow:"hidden",border:"1px solid var(--sg-theme-border,#DDE5DA)",borderRadius:10,margin:"0 0 8px",background:"transparent"},
   viewTab:{minHeight:32,border:0,borderRadius:9,background:"transparent",color:"var(--sg-theme-muted,#788177)",fontSize:11,fontWeight:700,cursor:"pointer"},
   viewTabActive:{background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)"},
   form:{padding:"2px 0 9px",borderBottom:"1px solid #EDF1EB"},
@@ -10122,6 +10136,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const current=before.find(task=>task.id===id);
     if(!current)return {ok:false,error:"That task no longer exists."};
     const optimistic=normalizeTask(id,{...current,...patch,updatedAtMs:Date.now(),
+      ...(Object.prototype.hasOwnProperty.call(patch||{},"recurrence")?{recurring:false}:{}),
       ...(Object.prototype.hasOwnProperty.call(patch||{},"completed")?{
         completed:patch.completed===true,completedAtMs:patch.completed?Date.now():0,
       }:{})});
@@ -10129,6 +10144,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(optimistic.completed&&selectedTaskId===id)chooseTask("");
     try{
       const result=await fbUpdateTask(user,"",id,patch);
+      if(result.ok&&result.task)cacheTasks(before.map(task=>task.id===id?result.task:task));
       if(result.ok&&optimistic.completed&&!current.completed)soundEffects.play('taskCompleted');
       if(!result.ok){cacheTasks(before);if(selectedTaskId===id&&!current.completed)chooseTask(id);}
       return result;

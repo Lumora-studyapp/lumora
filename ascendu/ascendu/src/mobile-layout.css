@@ -1,5 +1,13 @@
 /* Keep the study action in the viewport while the focus controls and artwork can scroll. */
 html { min-height: 100%; scroll-padding-bottom: env(safe-area-inset-bottom, 0px); }
+:root {
+  --lumora-safe-top: env(safe-area-inset-top, 0px);
+  --lumora-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --lumora-dialog-top: max(16px, var(--lumora-safe-top));
+  --lumora-dialog-bottom: max(16px, var(--lumora-safe-bottom));
+  --lumora-dialog-left: max(16px, env(safe-area-inset-left, 0px));
+  --lumora-dialog-right: max(16px, env(safe-area-inset-right, 0px));
+}
 body { margin: 0; }
 /* Reserve the full painted character height, including skin-specific scaling.
    Short screens scroll rather than squeezing the character into presence. */
@@ -521,8 +529,8 @@ button.lumora-dialog-close {
 .sg-shell .sg-duration-slider { min-height: 24px; background-size: 100% 5px; background-repeat: no-repeat; background-position: center; }
 .sg-shell .sg-plant-btn { min-height: 48px; padding: 12px !important; font-family: inherit; }
 .sg-shell .sg-sheet-anim {
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px) !important;
-  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)) !important;
+  max-height: calc(100dvh - var(--lumora-safe-top) - 12px) !important;
+  padding-bottom: var(--lumora-dialog-bottom) !important;
   overflow-y: auto; overscroll-behavior-y: contain;
 }
 @media (min-width: 560px) and (max-height: 600px) {

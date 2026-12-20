@@ -11,10 +11,13 @@ export default function SoundPicker({label,value,disabled,onChange}) {
     anchor.current=rect;
     const theme={};
     for(const key of computed)if(key.startsWith('--sg-'))theme[key]=computed.getPropertyValue(key);
-    const height=Math.min(208,window.innerHeight-24),width=Math.min(160,Math.max(rect.width,132),window.innerWidth-24);
-    const below=window.innerHeight-rect.bottom-12;
-    const top=below>=height?rect.bottom+5:Math.max(12,rect.top-height-5);
-    setPosition({...theme,top,left:Math.max(12,Math.min(rect.right-width,window.innerWidth-width-12)),width,maxHeight:height});
+    const overlay=getComputedStyle(trigger.current.closest('.lumora-sound-overlay'));
+    const topEdge=parseFloat(overlay.paddingTop),bottomEdge=window.innerHeight-parseFloat(overlay.paddingBottom);
+    const leftEdge=parseFloat(overlay.paddingLeft),rightEdge=window.innerWidth-parseFloat(overlay.paddingRight);
+    const height=Math.min(208,bottomEdge-topEdge),width=Math.min(160,Math.max(rect.width,132),rightEdge-leftEdge);
+    const preferredTop=bottomEdge-rect.bottom>=height+5?rect.bottom+5:rect.top-height-5;
+    const top=Math.max(topEdge,Math.min(preferredTop,bottomEdge-height));
+    setPosition({...theme,top,left:Math.max(leftEdge,Math.min(rect.right-width,rightEdge-width)),width,maxHeight:height});
   };
   useLayoutEffect(()=>{
     if(position)menu.current?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
