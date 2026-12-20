@@ -10,7 +10,7 @@ import { useMonetization } from "./useMonetization.js";
 import PremiumPanel, {CoinRewardsPanel} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
-import { AccountAgeGate, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
+import { OnboardingAgeStep, LAUNCH_SERVICES_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
@@ -9771,7 +9771,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [showFeedback,setShowFeedback]=useState(false);
   useEffect(()=>setShowFeedback(false),[user]);
   const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
-  const [ageGate,setAgeGate]=useState(false);
+  const [needsOnboardingAge,setNeedsOnboardingAge]=useState(false);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
   const [accountFromMenu,setAccountFromMenu]=useState(false);
   const [menuAccountExpanded,setMenuAccountExpanded]=useState(false);
@@ -9831,10 +9831,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
         if(!isIOSWebView&&localStorage.getItem("lumora_social_redirect_pending"))return;
-        setUser(null);setRedirectSocialUser(null);setAgeGate(false);setAccountHydrationError("");setAuthReady(true);return;
+        setUser(null);setRedirectSocialUser(null);setNeedsOnboardingAge(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       setAuthReady(false);
-      setAgeGate(false);
+      setNeedsOnboardingAge(false);
       setRedirectSocialUser(null);
       try{
         const account=await accountRequest(firebaseUser,"status");
@@ -9843,7 +9843,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(!account.eligible){
           notifications.clearForAccount(null, true);
           scopeStudyTimer("");
-          setUser(null);setAgeGate(true);setAccountHydrationError("");return;
+          setUser(null);setNeedsOnboardingAge(true);setAccountHydrationError("");return;
         }
         if(account.username){
           const canonical=canonUsername(account.username);
@@ -9891,13 +9891,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
-    const accountSurface=!authReady||ageGate||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
+    const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
     const pageBackground=accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme", "light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content",pageBackground);
-  },[authReady,ageGate,prefsReady,renderedBackgroundAppearance,user,onboardingStep]);
+  },[authReady,needsOnboardingAge,prefsReady,renderedBackgroundAppearance,user,onboardingStep]);
 
   useEffect(()=>{
     const media=window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -11443,7 +11443,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button><button type="button" onClick={()=>setShowSessions(true)}>My Sessions</button>
     {showSessions&&<MySessionsPanel user={user} history={[]} queueRows={queueRows} subjects={subjects} onClose={()=>setShowSessions(false)}/>}
     <p role="status">{toast}</p>{nativeNotificationsAvailable&&<button type="button" onClick={()=>setShowNotificationSettings(true)}>Notifications</button>}<button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
-  if(ageGate)return <><AccountAgeGate onVerified={()=>{setAgeGate(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
+  if(needsOnboardingAge)return <><OnboardingAgeStep onVerified={()=>{setNeedsOnboardingAge(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
     onSignOut={requestAuthSignOut}/>{signOutConfirmation}</>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 

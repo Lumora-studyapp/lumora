@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
+import {resolveAccount} from '../server/account.js';
 import {selectMonetizationConfig, revenueCatId} from './monetizationConfig.js';
 import {customerHasPremium, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
 import {reserveInterstitial, reserveTestReward} from './monetizationAds.js';
@@ -146,6 +147,32 @@ function fakeDb(initial) {
       update:(ref,value)=>records.set(ref.path,{...records.get(ref.path),...value})}));queue=result.catch(()=>{});return result;
   }};
 }
+
+test('onboarding age is saved once and older or missing results never enable ads', async () => {
+  const db = fakeDb({
+    'launch_accounts/minor': {eligible:true, adsAdultEligible:false, adsAgeCheckedAt:1},
+    'launch_accounts/legacy': {eligible:true},
+    'usernames/minor': {uid:'minor'},
+    'usernames/legacy': {uid:'legacy'},
+  });
+  const adultBirthDate = {action:'confirmAge', birthDate:'2000-01-01'};
+  const env = {LUMORA_ALLOW_TEST_MONETIZATION:'true'};
+  for (const uid of ['minor', 'legacy']) {
+    const status = await resolveMonetization(db, {uid}, {action:'status', mode:'test'}, env, day, freeAccount);
+    assert.equal(status.adsEnabled, true);
+    assert.equal(status.adult, false);
+    await resolveAccount(db, {uid}, adultBirthDate);
+    await assert.rejects(resolveMonetization(db, {uid}, {
+      action:'confirmAdvertisingAge', birthDate:adultBirthDate.birthDate,
+    }, env, day, freeAccount), /Unknown monetization action/);
+    assert.notEqual(db.records.get('launch_accounts/' + uid).adsAdultEligible, true);
+  }
+
+  await resolveAccount(db, {uid:'new-user'}, adultBirthDate);
+  const account = db.records.get('launch_accounts/new-user');
+  assert.equal(account.adsAdultEligible, true);
+  assert.equal('birthDate' in account, false);
+});
 
 test('the signed dashboard verification claim can confirm setup without accessing a wallet',async()=>{
   const env={LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};

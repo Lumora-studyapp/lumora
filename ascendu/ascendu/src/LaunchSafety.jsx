@@ -28,7 +28,7 @@ export async function launchCall(name, data = {}) {
   }
 }
 
-export function AgeField({ value, onChange }) {
+function AgeField({ value, onChange }) {
   return <label className="launch-age-field">
     Date of birth
     <input type="date" autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
@@ -36,7 +36,7 @@ export function AgeField({ value, onChange }) {
   </label>;
 }
 
-export function AccountAgeGate({ onVerified, onSignOut }) {
+export function OnboardingAgeStep({ onVerified, onSignOut }) {
   const [birthDate, setBirthDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -58,7 +58,7 @@ export function AccountAgeGate({ onVerified, onSignOut }) {
   }
 
   return <main className="launch-page launch-age-page"><form className="launch-card launch-age-card" onSubmit={submit}>
-    <h1>Check account eligibility</h1>
+    <h1>Set up your Lumora account</h1>
     <AgeField value={birthDate} onChange={setBirthDate} />
     {error && <p role="alert">{error}</p>}
     <button type="submit" className="launch-age-continue" disabled={!birthDate || busy}>{busy ? "Checking…" : "Continue"}</button>

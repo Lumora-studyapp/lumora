@@ -19,6 +19,7 @@ export async function resolveAccount(db, identity, input) {
     const [lock, state] = await tx.getAll(db.collection('accountDeletionLocks').doc(uid), account);
     if (lock.exists) throw new AccountError(403, 'Account deletion is in progress.');
     if (action === 'confirmAge') {
+      if (state.get('eligible') === true) return { ok: true };
       tx.set(account, { eligible: true, ...(typeof state.get('adsAdultEligible') === 'boolean' ? {} : {
         adsAdultEligible: isAdultForAdvertising(input.birthDate), adsAgeCheckedAt: Date.now(),
       }) }, { merge: true });

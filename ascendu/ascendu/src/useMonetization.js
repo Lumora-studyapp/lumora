@@ -188,19 +188,6 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     finally { working.current = false; safeSet(uid, {working:false}); }
   }
 
-  async function confirmAdvertisingAge(birthDate) {
-    const config = stateRef.current.config;
-    if (!config?.ads || working.current || !canShow(uid)) return;
-    working.current = true;
-    safeSet(uid,{working:true,message:''});
-    try {
-      const result = await request(refs.current.identity, config, 'confirmAdvertisingAge', {birthDate});
-      await verifyStatus(uid, config);
-      if (result.adult !== true) safeSet(uid,{message:'Advertising is unavailable for this account.'});
-    } catch (error) { safeSet(uid,{message:error.message || 'Age could not be checked. Try again.'}); }
-    finally { working.current = false; safeSet(uid,{working:false}); }
-  }
-
   async function showReward() {
     const config = stateRef.current.config;
     if (!config?.ads || working.current || adsBusy() || !canShow(uid) || customerHasPremium(stateRef.current.customerInfo)) return;
@@ -258,9 +245,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled) ||
       (view.config.mode === 'production' && view.config.productionPurchases && view.server?.purchasesEnabled && view.server.premium))),
     adsAvailable:Boolean(view.config?.ads && eligibleForAds(view.server, view.customerInfo)),
-    adsConfigured:Boolean(view.config?.ads && view.server?.adsEnabled),
     adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && view.server?.adult === true),
-    confirmAdvertisingAge,
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
     refresh:async () => { if (view.config && active(uid)) await Promise.allSettled([verifyStatus(uid,view.config),refreshNative(uid,view.config,true)]); },
     buy:planId=>storeAction('purchase',planId), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
