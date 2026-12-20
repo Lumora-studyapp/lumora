@@ -1,6 +1,6 @@
 import { createHash, randomBytes, verify } from 'node:crypto';
 import { AccountError, resolveAccount } from './account.js';
-import { isAgeEligible, isAdultForAdvertising } from '../functions/accountEligibility.cjs';
+import { isAdultForAdvertising } from '../functions/accountEligibility.cjs';
 
 import revenueCat from '../functions/revenueCat.cjs';
 
@@ -36,26 +36,10 @@ export async function resolveMonetization(db, identity, input, env = process.env
   const account = await resolveAccount(db, identity, {action:'status'});
   if (!account.eligible || !account.username) throw new AccountError(403, 'Finish your account setup first.');
   const accountRef = db.collection('launch_accounts').doc(uid);
-  if (input.action === 'confirmAdvertisingAge') {
-    if (!isAgeEligible(input.birthDate, new Date(now))) throw new AccountError(422, 'Date of birth could not be verified.');
-    const adult = adultForAds(input.birthDate, new Date(now));
-    return db.runTransaction(async tx => {
-      const [state, lock] = await tx.getAll(accountRef, db.collection('accountDeletionLocks').doc(uid));
-      if (lock.exists || state.get('eligible') !== true) throw new AccountError(403, 'Account unavailable.');
-      // Keep the first result for a year; do not prompt minors to change their answer.
-      if (typeof state.get('adsAdultEligible') === 'boolean' && now - (state.get('adsAgeCheckedAt') || 0) < 365 * 24 * 60 * 60_000) {
-        return {ok:true, adult:state.get('adsAdultEligible')};
-      }
-      tx.set(accountRef, {adsAdultEligible:adult, adsAgeCheckedAt:now}, {merge:true});
-      return {ok:true, adult};
-    });
-  }
   if (input.action === 'status') {
     const state = await accountRef.get();
     const premium = await readPremium(uid, mode, env).catch(() => null);
-    const adult = state.get('adsAdultEligible');
-    const canRecheck = adult === false && now - (state.get('adsAgeCheckedAt') || 0) >= 365 * 24 * 60 * 60_000;
-    return {ok:true, mode, premium, adult:canRecheck ? null : adult ?? null,
+    return {ok:true, mode, premium, adult:state.get('adsAdultEligible') === true,
       adsEnabled:adsEnabled(mode, env), purchasesEnabled:mode === 'test' ? env.LUMORA_ALLOW_TEST_MONETIZATION === 'true' : env.LUMORA_ENABLE_PRODUCTION_PAYMENTS === 'true'};
   }
   if (input.action === 'rewardStatus') {

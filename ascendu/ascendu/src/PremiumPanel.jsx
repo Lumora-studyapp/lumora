@@ -1,7 +1,6 @@
 import {useState} from 'react';
 import DialogCloseButton from './DialogCloseButton.jsx';
 import SlideOut from './SlideOut.jsx';
-import {AgeField} from './LaunchSafety.jsx';
 import './premium.css';
 
 export default function PremiumPanel({billing,onClose,canGoBack=false}) {
@@ -91,8 +90,6 @@ function RewardOffer({billing}) {
 }
 
 export function CoinRewardsPanel({billing, coins, onClose}) {
-  const [birthDate,setBirthDate] = useState('');
-  const needsAge = billing.adsConfigured && billing.premiumKnown && !billing.premium && billing.server?.adult === null;
   return <div className="lumora-premium-overlay" onClick={()=>{if(!billing.working)onClose();}}>
     <SlideOut className="lumora-premium-sheet" aria-labelledby="lumora-coins-title" onDismiss={onClose} dismissDisabled={billing.working}>
       <header className="lumora-premium-header lumora-sheet-header">
@@ -106,11 +103,6 @@ export function CoinRewardsPanel({billing, coins, onClose}) {
         </div>
         <div className="lumora-coin-rewards">
           {billing.adsAvailable ? <RewardOffer billing={billing}/> :
-            needsAge ? <form onSubmit={event=>{event.preventDefault();void billing.confirmAdvertisingAge(birthDate);setBirthDate('');}}>
-              <p className="lumora-premium-note">Confirm your age to check whether optional rewarded videos are available to your account.</p>
-              <AgeField value={birthDate} onChange={setBirthDate}/>
-              <button type="submit" className="lumora-premium-primary" disabled={!birthDate||billing.working}>Check eligibility</button>
-            </form> :
             <p className="lumora-premium-note">{billing.premium ? 'Your Premium account is ad-free.' : billing.loading ? 'Checking reward availability…' : 'Rewarded videos are currently unavailable for this account.'}</p>}
           {billing.adsPrivacyAvailable&&<AdPrivacyLinks billing={billing}/>}
           {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}

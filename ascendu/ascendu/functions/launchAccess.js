@@ -110,6 +110,7 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
         await assertAccountActive(db, uid, tx);
         const ref = accounts.doc(uid);
         const previous = await tx.get(ref);
+        if (previous.get('eligible') === true) return;
         tx.set(ref, { eligible: true, ...(typeof previous.get('adsAdultEligible') === 'boolean' ? {} : {
           adsAdultEligible:isAdultForAdvertising(request.data.birthDate), adsAgeCheckedAt:Date.now(),
         }) }, { merge: true });
