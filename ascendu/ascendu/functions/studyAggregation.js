@@ -1,5 +1,5 @@
 // CommonJS equivalent of src/statsModel.js for the callable server.
-const {formatStudyDate,startOfStudyDay,shiftStudyDay}=require("./studyWeek");
+const {formatStudyDate,startOfStudyDay,shiftStudyDay,getStudyWeek,splitStudySessionByWeek}=require("./studyWeek");
 const dateKey=value=>formatStudyDate(value,{year:'numeric',month:'2-digit',day:'2-digit'}).split('/').reverse().join('-');
 function cleanSessions(history,now=Date.now()) {
   return (Array.isArray(history)?history:[]).filter(s=>s?.ts!=null&&Number.isFinite(Number(s.ts))&&Number(s.ts)>0&&Number(s.ts)<=now&&Number.isFinite(Number(s.secs))&&Number(s.secs)>0)
@@ -95,4 +95,69 @@ function personalBests(history,now=Date.now()) {
   return {longestStreak:longest,bestDay:best?.[1]||0,bestDayKey:best?.[0],longestSession:Math.max(0,...sessions.map(s=>s.secs)),activeDays:days.size,count:sessions.length,total:sessions.reduce((n,s)=>n+s.secs,0)};
 }
 
-module.exports={cleanSessions,subjectParts,subjectPrefix,focusBefore,secondsInRange,subjectSecondsInRange,summarize,studyDayTotals,currentStudyStreak,personalBests};
+const allowedSubject = value => typeof value === "string" && /^[\w-]{1,80}$/.test(value) && !Object.hasOwn(Object.prototype, value);
+
+function contributions(entry) {
+  if(entry.aggregationVersion===2){
+    const start=Number(entry.startTs||entry.ts),end=Number(entry.endTs)>start?Number(entry.endTs):start+1;
+    const split=new Map();
+    let cursor=start;
+    while(cursor<end){
+      const week=getStudyWeek(cursor),boundary=Math.min(end,+week.endExclusive);
+      const summary=summarize([entry],cursor,boundary);
+      if(summary.secs||summary.count)split.set(week.key,{totalSecs:summary.secs,sessions:summary.count,subjects:summary.subjects});
+      cursor=boundary;
+    }
+    const all=summarize([entry],start,end);
+    split.set("all",{totalSecs:all.secs,sessions:1,subjects:all.subjects});
+    return split;
+  }
+  // Keep the prior algorithm for existing entries so edit/delete deltas remove
+  // the actual contribution previously recorded in the leaderboard rows.
+  const weeks = splitStudySessionByWeek(entry.startTs || entry.ts, entry.endTs || entry.ts + entry.secs * 1000, entry.secs);
+  const subjects = entry.subjectSegments?.length ? entry.subjectSegments : [{ subject: entry.subject, secs: entry.secs }];
+  const all = { totalSecs: entry.secs, sessions: 1, subjects: {} };
+  for (const part of subjects) {
+    if (allowedSubject(part.subject)) all.subjects[part.subject] = (all.subjects[part.subject] || 0) + part.secs;
+  }
+  const split = new Map(weeks.map((week, index) => {
+    const row = { totalSecs: week.secs, sessions: week.sessions, subjects: {} };
+    for (const [subject, secs] of Object.entries(all.subjects)) {
+      const before = weeks.slice(0, index).reduce((sum, part) => sum + part.secs, 0);
+      row.subjects[subject] = Math.round(secs * (before + week.secs) / entry.secs) - Math.round(secs * before / entry.secs);
+    }
+    return [week.weekKey, row];
+  }));
+  split.set("all", all);
+  return split;
+}
+
+function applyDelta(current, previous, next) {
+  const subjects = { ...current?.subjects };
+  for (const subject of new Set([...Object.keys(previous?.subjects || {}), ...Object.keys(next?.subjects || {})])) {
+    const total = (Number(subjects[subject]) || 0) - (previous?.subjects[subject] || 0) + (next?.subjects[subject] || 0);
+    if (total > 0) subjects[subject] = total;
+    else delete subjects[subject];
+  }
+  return {
+    totalSecs: Math.max(0, (Number(current?.totalSecs) || 0) - (previous?.totalSecs || 0) + (next?.totalSecs || 0)),
+    sessions: Math.max(0, (Number(current?.sessions) || 0) - (previous?.sessions || 0) + (next?.sessions || 0)),
+    subjects,
+  };
+}
+
+function reducedSession(previous, secs, now) {
+  if (secs === 0) return null;
+  const next = { ...previous, secs, originalSecs: previous.originalSecs ?? previous.secs, edited: true, editedAt: now };
+  if (previous.subjectSegments?.length) {
+    let before = 0;
+    next.subjectSegments = previous.subjectSegments.map(part => {
+      const start = Math.round(before * secs / previous.secs);
+      before += part.secs;
+      return { subject: part.subject, secs: Math.round(before * secs / previous.secs) - start };
+    }).filter(part => part.secs > 0);
+  }
+  return next;
+}
+
+module.exports={allowedSubject,contributions,applyDelta,reducedSession,cleanSessions,subjectParts,subjectPrefix,focusBefore,secondsInRange,subjectSecondsInRange,summarize,studyDayTotals,currentStudyStreak,personalBests};

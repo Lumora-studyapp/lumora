@@ -1,10 +1,10 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { FieldPath } = require("firebase-admin/firestore");
 const { launchIdentity } = require("./launchAccess");
-const { getStudyWeek, getStudyWeekKey, splitStudySessionByWeek } = require("./studyWeek");
+const { getStudyWeek, getStudyWeekKey } = require("./studyWeek");
+const { allowedSubject, contributions, applyDelta, reducedSession } = require("./studyAggregation");
 
 const DAY = 86400000;
-const allowedSubject = value => typeof value === "string" && /^[\w-]{1,80}$/.test(value) && !Object.hasOwn(Object.prototype, value);
 const MAX_PART_SECONDS = 6 * 3600;
 const MAX_SESSION_SECONDS = 24 * 3600;
 const duration = value => Number.isSafeInteger(value) && value >= 60 && value <= MAX_SESSION_SECONDS;
@@ -40,56 +40,6 @@ function sessionEntry(input, now, checkAge = true) {
   return entry;
 }
 
-function contributions(entry) {
-  if(entry.aggregationVersion===2){
-    const {summarize}=require("./studyAggregation");
-    const start=Number(entry.startTs||entry.ts),end=Number(entry.endTs)>start?Number(entry.endTs):start+1;
-    const split=new Map();
-    let cursor=start;
-    while(cursor<end){
-      const week=getStudyWeek(cursor),boundary=Math.min(end,+week.endExclusive);
-      const summary=summarize([entry],cursor,boundary);
-      if(summary.secs||summary.count)split.set(week.key,{totalSecs:summary.secs,sessions:summary.count,subjects:summary.subjects});
-      cursor=boundary;
-    }
-    const all=summarize([entry],start,end);
-    split.set("all",{totalSecs:all.secs,sessions:1,subjects:all.subjects});
-    return split;
-  }
-  // Keep the prior algorithm for existing entries so edit/delete deltas remove
-  // the actual contribution previously recorded in the leaderboard rows.
-  const weeks = splitStudySessionByWeek(entry.startTs || entry.ts, entry.endTs || entry.ts + entry.secs * 1000, entry.secs);
-  const subjects = entry.subjectSegments?.length ? entry.subjectSegments : [{ subject: entry.subject, secs: entry.secs }];
-  const all = { totalSecs: entry.secs, sessions: 1, subjects: {} };
-  for (const part of subjects) {
-    if (allowedSubject(part.subject)) all.subjects[part.subject] = (all.subjects[part.subject] || 0) + part.secs;
-  }
-  const split = new Map(weeks.map((week, index) => {
-    const row = { totalSecs: week.secs, sessions: week.sessions, subjects: {} };
-    for (const [subject, secs] of Object.entries(all.subjects)) {
-      const before = weeks.slice(0, index).reduce((sum, part) => sum + part.secs, 0);
-      row.subjects[subject] = Math.round(secs * (before + week.secs) / entry.secs) - Math.round(secs * before / entry.secs);
-    }
-    return [week.weekKey, row];
-  }));
-  split.set("all", all);
-  return split;
-}
-
-function applyDelta(current, previous, next) {
-  const subjects = { ...current?.subjects };
-  for (const subject of new Set([...Object.keys(previous?.subjects || {}), ...Object.keys(next?.subjects || {})])) {
-    const total = (Number(subjects[subject]) || 0) - (previous?.subjects[subject] || 0) + (next?.subjects[subject] || 0);
-    if (total > 0) subjects[subject] = total;
-    else delete subjects[subject];
-  }
-  return {
-    totalSecs: Math.max(0, (Number(current?.totalSecs) || 0) - (previous?.totalSecs || 0) + (next?.totalSecs || 0)),
-    sessions: Math.max(0, (Number(current?.sessions) || 0) - (previous?.sessions || 0) + (next?.sessions || 0)),
-    subjects,
-  };
-}
-
 async function prepareBoardUpdates(db, tx, username, before, after) {
   const previous = before ? contributions(before) : new Map();
   const next = after ? contributions(after) : new Map();
@@ -101,20 +51,6 @@ async function prepareBoardUpdates(db, tx, username, before, after) {
     if (snap.exists) tx.update(snap.ref, new FieldPath(username), row);
     else tx.set(snap.ref, { [username]: row });
   });
-}
-
-function reducedSession(previous, secs, now) {
-  if (secs === 0) return null;
-  const next = { ...previous, secs, originalSecs: previous.originalSecs ?? previous.secs, edited: true, editedAt: now };
-  if (previous.subjectSegments?.length) {
-    let before = 0;
-    next.subjectSegments = previous.subjectSegments.map(part => {
-      const start = Math.round(before * secs / previous.secs);
-      before += part.secs;
-      return { subject: part.subject, secs: Math.round(before * secs / previous.secs) - start };
-    }).filter(part => part.secs > 0);
-  }
-  return next;
 }
 
 // Keep one logical history entry for existing clients and bounded physical
