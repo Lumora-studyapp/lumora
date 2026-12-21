@@ -7,7 +7,7 @@ import {
 } from "./studyLeaderboard.js";
 
 const require=createRequire(import.meta.url);
-const { contributions, applyDelta, reducedSession }=require("../functions/launchSessions.js");
+const { contributions, applyDelta, reducedSession }=require("../functions/studyAggregation.js");
 const boundary=Date.parse("2026-11-09T04:00:00+11:00");
 const entry={
   sessionId:"session-test",subject:"math",secs:1201,
