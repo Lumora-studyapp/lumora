@@ -851,11 +851,11 @@ export function BackgroundLayer({ backgroundId, theme = "light", focusMode = fal
 
 export function ShopCategoryTabs({ active, onTrees, onBackgrounds }) {
   const items = [
-    ["trees", "🧑‍🎓", "Skins", onTrees],
-    ["backgrounds", "◫", "Backgrounds", onBackgrounds],
+    ["trees", "Skins", onTrees],
+    ["backgrounds", "Backgrounds", onBackgrounds],
   ];
   return <div className="sg-shop-category-tabs" role="tablist" aria-label="Shop categories">
-    {items.map(([id, icon, label, onClick]) => (
+    {items.map(([id, label, onClick]) => (
       <button
         key={id}
         type="button"
@@ -864,7 +864,7 @@ export function ShopCategoryTabs({ active, onTrees, onBackgrounds }) {
         className={active === id ? "sg-shop-category-tab sg-shop-category-tab--active" : "sg-shop-category-tab"}
         onClick={onClick}
       >
-        <span aria-hidden="true">{icon}</span><span>{label}</span>
+        {label}
       </button>
     ))}
   </div>;
@@ -897,7 +897,7 @@ function BackgroundPreview({
       <div className="sg-background-preview-actions lumora-sheet-header">
         <button type="button" className="sg-background-secondary-btn" onClick={onCancel}>Cancel</button>
         {active
-          ? <span className="sg-background-equipped">✓ Equipped</span>
+          ? <span className="sg-background-equipped">Equipped</span>
           : owned
             ? <button type="button" className="sg-background-primary-btn" onClick={onEquip}>Equip</button>
             : <button type="button" className="sg-background-primary-btn" disabled={buying} onClick={onBuy}>
@@ -1066,9 +1066,9 @@ export function BackgroundShop({
             <div className="sg-background-card-meta">
               {background.cost === 0 ? <span className="sg-background-free">Free</span>
                 : !owned ? <span className="sg-background-cost">🪙 {background.cost}</span> : <span/>}
-              {active ? <span className="sg-background-equipped">✓ Equipped</span>
+              {active ? <span className="sg-background-equipped">Equipped</span>
                 : owned
-                  ? <button type="button" className="sg-background-card-action" disabled={busyId === background.id} onClick={() => equip(background.id)}>Equip</button>
+                  ? <button type="button" className="sg-background-card-action" data-action="equip" disabled={busyId === background.id} onClick={() => equip(background.id)}>Equip</button>
                   : <button
                       type="button"
                       className="sg-background-card-action"

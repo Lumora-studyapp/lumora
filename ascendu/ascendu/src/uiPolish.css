@@ -1,0 +1,573 @@
+/* Shared interface surfaces. Scene, character and collectible assets remain
+   under their existing renderers and theme preferences. */
+.sg-shell {
+  box-sizing: border-box;
+  padding-top: var(--lumora-safe-top, 0px);
+  padding-bottom: var(--lumora-safe-bottom, 0px);
+  --lm-surface: #faf8f3;
+  --lm-panel: #fffdf9;
+  --lm-text: #24372b;
+  --lm-muted: #56635a;
+  --lm-border: #dce1d9;
+  --lm-primary: #28573c;
+  --lm-accent-text: #28573c;
+  --lm-selected: #e7eee6;
+  --lm-danger: #a33f38;
+  --lm-shadow: 0 3px 12px rgba(28, 43, 34, .07);
+  --lm-radius: 14px;
+  --lm-ease: cubic-bezier(.2,.75,.25,1);
+}
+
+.sg-shell[data-background] {
+  --lm-surface: color-mix(in srgb, #faf8f3 96%, var(--sg-theme-accent));
+  --lm-panel: color-mix(in srgb, #fffdf9 97%, var(--sg-theme-accent));
+  --lm-text: color-mix(in srgb, #202c25 92%, var(--sg-theme-accent));
+  --lm-muted: color-mix(in srgb, #49554e 90%, var(--sg-theme-accent));
+  --lm-border: color-mix(in srgb, var(--sg-theme-accent) 27%, #e5e3dc);
+  --lm-primary: color-mix(in srgb, var(--sg-theme-accent) 45%, #112b1e);
+  --lm-accent-text: var(--lm-primary);
+  --lm-selected: color-mix(in srgb, var(--sg-theme-accent) 14%, var(--lm-panel));
+  --lm-shadow: 0 3px 12px color-mix(in srgb, var(--sg-theme-accent) 10%, transparent);
+
+}
+
+[data-theme="dark"] .sg-shell {
+  --lm-surface: #242922;
+  --lm-panel: #292e29;
+  --lm-text: #f2f3ee;
+  --lm-muted: #c2c9c0;
+  --lm-border: #505b51;
+  --lm-primary: #315940;
+  --lm-accent-text: #d0e4ce;
+  --lm-selected: #39483e;
+  --lm-danger: #ffada8;
+  --lm-shadow: 0 3px 12px rgba(0, 0, 0, .16);
+}
+
+[data-theme="dark"] .sg-shell[data-background] {
+  --lm-surface: color-mix(in srgb, #20241f 92%, var(--sg-theme-accent));
+  --lm-panel: color-mix(in srgb, #2a2e29 91%, var(--sg-theme-accent));
+  --lm-text: #f4f2ee;
+  --lm-muted: #c3c8c0;
+  --lm-border: color-mix(in srgb, var(--sg-theme-accent) 30%, #50554e);
+  --lm-primary: color-mix(in srgb, var(--sg-theme-accent) 39%, #14281b);
+  --lm-accent-text: color-mix(in srgb, var(--sg-theme-accent) 32%, #f4f2ee);
+  --lm-selected: color-mix(in srgb, var(--sg-theme-accent) 24%, var(--lm-panel));
+
+}
+
+.sg-shell[data-background] :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: 3px;
+}
+.sg-shell :is(button,input,select,textarea) { font-family: inherit; }
+.sg-shell[data-background] :is(.lm-picker-option,.lm-menu-row,.sg-plant-btn):not(:disabled):hover { filter: none; }
+.sg-shell :is(.lm-disclosure-trigger,.lm-picker-option,.lm-menu-row,.sg-plant-btn):active { transform: scale(.985); }
+.sg-shell button:disabled { cursor: default; }
+
+/* Quiet navigation and shared surfaces keep the active content in focus. */
+.sg-shell .sg-main-header {
+  min-height: 64px;
+  padding: 8px 18px !important;
+  border-bottom: 0;
+  backdrop-filter: none;
+}
+.sg-shell .sg-main-header::before,
+.sg-shell .sg-main-nav::before { background: none; }
+.sg-shell .sg-main-header .sg-main-menu-button {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 12px;
+  color: var(--lm-text) !important;
+}
+.sg-main-menu-button > span:first-child { color: inherit !important; }
+.sg-shell[data-background] :is(.sg-card-anim,.sg-tap-card,.sg-task-card,.sg-assessment-card,.sg-announcement-panel,.sg-background-card,.sg-background-preview-panel) {
+  background-image: none !important;
+  background-color: var(--lm-panel) !important;
+  border-color: var(--lm-border) !important;
+  box-shadow: var(--lm-shadow) !important;
+}
+.sg-shell[data-background] .sg-main-menu-sheet .sg-tap-card {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.sg-shell[data-background] .sg-main-menu-sheet .sg-tap-card:is([aria-current="page"],[data-current="true"]) {
+  background: var(--lm-selected) !important;
+  border-color: var(--lm-border) !important;
+}
+.sg-shell[data-background] .sg-main-menu-sheet .sg-tap-card:hover {
+  transform: none;
+  background: var(--lm-selected) !important;
+}
+.sg-shell[data-background] :is(.sg-sheet-anim,.sg-pop-anim,.sg-shop-sheet,.sg-assessment-editor,.sg-add-subject-modal) {
+  border-color: var(--lm-border) !important;
+  box-shadow: 0 12px 36px rgba(26,35,29,.15) !important;
+}
+.sg-shell[data-background] :is(.sg-background-primary-btn,.sg-background-card-action,.sg-background-done,.sg-plant-btn) {
+  background: var(--lm-primary) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+.sg-shell[data-background] :is(.sg-background-primary-btn,.sg-background-card-action,.sg-background-done,.sg-plant-btn):disabled {
+  background: var(--sg-theme-control-track) !important;
+  color: var(--lm-muted) !important;
+  border: 1px solid var(--lm-border) !important;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* Focus: one expanding surface for each selection. The hidden options are
+   inert during collapse; the same trigger stays mounted and retains focus. */
+.sg-shell .lm-focus-selectors {
+  position: relative;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  min-width: 0;
+  gap: 12px;
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+.sg-shell .lm-disclosure {
+  min-width: 0;
+  color: var(--lm-text);
+}
+.sg-shell .lumora-focus-view .lm-disclosure.lumora-mode-picker { margin: 0 !important; }
+.sg-shell .lumora-focus-view .lm-disclosure > .lm-disclosure-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 44px !important;
+  padding: 5px 7px !important;
+  background: transparent;
+  color: var(--lm-text);
+  border: 0;
+  border-radius: 8px !important;
+  text-align: left;
+  cursor: pointer;
+}
+.lm-disclosure[data-open="true"] .lm-disclosure-trigger { color: var(--lm-accent-text); }
+.lm-disclosure-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 10px;
+  height: 18px;
+  color: var(--lm-accent-text);
+}
+.lm-disclosure-copy { flex: 0 1 auto; min-width: 0; display: grid; }
+.lm-disclosure-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lm-disclosure-value { font-size: 14px; font-weight: 650; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.lm-disclosure[data-open="true"] .lm-disclosure-value { text-decoration: underline; text-underline-offset: 5px; }
+.lm-disclosure-reveal {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows 200ms var(--lm-ease), opacity 150ms ease, visibility 0s linear 200ms;
+}
+.lm-disclosure[data-open="true"] .lm-disclosure-reveal {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 200ms var(--lm-ease), opacity 150ms ease, visibility 0s;
+}
+.lm-disclosure-clip { min-height: 0; overflow: hidden; }
+.lm-disclosure-content {
+  margin: 3px 0 8px;
+  padding: 6px;
+  background: var(--lm-panel);
+  border: 1px solid var(--lm-border);
+  border-radius: 13px;
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--sg-theme-accent) 17%, transparent);
+}
+.lumora-mode-picker .lm-disclosure-content {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+}
+.lumora-mode-picker .lm-picker-option {
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 3px;
+  text-align: center;
+}
+.lumora-mode-picker .lm-picker-copy { flex: 0 1 auto; }
+.lumora-mode-picker .lm-picker-copy strong { font-size: 13px; }
+.lumora-mode-picker .lm-picker-copy small { display: none; }
+.lm-picker-option,.lm-picker-action,.lm-picker-tool {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--lm-text);
+  cursor: pointer;
+  border-radius: 10px;
+}
+.lm-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px;
+  text-align: left;
+}
+.lm-picker-option[aria-pressed="true"] { background: var(--lm-selected); }
+.lm-picker-copy { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.lm-picker-copy strong { color: var(--lm-text); font-size: 14px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.lm-picker-copy small { color: var(--lm-muted); font-size: 12px; line-height: 1.4; }
+.lm-picker-option[aria-pressed="true"] .lm-picker-copy strong { color: var(--lm-accent-text); font-weight: 800; }
+.lm-subject-options { max-height: min(240px, 39svh); overflow-y: auto; overscroll-behavior: contain; padding: 3px; }
+.lm-subject-row { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; gap: 3px; align-items: center; }
+.lm-subject-row + .lm-subject-row { margin-top: 3px; }
+.lm-subject-select { min-height: 46px; padding: 6px 8px; gap: 6px; }
+.lm-subject-dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; }
+.lm-picker-action { display: grid; place-items: center; width: 44px; height: 44px; color: var(--lm-muted); }
+.lm-picker-delete { color: var(--lm-danger); }
+.lm-picker-action:disabled { opacity: .3; }
+.lm-subject-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 3px 0; border-top: 1px solid var(--lm-border); }
+.lm-picker-tool { flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--lm-accent-text); white-space: nowrap; }
+@media (hover: hover) {
+  .lm-picker-option:hover,.lm-picker-tool:hover,.lm-picker-action:enabled:hover { background: var(--lm-selected); }
+}
+.lm-disclosure-content :focus-visible { outline-offset: -2px !important; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled="true"]) .lm-swap-icon { animation: lm-icon-arrive 160ms ease-out both; }
+}
+@keyframes lm-icon-arrive {
+  from { opacity: 0; transform: scale(.9); filter: blur(2px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+
+/* Stable, high-contrast timer figures and a fully actionable duration range. */
+.sg-shell .lumora-focus-view {
+  padding-inline: clamp(12px, 4vw, 22px) !important;
+  min-height: 0 !important;
+}
+.sg-shell .lumora-today-wrap {
+  flex-direction: row !important;
+  justify-content: center;
+  gap: 9px;
+  transform: none !important;
+  margin: 5px 0 2px !important;
+  color: var(--lm-muted);
+}
+.sg-shell .lumora-today-wrap > div:first-child {
+  color: var(--lm-muted) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+.sg-shell .lumora-today-wrap .lumora-today-time {
+  margin: 0 !important;
+  color: var(--lm-text) !important;
+  font-size: 15px !important;
+  line-height: 1.3 !important;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sg-shell .lumora-timer-value {
+  font-size: clamp(34px, 6.4svh, 60px) !important;
+  color: var(--lm-text) !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800 !important;
+  letter-spacing: -0.045em !important;
+  line-height: 1.06 !important;
+}
+.sg-shell .lumora-timer-copy .lumora-timer-description { color: var(--lm-muted) !important; font-size: 13px; }
+.sg-shell .lumora-focus-core .lumora-learner-stage { min-height: clamp(128px, 23svh, 220px); }
+.sg-shell .lumora-focus-action .sg-plant-btn {
+  align-self: center;
+  width: min(100%,252px);
+  min-height: 48px;
+  margin-top: 3px;
+  border-radius: 999px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.sg-shell .sg-duration-slider { min-height: 30px; background-size: 100% 4px; }
+.sg-shell[data-background] .sg-duration-slider::-webkit-slider-thumb {
+  background: var(--lm-panel) !important;
+  border: 2px solid var(--lm-accent-text) !important;
+  box-shadow: none !important;
+}
+.sg-shell[data-background] .sg-duration-slider::-moz-range-thumb {
+  background: var(--lm-panel) !important;
+  border: 2px solid var(--lm-accent-text) !important;
+  box-shadow: none !important;
+}
+.sg-shell .lumora-duration-control > div:first-child { color: var(--lm-muted) !important; font-size: 12px !important; margin: 5px 0 0 !important; }
+.sg-shell .sg-pomodoro-presets { flex-wrap: wrap; overflow: visible; }
+.sg-shell[data-background] .sg-pomodoro-presets button {
+  min-height: 44px;
+  border-radius: 11px;
+  padding: 8px 12px;
+  color: var(--lm-muted) !important;
+}
+.sg-shell[data-background] .sg-pomodoro-presets button[aria-pressed="true"] {
+  background: var(--lm-selected) !important;
+  color: var(--lm-accent-text) !important;
+  border-color: var(--lm-accent-text) !important;
+}
+.sg-shell .sg-pomo-field label {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--lm-muted);
+}
+.sg-shell .sg-pomo-field :is(input,select) { min-height: 44px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sg-shell .lm-pomodoro-setup {
+  max-width: 370px;
+  margin: 0 auto;
+  color: var(--lm-muted);
+  font-size: 13px;
+}
+.lm-pomodoro-setup > summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 8px;
+}
+.lm-pomodoro-setup > summary::-webkit-details-marker { display: none; }
+.lm-pomodoro-setup > summary:focus-visible { outline: 2px solid var(--lm-accent-text); outline-offset: 2px; }
+.lm-pomodoro-edit { color: var(--lm-accent-text); font-weight: 700; }
+.lm-pomodoro-fields {
+  padding: 12px;
+  text-align: left;
+  background: var(--lm-panel);
+  border: 1px solid var(--lm-border);
+  border-radius: 12px;
+}
+.lm-pomodoro-options { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 5px; }
+.lm-pomodoro-options > label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.lm-pomodoro-setup label { color: var(--lm-muted); font-size: 12px; }
+.sg-shell .sg-session-time { font-variant-numeric: tabular-nums; color: var(--lm-text) !important; }
+.sg-shell .sg-session-mode,.sg-shell .sg-session-progress-label,.sg-shell .sg-session-warning { color: var(--lm-muted) !important; }
+
+/* Keep routine forms, lists and information readable without new decoration. */
+.sg-shell[data-background] .sg-task-card { border-radius: var(--lm-radius) !important; }
+.sg-shell .sg-task-row { grid-template-columns: 44px minmax(0, 1fr) 44px 44px; gap: 4px; }
+.sg-shell .sg-task-check { width: 44px; height: 44px; font-size: 17px; box-shadow: none !important; }
+.sg-shell .sg-task-icon { width: 44px; height: 44px; color: var(--lm-muted); }
+.sg-shell .sg-task-title { font-size: 14px; padding-left: 3px; line-height: 1.45; }
+.sg-shell .sg-task-title[data-complete="true"] { color: var(--lm-muted); }
+.sg-shell .sg-task-calendar-header { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.sg-shell .sg-task-calendar-header button { width: 44px; height: 44px; }
+.sg-shell .sg-task-calendar-header strong { font-size: 13px; }
+.sg-shell .sg-task-calendar-weekdays span { font-size: 11px; }
+.sg-shell .sg-task-calendar-day { font-size: 12px; }
+.sg-shell .sg-task-calendar-footer button,.sg-shell .sg-task-actions button { min-height: 44px; }
+.sg-shell .sg-task-date-button,.sg-shell .sg-task-edit :is(input,select) { min-height: 44px; font-size: 14px; }
+.sg-shell .sg-task-card :is(.sg-task-calendar,.sg-task-edit input,.sg-task-edit select) { box-shadow: none !important; }
+.sg-shell[data-background] .sg-task-check[data-overdue="true"] { color: var(--lm-danger); box-shadow: none !important; }
+.sg-shell .lumora-planner-heading h2 { font-size: 25px; }
+.sg-shell .lumora-planner-heading p { font-size: 14px; line-height: 1.45; }
+.sg-shell .lumora-urgency-copy strong { font-size: 13px; }
+.sg-shell .lumora-urgency-copy small { font-size: 12px; }
+.sg-shell .sg-shop-sheet :is(button,input,select):focus-visible {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: 3px;
+}
+.sg-shell .sg-shop-sheet .sg-shop-grid button,
+.sg-shell .sg-background-shop :is(button,input,select) {
+  min-height: 44px;
+}
+.sg-shell .sg-background-shop :is(.sg-background-round-btn,.sg-background-card-action,.sg-background-secondary-btn) {
+  min-height: 44px;
+}
+.sg-shell[data-background] .sg-background-card-action[data-action="equip"] {
+  background: transparent !important;
+  color: var(--lm-accent-text) !important;
+  border: 0 !important;
+}
+.sg-shell .sg-shop-category-tabs { background: transparent; border: 0; padding: 0; }
+.sg-shell .sg-shop-category-tab { min-height: 44px; font-size: 12px; }
+.sg-shell .sg-shop-category-tab--active {
+  color: var(--lm-accent-text);
+  background: var(--lm-selected);
+  box-shadow: none;
+}
+.sg-shell .lumora-sound-panel {
+  background: var(--lm-panel);
+  border-color: var(--lm-border);
+  border-radius: 18px;
+  box-shadow: var(--lm-shadow);
+}
+.sg-shell .lumora-sound-row { background: var(--lm-surface); border-color: var(--lm-border); border-radius: 12px; }
+.sg-shell .lumora-sound-panel :is(button,select) { min-height: 44px; font-size: 13px; }
+.sg-shell .lumora-sound-row small,.sg-shell .lumora-sound-note { font-size: 12px; color: var(--lm-muted); }
+.sg-shell .lumora-sound-panel .lumora-sound-save { background: var(--lm-primary); color: #fff; border-color: transparent; }
+.sg-shell .lumora-sound-panel .lumora-sound-save:disabled { background: var(--sg-theme-control-track); color: var(--lm-muted); opacity: 1; }
+.lumora-sound-options button { min-height: 44px; font-size: 13px; }
+.sg-shell .sg-add-subject-modal :is(h3,p) { color: var(--lm-text) !important; }
+.sg-shell .sg-add-subject-modal p[role="alert"] { color: var(--lm-danger) !important; }
+.sg-shell .sg-add-subject-modal input { min-height: 44px; font-size: 16px; }
+.sg-shell .sg-stats-dashboard {
+  --stats-accent: var(--lm-accent-text);
+
+  gap: 16px;
+  padding: 0;
+  background: none;
+}
+.sg-shell .sg-stats-card { background: var(--lm-panel); border: 1px solid var(--lm-border); border-radius: var(--lm-radius); box-shadow: var(--lm-shadow); }
+.sg-shell .sg-stats-page-heading h1 { margin: 2px 0 4px; font-size: 27px; }
+.sg-shell .sg-stats-card h2 { font-size: 17px; }
+.sg-shell .sg-stats-dashboard p,.sg-shell .sg-stats-split { font-size: 14px; }
+.sg-shell .sg-stats-caption,.sg-shell .sg-stats-mini-grid span { font-size: 12px !important; }
+.sg-shell .sg-stats-mini-grid strong { font-variant-numeric: tabular-nums; }
+.sg-shell .sg-stats-dashboard button { min-height: 44px; font-size: 13px; }
+.sg-shell .sg-stats-dashboard .sg-stats-suggestion button {
+  background: transparent;
+  color: var(--lm-accent-text);
+  border: 0;
+  padding-inline: 0;
+  font-weight: 750;
+}
+.sg-shell .sg-stats-dashboard .sg-stats-suggestion button:disabled {
+  background: transparent;
+  color: var(--lm-muted);
+  opacity: 1;
+}
+.sg-shell .sg-stats-dashboard .sg-stats-segments button { background: transparent; color: var(--lm-muted); }
+.sg-shell .sg-stats-dashboard .sg-stats-segments button[aria-pressed="true"] {
+  background: var(--lm-panel);
+  color: var(--lm-accent-text);
+  box-shadow: var(--lm-shadow);
+}
+.sg-shell .sg-stats-dashboard .sg-stats-days button { min-height: 34px; padding: 3px; }
+.sg-shell .sg-stats-records span,.sg-shell .sg-stats-records small { font-size: 12px; }
+
+/* Authentication and onboarding keep their existing art and plum brand
+   treatment. Sharper grouping and heading hierarchy improve first use. */
+.lumora-auth-panel { background: #fffdf9; border: 1px solid #e0d7e2; border-radius: 18px; box-shadow: 0 4px 18px rgba(60,33,70,.09); }
+
+.lumora-auth-title { font-size: clamp(23px, 5.6vw, 30px); margin-top: 8px; }
+.lumora-auth-subtitle { font-size: 14px; color: #66596b; }
+.lumora-auth-input { height: 48px; border-color: #d8cfdc; background: #fff; }
+.lumora-auth-action { background: #5b1b6b; border-radius: 12px; min-height: 48px; box-shadow: none; }
+.lumora-auth-provider { min-height: 46px; border-radius: 12px; }
+.lumora-auth-divider { color: #6f6374; font-size: 12px; }
+.lumora-auth-footer-link { min-height: 44px; margin-top: 4px; font-size: 13px; color: #5b1b6b; }
+.lumora-auth-message { font-size: 13px; }
+.lumora-auth-back { width: 44px; height: 44px; }
+.lumora-auth-stage :is(button,input):focus-visible,.lumora-onboarding-stage button:focus-visible { outline: 2px solid #713b82; outline-offset: 3px; }
+.lumora-onboarding-stage :is(button,input,select,textarea) { font-family: inherit; }
+
+@media (min-width: 700px) and (min-height: 601px) {
+  .sg-shell .lumora-focus-view { padding-inline: 28px !important; }
+}
+@media (max-width: 360px) {
+  .sg-shell .lumora-focus-view { padding-inline: 12px !important; }
+  .sg-shell .lm-disclosure .lm-disclosure-trigger { gap: 5px; padding-inline: 3px !important; }
+  .lm-disclosure-value { font-size: 13px; }
+  .sg-shell .lm-focus-selectors { gap: 4px; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); }
+  .lm-subject-row { gap: 1px; }
+  .lm-subject-select { gap: 4px; padding-inline: 6px; }
+  .sg-shell .sg-task-row { gap: 1px; }
+  .sg-shell .sg-task-title { padding-left: 1px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-disclosure-reveal { transition: none !important; }
+  .lm-swap-icon { animation: none !important; }
+}
+html[data-animation-disabled="true"] .lm-disclosure-reveal { transition: none !important; }
+
+/* Keep the native safe-area layout and fixed study action introduced on main.
+   Selectors share a compact row above the original artwork. */
+.sg-shell.lumora-focus-shell { box-sizing: border-box; }
+.sg-shell.lumora-focus-shell .sg-main-header { min-height: 54px; }
+.sg-shell .lumora-focus-controls { position: relative; z-index: 7; }
+.sg-shell .lumora-focus-action { padding-top: 4px; gap: 4px; }
+.sg-shell .lumora-focus-action .sg-plant-btn {
+  width: min(100%, 252px) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+.sg-shell .lumora-study-coins {
+  min-height: 44px; min-width: 44px;
+  background: transparent; border-color: transparent;
+  padding: 5px 9px;
+}
+.sg-shell .lumora-toast {
+  top: max(12px, calc(var(--lumora-safe-top) + 4px));
+  background: #26362c !important;
+  border-radius: 13px !important;
+  line-height: 1.4;
+}
+.sg-shell .lumora-focus-action .sg-plant-btn:disabled { opacity: 1; }
+.sg-shell .lumora-focus-action .lumora-stage-progress { color: var(--lm-muted); }
+.sg-shell .lumora-focus-action > small { line-height: 1.25; }
+.sg-shell .lumora-focus-view .lm-focus-selectors .lm-disclosure-trigger { box-shadow: none !important; }
+.sg-shell .lumora-focus-view .lm-focus-selectors .lm-disclosure-trigger:not(:focus-visible) { outline: none; }
+.lm-mode-value { display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled=true]) .lm-mode-value { animation: lm-icon-arrive 180ms ease-out both; }
+}
+/* Restrained coloured pictograms give each menu destination an identity.
+   Selection remains apparent through text, contrast and an accessible state. */
+.lm-menu-icon { flex: 0 0 22px; color: var(--lm-icon-color); }
+[data-theme='dark'] .lm-menu-icon { color: color-mix(in srgb,var(--lm-icon-color) 72%,white); }
+.sg-shell[data-background] .sg-main-menu-sheet { background: var(--lm-surface) !important; scrollbar-width: none; }
+.sg-shell .sg-main-menu-sheet::-webkit-scrollbar { display: none; }
+.sg-shell .sg-main-menu-sheet > .lumora-menu-header {
+  background: var(--lm-surface) !important; border-radius: 0;
+  border-bottom: 1px solid var(--lm-border); padding-inline: 4px;
+}
+.sg-main-menu-sheet .lm-menu-row { min-height: 48px; padding: 7px 10px !important; gap: 11px !important; }
+.sg-main-menu-sheet .lm-menu-row[aria-expanded=true] { background: var(--lm-selected) !important; }
+.sg-main-menu-sheet .lm-menu-row > span { min-width: 0; }
+.sg-main-menu-sheet .lm-menu-row > span > span:first-child { color: var(--lm-text) !important; font-size: 14px !important; }
+.sg-main-menu-sheet .lm-menu-row > span > span:last-child { color: var(--lm-muted) !important; font-size: 11px !important; line-height: 1.4; }
+.sg-main-menu-sheet .sg-stats-menu-options { margin-inline-start: 12px; padding-inline-start: 5px; }
+.sg-main-menu-sheet .lm-menu-row:focus-visible { outline: 2px solid var(--lm-accent-text); outline-offset: -2px; }
+@media (max-height: 680px) and (orientation: portrait) {
+  .sg-shell.lumora-focus-shell .sg-main-header { min-height: 48px; }
+  .sg-shell .lumora-focus-action { gap: 3px; padding-bottom: 8px; }
+  .sg-shell .lumora-focus-core .lumora-learner-stage { min-height: 128px; }
+  .lm-subject-options { max-height: 135px; }
+}
+
+.sg-shell[data-background] .sg-shop-sheet .lm-skin-secondary {
+  min-height: 44px; background: transparent !important; border: 0 !important;
+  color: var(--lm-accent-text) !important; box-shadow: none !important;
+  margin-block: 3px !important;
+}
+.sg-shell .sg-profile-dialog { border-radius: 18px; }
+.sg-shell .sg-profile-overlay { padding: var(--lumora-dialog-top) var(--lumora-dialog-right) var(--lumora-dialog-bottom) var(--lumora-dialog-left); }
+
+/* Community group actions use the same readable controls as the rest of Focus. */
+.sg-shell .lm-board-view .launch-controls {
+  background: var(--lm-panel); color: var(--lm-text);
+  border: 1px solid var(--lm-border); border-radius: var(--lm-radius);
+  padding: 16px; margin: 12px 0; gap: 12px;
+}
+.sg-shell .lm-board-view .launch-controls h2 { font-size: 19px; line-height: 1.3; }
+.sg-shell .lm-board-view .launch-controls :is(p,label,summary) { font-size: 14px; line-height: 1.5; }
+.sg-shell .lm-board-view .launch-controls :is(button,input,select,textarea) {
+  min-height: 44px; max-width: 100%; padding: 8px 12px; border-radius: 10px;
+  border: 1px solid var(--lm-border); background: var(--lm-panel); color: var(--lm-text); font-size: 14px;
+}
+.sg-shell .lm-board-view .launch-controls button {
+  border-color: transparent; background: transparent; color: var(--lm-accent-text); font-weight: 700;
+}
+.sg-shell .lm-board-view .launch-controls button[type=submit]:enabled { background: var(--lm-primary); color: white; }
+.sg-shell .lm-board-view .launch-controls button[aria-pressed=true] { background: var(--lm-selected); }
+.sg-shell .lm-board-view .launch-controls button:disabled { background: var(--lm-selected); color: var(--lm-muted); opacity: .7; }
+.sg-shell .lm-board-view .launch-controls [role=alert] { color: var(--lm-danger); }
+.sg-shell .lm-board-view .launch-user-safety { gap: 8px; align-items: center; }
+.sg-shell .lm-board-view .launch-user-safety label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

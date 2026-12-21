@@ -36,7 +36,7 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
   const suggestions=studySuggestions(sessions,subjects,targets,now);
   const subjectName=id=>subjects.find(s=>s.id===id)?.label||'Archived subject';
   return <div className="sg-stats-dashboard">
-    <header className="sg-stats-page-heading"><span className="sg-stats-eyebrow">YOUR LEARNING JOURNEY</span><h1>A little further, every day.</h1><p>See what’s working. Choose your next small step.</p></header>
+    <header className="sg-stats-page-heading"><h1>Your progress</h1></header>
     <div className="sg-stats-segments sg-stats-tabs" role="group" aria-label="Stats section">
       <button aria-pressed={view==='overview'} onClick={()=>setView('overview')}>My progress</button><button aria-pressed={view==='together'} onClick={()=>setView('together')}>Together</button>
     </div>
@@ -44,19 +44,19 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
       <section className="sg-stats-card sg-stats-hero">
         <div className="sg-stats-segments" role="group" aria-label="Study period">{['day','week','month'].map(p=><button key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==='day'?'Today':p==='week'?'This week':'This month'}</button>)}</div>
         <div className="sg-stats-total">{shortTime(summary.secs)}</div><div className="sg-stats-caption">Focused time · {period==='week'?'Monday 4 am reset':period==='day'?'Melbourne calendar day':'Melbourne calendar month'}</div>
-        <p>{change===null?(sessions.length?'Your time is adding up. Keep finding a rhythm that suits you.':'Your first session starts the story. Even 15 minutes is a useful step.'):`${Math.abs(change)}% ${change>=0?'more':'less'} focus than the same elapsed time last ${period}. ${change>=0?'Your consistency is showing.':'A fresh start is always available.'}`}</p>
+        {change!==null?<p>{Math.abs(change)}% {change>=0?"more":"less"} focus than the same elapsed time last {period}.</p>:!sessions.length&&<p>Your saved sessions will appear here.</p>}
         <div className="sg-stats-mini-grid"><div><strong>{summary.count}</strong><span>Sessions</span></div><div><strong>{shortTime(summary.average)}</strong><span>Average session</span></div><div><strong>{shortTime(records.total)}</strong><span>Recorded total</span></div></div>
         {history.length>=2000&&<p className="sg-stats-caption">These records and milestones reflect your latest 2,000 saved sessions, the current history limit.</p>}
       </section>
       <section className="sg-stats-card sg-stats-next">
-        <span className="sg-stats-eyebrow">YOUR NEXT MILESTONE</span>
+
         <h2>{next?`${shortTime(Math.ceil((next.max*3600-records.total)/60)*60)} to your ${next.max}-hour milestone`:'Every milestone completed'}</h2>
         <p>{next?`${next.name} · ${Math.round(progress)}% through this stage. Every focused session brings it closer.`:'Look at how far you’ve come. Keep learning at your own pace.'}</p>
         <progress value={progress} max="100" aria-label="Progress through your current milestone stage"/>
         <details><summary>{completed.length} milestones completed</summary><div className="sg-stats-milestones">{completed.length?completed.map((stage,index)=><div key={stage.max}><strong>✓ {stage.max} hours · {stage.name}</strong><p>{['You built the habit, one session at a time.','Those small efforts have become something lasting.','Your curiosity keeps taking you further.'][index%3]}</p></div>):<p>Your first milestone is ahead. Small beginnings count.</p>}</div></details>
       </section>
-      <section className="sg-stats-card"><div className="sg-stats-heading"><div><span className="sg-stats-eyebrow">SMART ANALYTICS</span><h2>A useful next step</h2></div><span aria-hidden="true">✦</span></div>
-        {suggestions.map(suggestion=><article className="sg-stats-suggestion" key={suggestion.title}><h3>{suggestion.title}</h3><p>{suggestion.body}</p><button disabled={!onPlan||!suggestion.subjectId} onClick={()=>onPlan(suggestion)}>Set up {suggestion.minutes} min →</button></article>)}
+      <section className="sg-stats-card"><h2>Suggested study sessions</h2>
+        {suggestions.map(suggestion=><article className="sg-stats-suggestion" key={suggestion.title}><h3>{suggestion.title}</h3><p>{suggestion.body}</p><button disabled={!onPlan||!suggestion.subjectId} onClick={()=>onPlan(suggestion)}>Set up {suggestion.minutes} min</button></article>)}
       </section>
       <StudyBarChart history={sessions} subjects={subjects} now={now}/>
       <section className="sg-stats-card"><div className="sg-stats-heading"><h2>Your focus calendar</h2><span className="sg-stats-caption">Tap a day</span></div>
@@ -67,7 +67,7 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
         <div className="sg-stats-legend"><span>Less focus</span>{[0,1,2,3,4].map(level=><i key={level} data-level={level}/>)}<span>More</span></div>
         {day&&<div className="sg-stats-day-detail" aria-live="polite"><div className="sg-stats-heading"><strong>{formatStudyDate(day.date,{weekday:'short',day:'numeric',month:'short'})}</strong><strong>{shortTime(day.secs)}</strong></div><p>{day.secs?(day.count?`${day.count} session${day.count===1?'':'s'} started`:'Focus carried over from an earlier session.'):'No recorded focus time.'}</p>{Object.entries(day.subjects).map(([id,secs])=><div className="sg-stats-split" key={id}><span>{subjectName(id)}</span><span>{shortTime(secs)}</span></div>)}</div>}
       </section>
-      <section className="sg-stats-card"><h2>Your personal bests</h2><p>A record of your own journey.</p><div className="sg-stats-records"><div><span>Best focus day</span><strong>{shortTime(records.bestDay)}</strong><small>{records.bestDayKey?formatStudyDate(Date.parse(records.bestDayKey+'T00:00:00Z'),{day:'numeric',month:'short'}):'Your first is ahead'}</small></div><div><span>Longest session</span><strong>{shortTime(records.longestSession)}</strong><small>Quality matters too</small></div><div><span>Longest streak</span><strong>{records.longestStreak} days</strong><small>Built one day at a time</small></div><div><span>Days you showed up</span><strong>{records.activeDays}</strong><small>Every one counts</small></div></div></section>
+      <section className="sg-stats-card"><h2>Personal bests</h2><div className="sg-stats-records"><div><span>Best focus day</span><strong>{shortTime(records.bestDay)}</strong><small>{records.bestDayKey?formatStudyDate(Date.parse(records.bestDayKey+'T00:00:00Z'),{day:'numeric',month:'short'}):'Your first is ahead'}</small></div><div><span>Longest session</span><strong>{shortTime(records.longestSession)}</strong></div><div><span>Longest streak</span><strong>{records.longestStreak} {records.longestStreak===1?"day":"days"}</strong></div><div><span>Study days</span><strong>{records.activeDays}</strong></div></div></section>
 
     </>}
   </div>;

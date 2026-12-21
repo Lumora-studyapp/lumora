@@ -72,11 +72,108 @@ async function run() {
     await button('Create email account').click();
     await page.locator('input[type=date]').fill('2000-01-01');
     await button('Continue').click();
-    await page.getByPlaceholder('Username', { exact: true }).fill(username);
+    const usernameField = page.getByPlaceholder('Username', { exact: true });
+    await usernameField.waitFor();
+    await page.waitForTimeout(400);
+    await usernameField.fill(username);
+    assert.equal(await usernameField.inputValue(),username);
     await button('Continue to Lumora').click();
     await page.locator('.lumora-mode-picker button').first().waitFor();
     await capture('01-focus');
     console.log('PASS local email signup, eligibility, username claim and dashboard');
+
+    phase = 'mobile focus and menu';
+    const modeControl = page.locator('.lumora-mode-picker .lm-disclosure-trigger');
+    const subjectControl = page.locator('.lumora-subject-picker .lm-disclosure-trigger');
+    const artwork = page.locator('.lumora-learner-stage');
+    const insetStyle = await page.addStyleTag({content: ':root{--lumora-safe-top:62px;--lumora-safe-bottom:34px} .firebase-emulator-warning{display:none!important}'});
+    for (const [width,height,top,bottom] of [[320,568,20,0],[375,667,20,0],[390,844,47,34],[402,874,62,34],[430,932,59,34]]) {
+      await page.setViewportSize({width,height});
+      await insetStyle.evaluate((el,values)=>{el.textContent=':root{--lumora-safe-top:'+values[0]+'px;--lumora-safe-bottom:'+values[1]+'px} .firebase-emulator-warning{display:none!important}'},[top,bottom]);
+      for (const [label,selector] of [['Stopwatch',/Stopwatch Count up/],['Timer',/Timer Count down/],['Pomodoro',/Pomodoro Focus in timed rounds/]]) {
+        await modeControl.click();
+        await button(selector).click();
+        await page.waitForTimeout(240);
+        const rects = await page.evaluate(()=>{
+          const bounds = selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height,left:r.left,right:r.right};};
+          return {header:bounds('.sg-main-header'),action:bounds('.sg-plant-btn'),art:bounds('.lumora-learner-stage'),overflow:document.documentElement.scrollWidth>innerWidth};
+        });
+        check(label+' fits '+width+'x'+height+' safe-area layout',rects.header.top>=top-1&&rects.action.bottom<=height-bottom+1&&rects.action.height>=44&&rects.art.height>=120&&!rects.overflow);
+        if(label==='Timer')await capture('focus-timer-'+width);
+      }
+    }
+    await page.setViewportSize({width:402,height:874});
+    await insetStyle.evaluate(el=>{el.textContent=':root{--lumora-safe-top:62px;--lumora-safe-bottom:34px} .firebase-emulator-warning{display:none!important}'});
+    await modeControl.click();
+    await button(/Stopwatch Count up/).click();
+    await page.waitForTimeout(250);
+    await capture('focus-stopwatch-402');
+    const closedArtHeight=(await artwork.boundingBox()).height;
+    await modeControl.click();
+    await page.waitForTimeout(250);
+    check('mode selector opens without resizing the character',Math.abs((await artwork.boundingBox()).height-closedArtHeight)<1);
+    await capture('focus-modes-expanded');
+    await subjectControl.click();
+    await page.waitForTimeout(250);
+    check('only one selector opens at a time', await modeControl.getAttribute('aria-expanded')==='false'&&await subjectControl.getAttribute('aria-expanded')==='true');
+    check('subject selector opens without resizing the character',Math.abs((await artwork.boundingBox()).height-closedArtHeight)<1);
+    await capture('focus-subjects-expanded');
+    await button('Add subject').click();
+    await page.getByLabel('Name',{exact:true}).fill('Chemistry');
+    await page.getByRole('dialog').getByRole('button',{name:'Add subject',exact:true}).click();
+    await button('Edit Chemistry').waitFor();
+    await button('Edit Chemistry').click();
+    await page.getByLabel('Name',{exact:true}).fill('Biology');
+    await button('Save changes').click();
+    await button('Remove Biology').waitFor();
+    await button('Remove Biology').click();
+    await button('Keep subject').click();
+    await button('Remove Biology').click();
+    await page.getByRole('dialog').getByRole('button',{name:'Remove subject',exact:true}).click();
+    await button('Remove Biology').waitFor({state:'detached'});
+    await page.keyboard.press('Escape');
+    check('subject add, edit, delete cancellation and confirmed deletion',await subjectControl.getAttribute('aria-expanded')==='false');
+    await page.locator('.lumora-toast').waitFor({state:'hidden',timeout:6000});
+    await button(/^Menu/,false).click();
+    await page.waitForTimeout(250);
+    check('menu destination icons are function-specific',await page.locator('.sg-main-menu-sheet .lm-menu-icon').count()>=10);
+    await capture('focus-menu');
+    await button(/Account Sign-in, audio and preferences/,false).click();
+    await button(/Subscriptions/,false).click();
+    await page.getByRole('heading',{name:'Lumora Premium'}).waitFor();
+    await capture('subscriptions');
+    await button(/Back/).click();
+    await button('Close menu').click();
+    await page.locator('#lumora-header-coins').click();
+    await page.getByRole('dialog').getByText('Your coin balance').waitFor();
+    await capture('coin-rewards');
+    await button('Close coins').click();
+    console.log('PASS current subscription and coin-reward panels remain accessible');
+    await button(/^Menu/,false).click();
+    await button(/View .* study profile/,false).click();
+    await page.locator('.sg-profile-dialog').waitFor();
+    await capture('study-profile');
+    await button('Close profile').click();
+    await button(/^Menu/,false).click();
+    await button(/Customisation/,false).click();
+    await button(/Skins Growth looks and unlocks/,false).click();
+    await page.locator('.sg-shop-sheet').waitFor();
+    await capture('skin-shop');
+    await page.getByRole('tab',{name:'Backgrounds'}).click();
+    await page.locator('.sg-background-shop').waitFor();
+    await capture('background-shop');
+    const previewButtons=page.locator('.sg-background-thumb');
+    const previewCount=await previewButtons.count();
+    check('background catalogue is available',previewCount>0);
+    for(let index=0;index<previewCount;index++){
+      await previewButtons.nth(index).click();
+      await page.locator('.sg-background-preview-panel').waitFor();
+      const panel=await page.locator('.sg-background-preview-panel').boundingBox();
+      check('background preview fits phone '+(index+1),panel.x>=0&&panel.x+panel.width<=402.5&&panel.y>=0&&panel.y+panel.height<=874);
+      await button('Cancel').click();
+    }
+    await button('Done').click();
+    await insetStyle.evaluate(el=>el.remove());
 
     phase = 'planner';
     await menu(/Planner/);
@@ -522,7 +619,9 @@ async function run() {
     phase = 'board';
     await menu(/Board/);
     await button('Agree and continue').click();
-    await button('Create group').waitFor();
+    await button('Create group').waitFor({timeout:30000});
+    check('group creation action has a mobile touch target',(await button('Create group').boundingBox()).height>=44);
+    await capture('board');
     console.log('PASS Board available with local callable functions and community terms');
 
     phase = 'settings';

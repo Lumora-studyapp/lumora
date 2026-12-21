@@ -6,7 +6,7 @@ const styles={
   overlay:{position:'fixed',inset:0,zIndex:400,background:'#0007',display:'grid',placeItems:'center',boxSizing:'border-box',padding:'var(--lumora-dialog-top) var(--lumora-dialog-right) var(--lumora-dialog-bottom) var(--lumora-dialog-left)'},
   panel:{boxSizing:'border-box',width:'100%',maxWidth:440,maxHeight:'min(90dvh, calc(100dvh - var(--lumora-dialog-top) - var(--lumora-dialog-bottom)))',overflowY:'auto',padding:22,borderRadius:22,background:'var(--sg-theme-panel-solid,#FAF5FC)',color:'var(--sg-theme-text,#34203D)'},
   field:{boxSizing:'border-box',width:'100%',padding:12,border:'1px solid var(--sg-theme-border,#D9C8E3)',borderRadius:10,background:'var(--sg-theme-neutral,#fff)',color:'var(--sg-theme-text,#34203D)',font:'inherit',fontSize:14},
-  button:{minHeight:44,padding:'10px 16px',border:0,borderRadius:11,background:'var(--sg-theme-accent,#63317D)',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer'},
+  button:{minHeight:44,padding:'10px 16px',border:0,borderRadius:11,background:'var(--lm-primary,var(--sg-theme-accent,#63317D))',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer'},
 };
 
 export default function FeedbackPanel({onClose,enabled=false,submit=sendFeedback}){

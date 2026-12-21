@@ -1,4 +1,7 @@
 import SlideOut from "./SlideOut.jsx";
+import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
+import MenuIcon from "./MenuIcon.jsx";
+import UI_POLISH_CSS from "./uiPolish.css?raw";
 import { SignOutConfirmation } from "./AccountConfirmation.jsx";
 import DialogCloseButton from "./DialogCloseButton.jsx";
 import { verifiedProfile, reviewDestination, uploadStudyRows } from "./studySync.js";
@@ -45,7 +48,7 @@ import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,reso
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
-  POMODORO_PRESETS, advancePomodoroClock, createPomodoroState,
+  advancePomodoroClock, createPomodoroState,
   pomodoroPhaseSeconds, sanitizePomodoroConfig, sanitizePomodoroState,
   startNextPomodoroFocus, validPomodoroFocusSeconds,
 } from "./pomodoro.js";
@@ -1507,12 +1510,6 @@ const SKIN_TAGS = Object.freeze({
   "gallileo":["Science","Physics","Space"],
 });
 const SKIN_TAG_FILTERS = Object.freeze([...new Set(Object.values(SKIN_TAGS).flat())].sort());
-const SKIN_TAG_EMOJIS = Object.freeze({
-  Architecture:"🏛️", Art:"🎨", Business:"💼", Engineering:"⚙️",
-  History:"📜", Invention:"💡", Literature:"📚", Mathematics:"📐",
-  Music:"🎵", Performance:"🎭", Philosophy:"💭", Physics:"🍎",
-  Science:"🔬", Space:"🚀", Sport:"⚽", Technology:"💻",
-});
 
 
 
@@ -5084,7 +5081,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
       </div>
       {isBreak?<div className="sg-break-actions" style={fs.breakActions}>
         {!pomodoro.awaitingNext&&<button style={{...fs.pauseBtn,background:paused?subject.color:"var(--sg-theme-neutral,#fff)",color:paused?"#fff":subject.color,border:`2px solid ${subject.color}`}} onClick={onPause}>
-          <span key={String(paused)} className="timer-state">{paused?"▶ Resume break":"⏸ Pause break"}</span>
+          <span key={String(paused)} className="timer-state">{paused?"Resume break":"Pause break"}</span>
         </button>}
         {pomodoro.awaitingNext
           ? <button style={{...fs.pauseBtn,background:subject.color,color:"#fff",border:`2px solid ${subject.color}`}} onClick={onStartNext}>Start next focus round</button>
@@ -5092,7 +5089,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
         <button style={fs.endBtn} onClick={onEnd}>Finish session</button>
       </div>:<div style={fs.btnRow}>
           <button style={{...fs.pauseBtn,background:paused?subject.color:"var(--sg-theme-neutral,#fff)",color:paused?"#fff":subject.color,border:`2px solid ${subject.color}`}} onClick={onPause}>
-            <span key={String(paused)} className="timer-state">{paused?"▶ Resume":"⏸ Pause"}</span>
+            <span key={String(paused)} className="timer-state">{paused?"Resume":"Pause"}</span>
           </button>
           <button style={fs.endBtn} onClick={onEnd}>{isPomodoro?"Finish focus":"End session"}</button>
         </div>}
@@ -5433,43 +5430,7 @@ const cs = {
 };
 
 // ── Add Subject Modal ─────────────────────────────────────────────────────────
-function SubjectManager({subjects,selected,focusEditId,onSelect,onEdit,onAdd,onTargets,onClose}) {
-  const dialogRef=useRef(null);
-  const editTriggerRef=useRef(null);
-  useLayoutEffect(()=>{
-    const dialog=dialogRef.current;
-    dialog.showModal();
-    editTriggerRef.current?.focus();
-    return ()=>{if(dialog.open)dialog.close();};
-  },[]);
-  return <dialog ref={dialogRef} className="lumora-subject-dialog" aria-labelledby="manage-subjects-title"
-    onCancel={event=>{event.preventDefault();onClose();}}
-    onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <div className="lumora-subject-form">
-      <header className="lumora-subject-manager-heading">
-        <h2 id="manage-subjects-title">Subjects</h2>
-        <DialogCloseButton autoFocus aria-label="Close subjects" onClick={onClose}/>
-      </header>
-      <ul className="lumora-subject-manager-list">
-        {subjects.map(item=><li key={item.id}>
-          <button type="button" className="lumora-subject-manager-item" aria-pressed={item.id===selected}
-            onClick={()=>onSelect(item.id)}>
-            <span aria-hidden="true">{item.emoji}</span><span>{item.label}</span>
-            {item.id===selected&&<span aria-hidden="true">✓</span>}
-          </button>
-          <button type="button" className="lumora-subject-manager-edit" aria-label={"Edit "+item.label}
-            ref={item.id===focusEditId?editTriggerRef:null} onClick={()=>onEdit(item)}>Edit</button>
-        </li>)}
-      </ul>
-      <div className="lumora-subject-manager-actions">
-        <button type="button" className="lumora-subject-add" onClick={onAdd}>＋ Add subject</button>
-        <button type="button" onClick={onTargets}>Weekly targets</button>
-      </div>
-    </div>
-  </dialog>;
-}
-
-function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=null, onSave, onRemove }) {
+function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=null, onSave, onRemove, initialRemove=false }) {
   const dialogRef=useRef(null);
   const headingRef=useRef(null);
   const removeConfirmRef=useRef(null);
@@ -5478,7 +5439,7 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
   const [emoji,setEmoji]=useState(subject?.emoji||"📝");
   const [color,setColor]=useState(subject?.color||"#00FF8E");
   const [err,setErr]=useState("");
-  const [confirmRemove,setConfirmRemove]=useState(false);
+  const [confirmRemove,setConfirmRemove]=useState(initialRemove);
   const [busy,setBusy]=useState(false);
 
   useEffect(()=>{
@@ -5532,7 +5493,7 @@ function AddSubjectModal({ onAdd, onClose, onCancel=onClose, existing, subject=n
           <p>Your past study sessions will stay in your history.</p>
           <div className="lumora-subject-form-actions">
             <button type="button" style={am.cancelBtn} disabled={busy}
-              onClick={()=>{setConfirmRemove(false);setErr("");headingRef.current.focus();}}>Keep subject</button>
+              onClick={()=>{if(initialRemove)onCancel();else{setConfirmRemove(false);setErr("");headingRef.current.focus();}}}>Keep subject</button>
             <button type="button" className="lumora-subject-remove" disabled={busy} onClick={remove}>Remove subject</button>
           </div>
         </div>:<>
@@ -5721,7 +5682,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={sh.backBtn} onClick={onBack} aria-label="Back">←</button>}
             <div>
-              <h3 style={sh.title}>🧑‍🎓 Skins</h3>
+              <h3 style={sh.title}>Skins</h3>
               <div className="lumora-skins-unlocked" style={sh.subtitle}>{ownedSkins.filter(id=>TREE_SHOP_CATALOGUE.some(skin=>skin.id===id)).length} of {TREE_SHOP_CATALOGUE.length} unlocked</div>
             </div>
           </div>
@@ -5731,7 +5692,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           </div>
         </div>
 
-        {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans"} ›</small></button>}
+        {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans"}</small></button>}
         <ShopCategoryTabs
           active="trees"
           onTrees={()=>{}}
@@ -5754,7 +5715,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
               return (
                 <button key={col.id} onClick={()=>{setActiveCollection(col.id);setActiveTag(null);}}
                   style={{...sh.chip, ...(isActive?sh.chipActive:{})}}>
-                  <span>{col.icon}</span> {col.label} <span style={{...sh.chipCount,...(isActive?sh.chipCountActive:{})}}>{count}</span>
+                  {col.label} <span style={{...sh.chipCount,...(isActive?sh.chipCountActive:{})}}>{count}</span>
                 </button>
               );
             })}
@@ -5763,7 +5724,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
               const count=TREE_SHOP_CATALOGUE.filter(skin=>(SKIN_TAGS[skin.id]||[]).includes(tag)).length;
               return <button key={tag} onClick={()=>setActiveTag(isActive?null:tag)}
                 aria-pressed={isActive} style={{...sh.chip,...(isActive?sh.chipActive:{})}}>
-                <span aria-hidden="true">{SKIN_TAG_EMOJIS[tag]}</span> {tag} <span style={{...sh.chipCount,...(isActive?sh.chipCountActive:{})}}>{count}</span>
+                {tag} <span style={{...sh.chipCount,...(isActive?sh.chipCountActive:{})}}>{count}</span>
               </button>;
             })}
           </div>
@@ -5798,19 +5759,19 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
                   <div style={sh.skinName}>{skin.name}</div>
                   <div style={sh.skinDesc}>{skin.desc}</div>
                   <div style={sh.tagRow} aria-label={`${skin.name} categories`}>
-                    {tags.map(tag=><span key={tag} style={sh.tag}><span aria-hidden="true">{SKIN_TAG_EMOJIS[tag]}</span> {tag}</span>)}
+                    {tags.map(tag=><span key={tag} style={sh.tag}>{tag}</span>)}
                   </div>
                   {active
-                    ? <div style={sh.equippedBtn}>✓ Equipped</div>
+                    ? <div style={sh.equippedBtn}>Equipped</div>
                     : owned
-                      ? <button style={sh.equipBtn} onClick={()=>{onEquip(skin.id);showT(`${skin.name} equipped!`);}}>Equip</button>
+                      ? <button className="lm-skin-secondary" style={sh.equipBtn} onClick={()=>{onEquip(skin.id);showT(`${skin.name} equipped!`);}}>Equip</button>
                       : <button style={{...sh.buyBtn,...(!canBuy?sh.buyBtnDisabled:{})}}
                           onClick={async()=>{ if(!canBuy){showT("Not enough coins");return;} const ok=await onBuy(skin.id,skin.cost); showT(ok?`${skin.name} unlocked! 🎉`:"Purchase couldn't be completed"); }}
                           disabled={!canBuy}>
                           🪙 {skin.cost}
                         </button>
                   }
-                  {skin.progressionStages?.length===5 && <button style={sh.progressionBtn} onClick={()=>setPreviewing(skin.id)}>Preview</button>}
+                  {skin.progressionStages?.length===5 && <button className="lm-skin-secondary" style={sh.progressionBtn} onClick={()=>setPreviewing(skin.id)}>Preview</button>}
                   {owned && !skin.finalEvolution && (
                     <button style={{...sh.enhanceBtn,...(tier>=3?sh.enhanceBtnMax:{})}}
                       onClick={()=>setEnhancing(skin.id)}>
@@ -7137,7 +7098,7 @@ function Announcements({user,isAdmin,theme,lastReadAt,onRead}){
                   <section style={announceStyles.archiveSection}>
                     <button type="button" style={announceStyles.archiveToggle} onClick={toggleArchive} aria-expanded={archiveOpen}>
                       <span>Previous announcements</span>
-                      <span className="sg-centered-chevron" style={{transform:archiveOpen?"rotate(180deg)":"none",transition:"transform .2s ease"}}>▾</span>
+
                     </button>
                     {archiveOpen&&(
                       <div style={announceStyles.archiveList}>
@@ -7279,32 +7240,32 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
     requestAnimationFrame(()=>customisationButton.current?.focus());
   };
   const viewItems = [
-    { id:"timer", icon:"⏱", label:"Focus", sub:"Timer and study session" },
-    { id:"leaderboard", icon:"🏆", label:"Board", sub:"Rankings and groups", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
-    { id:"planner", icon:"▦", label:"Planner", sub:"Tasks and deadlines", notificationCount:plannerNotificationCount, notificationLabel:"planner notifications" },
-    { id:"stats", icon:"📊", label:"Stats", sub:"Progress and history" },
+    { id:"timer", icon:"focus", label:"Focus", sub:"Timer and study session" },
+    { id:"leaderboard", icon:"board", label:"Board", sub:"Rankings and groups", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
+    { id:"planner", icon:"planner", label:"Planner", sub:"Tasks and deadlines", notificationCount:plannerNotificationCount, notificationLabel:"planner notifications" },
+    { id:"stats", icon:"stats", label:"Stats", sub:"Progress and history" },
   ];
   const customisationItems = [
-    { icon:"🎨", label:"Edit character", sub:"Hair, skin and eye colour", onClick:onCharacterEditor },
-    { icon:"🧑‍🎓", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
+    { icon:"character", label:"Edit character", sub:"Hair, skin and eye colour", onClick:onCharacterEditor },
+    { icon:"skins", label:"Skins", sub:"Growth looks and unlocks", onClick:onTreeShop },
   ];
   const items = [
-    { icon:"🎨", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
-    { icon:"🏅", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
-    { icon:"📝", label:"My Sessions",   sub:"View your saved sessions", onClick:onSessions },
-    ...(isAdmin ? [{ icon:"🛠", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
+    { icon:"customise", label:"Customisation", sub:"Character and skins", onClick:()=>setCustomisationOpen(open=>!open), ref:customisationButton },
+    { icon:"achievements", label:"Achievements",  sub:`${badgeCount}/${BADGES.length} earned`, notificationCount:achievementsNotificationCount, notificationLabel:"unclaimed achievement rewards", onClick:onBadges },
+    { icon:"sessions", label:"My Sessions",   sub:"View your saved sessions", onClick:onSessions },
+    ...(isAdmin ? [{ icon:"admin", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
   ];
   const accountItems = [
-    { icon:"⚙️", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
-    { icon:"♫", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
-    ...(onNotifications ? [{icon:"◷",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
-    ...(onPremium ? [{icon:"✦",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:onPremium}] : []),
+    { icon:"account", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
+    { icon:"sound", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
+    ...(onNotifications ? [{icon:"notifications",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
+    ...(onPremium ? [{icon:"subscriptions",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:onPremium}] : []),
   ];
   const boringItems = [
-    { icon:"⚙️", label:"Account", sub:"Sign-in, audio and preferences", onClick:()=>setAccountOpen(open=>!open) },
-    { icon:"◇", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
-    { icon:"💡", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
-    { icon:"👋", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
+    { icon:"account", label:"Account", sub:"Sign-in, audio and preferences", onClick:()=>setAccountOpen(open=>!open) },
+    { icon:"privacy", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
+    { icon:"feedback", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
+    { icon:"onboarding", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
   ];
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
@@ -7313,14 +7274,13 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
           aria-label="Menu"
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
         <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
-        <button type="button" style={hm.profile} className="sg-tap-card" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
+        <button type="button" style={hm.profile} className="sg-tap-card lm-menu-row" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
           <ProfileAvatar username={user} allow size={56} avatar={avatar} skinId={skinId}/>
           <div style={{flex:1,minWidth:0,textAlign:"left"}}>
             <div style={hm.name}>{user}</div>
             <div style={hm.meta}><AnimatedNumber value={coins} prefix="🪙 "/> · 🔥 {streak} day{streak!==1?"s":""}</div>
             <div style={hm.profileLink}>View study profile</div>
           </div>
-          <span style={hm.chev} aria-hidden="true">›</span>
         </button>
         {canAddTestCoins && <button
           type="button"
@@ -7339,9 +7299,9 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
         <div style={hm.list}>
           {viewItems.map(it=>{
             const isActive=activeView===it.id;
-            return <button key={it.id} type="button" className="sg-tap-card" aria-current={isActive?"page":undefined}
+            return <button key={it.id} type="button" className="sg-tap-card lm-menu-row" aria-current={isActive?"page":undefined}
               style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>onNavigate(it.id)}>
-              <span style={hm.itemIcon}>{it.icon}</span>
+              <MenuIcon name={it.icon}/>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={{...hm.itemLabel,...(isActive?hm.viewLabelActive:{})}}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
@@ -7349,16 +7309,15 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
-              <span style={isActive?hm.activeMark:hm.chev} aria-hidden="true">{isActive?"✓":"›"}</span>
             </button>;
           })}
         </div>
         <div style={hm.divider}/>
-        <div style={hm.sectionLabel}>SETTINGS</div>
+        <div style={hm.sectionLabel}>PERSONALISE</div>
         <div style={hm.list}>
           {items.map(it=>(
-            <Fragment key={it.label}><button ref={it.ref} className="sg-tap-card" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Customisation"?customisationOpen:undefined} aria-controls={it.label==="Customisation"?"sg-customisation-options":undefined}>
-              <span style={hm.itemIcon}>{it.icon}</span>
+            <Fragment key={it.label}><button ref={it.ref} className="sg-tap-card lm-menu-row" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Customisation"?customisationOpen:undefined} aria-controls={it.label==="Customisation"?"sg-customisation-options":undefined}>
+              <MenuIcon name={it.icon}/>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={hm.itemLabel}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
@@ -7366,25 +7325,23 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
-              <span style={hm.chev}>{it.label==="Customisation"?(customisationOpen?"⌃":"⌄"):"›"}</span>
             </button>
-            {it.label==="Customisation"&&customisationOpen&&<div id="sg-customisation-options" className="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev}>›</span></button>)}</div>}
+            {it.label==="Customisation"&&customisationOpen&&<div id="sg-customisation-options" className="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
             </Fragment>
           ))}
         </div>
         <div style={hm.divider}/>
-        <div style={hm.sectionLabel}>THE BORING STUFF</div>
+        <div style={hm.sectionLabel}>ACCOUNT & SUPPORT</div>
         <div style={hm.list}>
           {boringItems.map(it=>(
-            <Fragment key={it.label}><button type="button" ref={it.label==="Account"?accountButton:undefined} className="sg-tap-card" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Account"?accountOpen:undefined} aria-controls={it.label==="Account"?"sg-account-options":undefined}>
-              <span style={hm.itemIcon}>{it.icon}</span>
+            <Fragment key={it.label}><button type="button" ref={it.label==="Account"?accountButton:undefined} className="sg-tap-card lm-menu-row" style={hm.item} onClick={it.onClick} aria-expanded={it.label==="Account"?accountOpen:undefined} aria-controls={it.label==="Account"?"sg-account-options":undefined}>
+              <MenuIcon name={it.icon}/>
               <span style={{flex:1,textAlign:"left"}}>
                 <span style={hm.itemLabel}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
               </span>
-              <span style={hm.chev} aria-hidden="true">{it.label==="Account"?(accountOpen?"⌃":"⌄"):"›"}</span>
             </button>
-            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card" style={hm.item} onClick={option.onClick}><span style={hm.itemIcon} aria-hidden="true">{option.icon}</span><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span><span style={hm.chev} aria-hidden="true">›</span></button>)}</div>}
+            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
             </Fragment>
           ))}
         </div>
@@ -7405,10 +7362,9 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
           </div>
         </div>
         <button type="button" style={hm.row} onClick={onLogout}>
-          <span style={hm.itemIcon} aria-hidden="true">↩</span>
+          <MenuIcon name="signout"/>
           <span style={{flex:1,textAlign:"left",fontSize:14,fontWeight:600,color:"#E07B54"}}>Sign out</span>
         </button>
-        <button style={hm.closeBtn} onClick={onClose}>Close</button>
         </SlideOut>
       </div>
     </div>
@@ -7431,18 +7387,15 @@ const hm = {
   list:{display:"flex",flexDirection:"column",gap:4},
   item:{display:"flex",alignItems:"center",gap:12,width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,padding:"12px 14px",cursor:"pointer",transition:"background 0.15s"},
   viewItemActive:{background:"var(--sg-theme-panel-solid,#fff)",borderColor:"var(--sg-theme-accent,#2D6A4F)",boxShadow:"0 2px 10px var(--sg-theme-shadow,rgba(0,0,0,.08))"},
-  itemIcon:{fontSize:20,width:24,textAlign:"center",flexShrink:0},
   itemLabel:{display:"block",fontSize:14,fontWeight:700,color:"#1a1a2e"},
   viewLabelActive:{color:"var(--sg-theme-accent-strong,#2D6A4F)"},
   itemSub:{display:"block",fontSize:11,color:"#aaa",marginTop:1},
-  chev:{fontSize:18,color:"#ccc",fontWeight:700},
-  activeMark:{fontSize:15,color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:800},
   divider:{height:1,background:"var(--sg-theme-border,#EEF2EC)",margin:"12px 0"},
-  motionCard:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,padding:"7px 8px 10px"},
+  motionCard:{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10,padding:"7px 8px 10px"},
   motionTitle:{fontSize:13,fontWeight:750,color:"var(--sg-theme-text,#33463A)"},
   motionSub:{fontSize:9.5,color:"var(--sg-theme-muted,#98A099)",marginTop:2},
   motionOptions:{display:"flex",gap:3,padding:3,borderRadius:11,background:"var(--sg-theme-control-track,#EEF2EC)",flexShrink:0},
-  motionOption:{border:0,borderRadius:8,background:"transparent",padding:"6px 8px",fontSize:9.5,fontWeight:750,color:"var(--sg-theme-muted,#7A867D)",cursor:"pointer"},
+  motionOption:{border:0,borderRadius:8,background:"transparent",minHeight:44,minWidth:44,padding:"6px 8px",fontSize:12,fontWeight:750,color:"var(--sg-theme-muted,#7A867D)",cursor:"pointer"},
   motionOptionOn:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",boxShadow:"0 1px 4px rgba(30,55,38,.12)"},
   row:{display:"flex",alignItems:"center",gap:12,width:"100%",background:"transparent",border:"none",borderRadius:12,padding:"11px 14px",cursor:"pointer"},
   closeBtn:{display:"block",width:"100%",marginTop:10,padding:"13px 0",background:"var(--sg-theme-control-track,#F5F7F2)",border:"none",borderRadius:14,fontSize:15,fontWeight:600,color:"var(--sg-theme-muted,#666)",cursor:"pointer"},
@@ -7597,7 +7550,7 @@ function ExamCountdownModal({ exams, subjects, editIndex=null, onSave, onClose }
 
         <button type="button" style={ec.moreBtn} onClick={()=>setMore(v=>!v)} aria-expanded={more}>
           <span>{more?"Hide details (optional)":"Show details (optional)"}</span>
-          <span className="sg-centered-chevron" style={{...ec.moreChevron,transform:more?"rotate(180deg)":"none"}}>▾</span>
+
         </button>
         {more&&(
           <div style={ec.details} className="sg-view-anim">
@@ -7691,7 +7644,7 @@ function TaskDatePicker({value,onChange,label="Task due date",emptyLabel="Due Da
     <button type="button" className="sg-task-date-button" onClick={()=>setOpen(show=>!show)} aria-expanded={open} aria-haspopup="dialog" aria-label={label}>
       <span aria-hidden="true">▦</span>
       <span>{value?formatAssessmentDate(value,true):emptyLabel}</span>
-      <span aria-hidden="true" className="sg-centered-chevron">▾</span>
+
     </button>
     {open&&<div className="sg-task-calendar sg-pop-anim" role="dialog" aria-label={label}>
       <div className="sg-task-calendar-header">
@@ -7750,7 +7703,7 @@ function AssessmentTimePicker({value,onChange}){
   };
   return <div ref={rootRef} className="sg-time-picker">
     <button type="button" className="sg-time-picker-trigger" aria-label="Assessment start time" aria-expanded={open} aria-haspopup="dialog" onClick={()=>{setParts(toParts(value));setOpen(current=>!current);}}>
-      <span className="sg-time-picker-icon" aria-hidden="true">◷</span><span>{display()}</span><span aria-hidden="true">▾</span>
+      <span className="sg-time-picker-icon" aria-hidden="true">◷</span><span>{display()}</span>
     </button>
     {open&&<div className="sg-time-picker-panel sg-pop-anim" role="dialog" aria-label="Choose assessment start time">
       <div className="sg-time-picker-fields">
@@ -7785,7 +7738,7 @@ function TaskDropdown({value,onChange,options,placeholder,placeholderIcon="◇",
     <button type="button" className="sg-task-dropdown-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
       <span className="sg-task-dropdown-leading" aria-hidden="true">{selected?.icon||placeholderIcon}</span>
       <span>{selected?.label||placeholder}</span>
-      <span className="sg-task-dropdown-chevron" aria-hidden="true">▾</span>
+
     </button>
     {open&&<div className="sg-task-dropdown-menu sg-pop-anim" role="listbox" aria-label={label}>
       {[{value:"",label:emptyLabel,icon:emptyIcon},...options].map(option=><button type="button" key={option.value||"empty"}
@@ -7887,17 +7840,17 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
         <span id="study-task-heading">To do list</span>
       </span>
       <span style={taskStyles.summary}>{loading?"Loading…":`${visible.length} task${visible.length===1?"":"s"}`}</span>
-      <span aria-hidden="true" className="sg-centered-chevron" style={{...taskStyles.chevron,transform:expanded?"rotate(180deg)":"none"}}>▾</span>
+
     </button>
     {!expanded&&selected&&<div style={taskStyles.selectedSummary} title={selected.title}>Next · {selected.title}</div>}
     {expanded&&<div id="study-task-list" style={taskStyles.body}>
       {(error||localError)&&<div role="status" style={taskStyles.error}>{localError||error}</div>}
       <div style={taskStyles.toolbar}>
-        <button type="button" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>＋ Add task</button>
+        <button type="button" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
         <div style={taskStyles.filterWrap} data-task-filter>
           <button type="button" style={taskStyles.filterButton} onClick={()=>setFilterOpen(open=>!open)}
             aria-expanded={filterOpen} aria-haspopup="listbox">
-            {filteredSubject?.label||"Filter"} <span aria-hidden="true" className="sg-centered-chevron">▾</span>
+            {filteredSubject?.label||"Filter"}
           </button>
           {filterOpen&&<div role="listbox" aria-label="Filter tasks by subject" style={taskStyles.filterMenu} className="sg-pop-anim">
             <button type="button" role="option" aria-selected={!subjectFilter} style={{...taskStyles.filterOption,...(!subjectFilter?taskStyles.filterOptionActive:{})}}
@@ -8226,8 +8179,7 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
           </span>
           {nearest&&<span style={{...eb.summaryDays,color:urgency}}>{assessmentDaysLabel(nearest.days)}</span>}
           {upcoming.length>1&&<span style={eb.more}>+{upcoming.length-1} more</span>}
-          <span className={`sg-centered-chevron sg-assessment-chevron${open?" sg-assessment-chevron--open":""}`}
-            style={eb.chevron} aria-hidden="true">▾</span>
+
         </button>
       </div>
 
@@ -8290,7 +8242,7 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
                 <button type="button" style={eb.archiveButton} onClick={()=>setArchiveOpen(v=>!v)}
                   aria-expanded={archiveOpen}>
                   <span>Completed <small>({completed.length})</small></span>
-                  <span className="sg-centered-chevron" style={{...eb.archiveChevron,transform:archiveOpen?"rotate(180deg)":"none"}}>▾</span>
+
                 </button>
                 {archiveOpen&&<div style={eb.archiveList} className="sg-view-anim">
                   {completed.map(item=><AssessmentRow key={item.key} item={item}
@@ -8304,7 +8256,7 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
                 disabled={upcoming.length<=5&&!viewAll}>
                 {viewAll?"Show next 5":"View all"}
               </button>
-              <button type="button" style={eb.addBtn} onClick={onAdd}>＋ Add assessment</button>
+              <button type="button" style={eb.addBtn} onClick={onAdd}>Add assessment</button>
             </div>
           </div>
         </div>
@@ -8396,7 +8348,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
 
         <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           <span>Next</span>
-          <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
         </button>
         {onSignIn&&<button type="button" style={{...S.linkBtn,marginTop:10}} onClick={onSignIn}>I already have an account</button>}
       </section>
@@ -8407,7 +8359,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
 function OnboardingBackButton({ onBack }) {
   return (
     <button type="button" onClick={onBack} style={S.onboardingBackButton} aria-label="Go back">
-      <span aria-hidden="true" className="lumora-onboarding-arrow is-back" style={S.onboardingBackArrow}>←</span>
+
       <span>Back</span>
     </button>
   );
@@ -8469,7 +8421,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!canContinue} onClick={continueOnboarding}
             style={{...S.onboardingNextButton,flex:1,...(!canContinue?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
           </button>
         </div>
       </section>
@@ -8515,7 +8467,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
           </button>
         </div>
       </section>
@@ -8561,7 +8513,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           <button type="button" disabled={!selection} onClick={()=>selection&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
           </button>
         </div>
       </section>
@@ -8610,7 +8562,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
           <button type="button" disabled={!selection.length} onClick={()=>selection.length&&onNext(selection)}
             style={{...S.onboardingNextButton,flex:1,...(!selection.length?S.onboardingNextButtonDisabled:{})}}>
             <span>Next</span>
-            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
           </button>
         </div>
       </section>
@@ -8647,7 +8599,7 @@ function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay
           <OnboardingBackButton onBack={onBack}/>
           <button type="button" className="setup-continue" onClick={onNext}>
             <span>{isReplay?"Review sign-in":"Continue to sign up"}</span>
-            <span aria-hidden="true" className="lumora-onboarding-arrow" style={S.onboardingNextArrow}>→</span>
+
           </button>
         </div>
       </section>
@@ -8813,7 +8765,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     return (
       <div style={S.loginWrap}>
         <div style={S.loginCard}>
-          <div style={{fontSize:48,marginBottom:6}}>✨</div>
+
           <h1 style={S.loginTitle}>Choose your username</h1>
           <p style={S.loginSub}>Use a nickname that does not reveal your real name, school, or contact details.</p>
           <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Username" autoCapitalize="none"
@@ -8823,7 +8775,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
           <button style={{...S.primaryBtn,opacity:loading?0.6:1}} onClick={finishSocialSignIn} disabled={loading}>
             {loading?"Saving...":"Continue to Lumora"}
           </button>
-          <button style={S.linkBtn} onClick={cancelSocialSignIn} disabled={loading}>← Use a different sign-in method</button>
+          <button style={S.linkBtn} onClick={cancelSocialSignIn} disabled={loading}>Use a different sign-in method</button>
           <DeleteAccountLink style={{...S.linkBtn,display:"block",textAlign:"center"}}/>
         </div>
       </div>
@@ -8834,7 +8786,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     return (
       <div style={S.loginWrap}>
         <div style={S.loginCard}>
-          <div style={{fontSize:48,marginBottom:6}}>🔑</div>
+
           <h1 style={S.loginTitle}>Reset password</h1>
           {fpStep===1 ? (
             <>
@@ -8863,7 +8815,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
               </button>
             </>
           )}
-          <button style={S.linkBtn} onClick={backToLogin}>← Back to login</button>
+          <button style={S.linkBtn} onClick={backToLogin}>Back to login</button>
         </div>
       </div>
     );
@@ -8933,7 +8885,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
               onChange={e=>{setRecA(e.target.value);setErr("");}} maxLength={60}/>
           </div>
         ) : (
-          <button type="button" className="lumora-auth-footer-link" onClick={()=>setShowRecovery(true)}>＋ Set a recovery question</button>
+          <button type="button" className="lumora-auth-footer-link" onClick={()=>setShowRecovery(true)}>Set a recovery question</button>
         ))}
 
         {err&&<p className="lumora-auth-message is-error" role="alert">{err}</p>}
@@ -8945,7 +8897,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         </button>
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
-          {emailSignup?"← I already have an account":"New with email? Create an account"}
+          {emailSignup?"I already have an account":"New with email? Create an account"}
         </button>}
         {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
           onClick={()=>{setMode("forgot");setErr("");}}>Reset password</button>}
@@ -9610,8 +9562,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [shortEndRequested,setShortEndRequested]=useState(false);
   const [subjectDialog,setSubjectDialog]=useState(null);
   const closeSubjectDialog=()=>setSubjectDialog(null);
-  const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
-  const [subjScrollRef,subjectScrollEdge] = useHScroll(subjects.map(s=>`${s.id}:${s.label}`).join("|"));
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [showPremium,setShowPremium]=useState(false);
@@ -10662,7 +10612,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const changeFocusSubject=id=>{
     if(!subjects.some(item=>item.id===id)||id===subject)return;
-    const atElapsed=Math.max(0,Math.round(baseElapsed.current));
+    const phaseElapsed=Math.max(0,Math.round(baseElapsed.current));
+    const atElapsed=timerStyle==="pomodoro"
+      ? validPomodoroFocusSeconds(pomodoroRef.current,phaseElapsed)
+      : phaseElapsed;
     const markers=subjectSegmentMarkersRef.current.length
       ? subjectSegmentMarkersRef.current
       : [{subject,startElapsed:0}];
@@ -10671,7 +10624,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const active=activeStudyStorage.read(sessionOwnerRef.current,user);
     if(active&&active.tabId===tabIdRef.current&&active.sessionId===sessionIdRef.current){
       void persistActiveSnapshot({...active,subject:id,subjectSegmentMarkers:subjectSegmentMarkersRef.current,
-        startTs:null,base:atElapsed,paused:true,hb:Date.now()});
+        startTs:null,base:phaseElapsed,paused:true,hb:Date.now()});
     }
   };
 
@@ -10924,18 +10877,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   };
   const addSubject=async added=>{
     if(!await saveSubjects([...subjects,added]))return false;
-    showToast(added.emoji+" "+added.label+" added");
+    showToast(added.label+" added");
     return true;
   };
   const updateSubject=async updated=>{
     if(!await saveSubjects(subjects.map(item=>item.id===updated.id?updated:item)))return false;
-    showToast(updated.emoji+" "+updated.label+" updated");
+    showToast(updated.label+" updated");
     return true;
   };
   const removeSubject=async id=>{
     const next=subjects.filter(item=>item.id!==id);
     if(!next.length||!await saveSubjects(next))return false;
     if(subject===id){setSubject(next[0].id);lsSetR(LS_SUBJECT,next[0].id);}
+    showToast("Subject removed");
     return true;
   };
   const switchMode=m=>{if(running)return;setMode(m);setElapsed(0);lsSetR(LS_MODE,m);};
@@ -11327,15 +11281,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[history, streak, decorations, subjects, user, prefsReady,studyWeekKey,studyDayKey]);
 
-  useLayoutEffect(()=>{
-    const strip=subjScrollRef.current;
-    const selected=strip?.querySelector('[aria-pressed="true"]');
-    if(!selected)return;
-    const bounds=strip.getBoundingClientRect();
-    const chip=selected.getBoundingClientRect();
-    if(chip.right>bounds.right-4)strip.scrollLeft+=chip.right-bounds.right+4;
-    else if(chip.left<bounds.left+4)strip.scrollLeft+=chip.left-bounds.left-4;
-  },[subject,subjects,prefsReady,tab,running,paused,subjScrollRef]);
+
 
   useEffect(()=>{
     const owner=verifiedStudy.current;
@@ -11488,7 +11434,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(onboardingStep)return (
     <>
       {signOutConfirmation}
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       {user && onboardingReplayRef.current && (
         <div style={{position:"sticky",top:0,zIndex:10,display:"flex",justifyContent:"center",background:"#fff",padding:"max(8px,env(safe-area-inset-top)) 16px 8px"}}>
           <div style={{width:"100%",maxWidth:472,display:"flex",justifyContent:"flex-end"}}>
@@ -11544,7 +11490,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   if(!user&&accountHydrationError)return (
     <div className="sg-shell lumora-auth-shell" style={appBackgroundStyle}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <main className="lumora-auth-stage">
         <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
           <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
@@ -11560,7 +11506,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   if(!user)return (
     <div ref={onboardingMotion.ref} className="sg-shell lumora-auth-shell" style={{margin:"0 auto"}}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <LoginScreen flow="create" initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
     </div>
   );
@@ -11572,7 +11518,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   return (
     <div ref={onboardingMotion.ref} className={tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell"} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
-      <style>{APP_CSS+BACKGROUND_CSS}</style>
+      <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} canGoBack={Boolean(premiumOrigin.current)} onClose={()=>{
@@ -11592,16 +11538,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         requestAnimationFrame(()=>document.getElementById(origin==="shop"?"lumora-shop-coins":origin==="background"?"lumora-background-coins":"lumora-header-coins")?.focus());
       }}/>}
       {signOutConfirmation}
-      {subjectDialog?.page==="list"&&<SubjectManager subjects={subjects} selected={subject} focusEditId={subjectDialog.focusEditId}
-        onSelect={id=>{changeSubject(id);closeSubjectDialog();}}
-        onEdit={item=>setSubjectDialog({page:"edit",subject:item})}
-        onAdd={()=>setSubjectDialog({page:"add"})}
-        onTargets={()=>setSubjectDialog({page:"targets"})}
-        onClose={closeSubjectDialog}/>}
       {subjectDialog?.page==="add"&&<AddSubjectModal onAdd={addSubject} onClose={closeSubjectDialog} existing={subjects}/>}
       {subjectDialog?.page==="edit"&&<AddSubjectModal key={subjectDialog.subject.id} subject={subjectDialog.subject} onSave={updateSubject}
         onRemove={subjects.length>1?removeSubject:null} onClose={closeSubjectDialog} existing={subjects}
-        onCancel={()=>setSubjectDialog({page:"list",focusEditId:subjectDialog.subject.id})}/>}
+        initialRemove={subjectDialog.confirmRemove===true} onCancel={closeSubjectDialog}/>}
       {showShop&&<CoinShop coins={walletCoins} ownedSkins={ownedSkins} activeSkin={activeSkin} enhancements={enhancements}
         onPremium={()=>{premiumOrigin.current="shop";setShowShop(false);setShowPremium(true);}} premiumActive={monetization.premium}
         onCoins={()=>{coinOrigin.current="shop";setShowShop(false);setShowCoinRewards(true);}}
@@ -11761,125 +11701,29 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 {/* Studying now — passive accountability */}
                 <StudyingNow presence={presence} currentUser={user}/>
 
-                {/* Standard focus is implicit; Timer, Stopwatch and Pomodoro share one chooser. */}
-                <div className="lumora-mode-picker" style={{position:"relative",marginBottom:16}}>
-                  <button style={S.modePickBtn} type="button" aria-expanded={modePickerOpen} aria-controls={modePickerOpen?"lumora-timer-modes":undefined} onClick={()=>{ if(!running) setModePickerOpen(o=>!o); }}>
-                    <span>{timerStyle==="pomodoro"?"🍅 Pomodoro":mode==="timer"?"⏳ Timer":"⏱ Stopwatch"}</span>
-                    <span className="sg-centered-chevron" style={{...S.modeChev,transform:modePickerOpen?"rotate(180deg)":"none"}}>▾</span>
-                  </button>
-                  {modePickerOpen && (
-                    <>
-                      <div style={S.modeBackdrop} onClick={()=>setModePickerOpen(false)}/>
-                      <div id="lumora-timer-modes" style={S.modePop} className="sg-pop-anim">
-                        {[["timer","⏳","Timer","Count down and plant when done"],
-                          ["stopwatch","⏱","Stopwatch","Count up freely, plant anytime"],
-                          ["pomodoro","🍅","Pomodoro","Focus in timed rounds with short breaks"]].map(([m,ic,lbl,desc])=>{
-                          const selected=m==="pomodoro"?timerStyle==="pomodoro":timerStyle==="standard"&&mode===m;
-                          return (
-                          <button key={m}
-                            style={{...S.modeOpt,...(selected?{background:subjectObj.color+"14"}:{})}}
-                            onClick={()=>{
-                              if(m==="pomodoro")chooseTimerStyle("pomodoro");
-                              else{chooseTimerStyle("standard");switchMode(m);}
-                              setModePickerOpen(false);
-                            }}>
-                            <span style={{fontSize:20}}>{ic}</span>
-                            <span style={{flex:1,textAlign:"left"}}>
-                              <span style={{...S.modeOptLbl,color:selected?subjectObj.color:"#1a1a2e"}}>{lbl}</span>
-                              <span style={S.modeOptDesc}>{desc}</span>
-                            </span>
-                            {selected && <span style={{color:subjectObj.color,fontWeight:800}}>✓</span>}
-                          </button>
-                        )})}
-                      </div>
-                    </>
-                  )}
-                </div>
+                <FocusSelectors mode={timerStyle==="pomodoro"?"pomodoro":mode}
+                  subjects={subjects} subject={subject}
+                  onModeChange={next=>{
+                    if(next==="pomodoro")chooseTimerStyle("pomodoro");
+                    else{chooseTimerStyle("standard");switchMode(next);}
+                  }}
+                  onSubjectChange={changeSubject}
+                  onAddSubject={()=>setSubjectDialog({page:"add"})}
+                  onEditSubject={item=>setSubjectDialog({page:"edit",subject:item})}
+                  onRemoveSubject={item=>setSubjectDialog({page:"edit",subject:item,confirmRemove:true})}
+                  onWeeklyTargets={()=>setSubjectDialog({page:"targets"})}/>
+                {timerStyle==="pomodoro"&&<PomodoroSettings pomodoro={pomodoro} onChange={setPomodoroConfig}/>}
 
-                {timerStyle==="pomodoro"&&<details className="lumora-pomodoro-settings">
-                  <summary>
-                    <span className="lumora-pomodoro-settings-icon" aria-hidden="true">⚙</span>
-                    <span>Pomodoro settings</span>
-                    <span className="lumora-pomodoro-settings-chevron" aria-hidden="true"/>
-                  </summary>
-                  <section style={S.pomodoroSetup} aria-label="Pomodoro settings">
-                    <div className="sg-pomodoro-presets" role="group" aria-label="Pomodoro preset">
-                      {POMODORO_PRESETS.map(preset=><button type="button" key={preset.id}
-                        aria-pressed={pomodoro.preset===preset.id}
-                        onClick={()=>{
-                          const values=preset.id==="custom"
-                            ? {preset:"custom"}
-                            : {preset:preset.id,focusLengthMinutes:preset.focusMinutes,breakLengthMinutes:preset.breakMinutes};
-                          setPomodoroConfig(values);
-                        }}>{preset.label}</button>)}
-                    </div>
-                    <div className="sg-pomo-grid">
-                      <div className="sg-pomo-field">
-                        <label htmlFor="sg-pomo-focus">Focus</label>
-                        <input id="sg-pomo-focus" inputMode="numeric" type="number" min="5" max="180"
-                          disabled={pomodoro.preset!=="custom"} value={pomodoro.focusLengthMinutes}
-                          aria-label="Focus interval in minutes"
-                          onChange={event=>setPomodoroConfig({preset:"custom",focusLengthMinutes:event.target.value})}/>
-                      </div>
-                      <div className="sg-pomo-field">
-                        <label htmlFor="sg-pomo-break">Break</label>
-                        <input id="sg-pomo-break" inputMode="numeric" type="number" min="1" max="60"
-                          disabled={pomodoro.preset!=="custom"} value={pomodoro.breakLengthMinutes}
-                          aria-label="Break interval in minutes"
-                          onChange={event=>setPomodoroConfig({preset:"custom",breakLengthMinutes:event.target.value})}/>
-                      </div>
-                      <div className="sg-pomo-field">
-                        <label htmlFor="sg-pomo-rounds">Rounds</label>
-                        <select id="sg-pomo-rounds" value={pomodoro.plannedRounds}
-                          aria-label="Number of focus rounds"
-                          onChange={event=>setPomodoroConfig({plannedRounds:event.target.value})}>
-                          {[1,2,3,4,5,6,7,8].map(round=><option key={round} value={round}>{round}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                    <div style={S.pomodoroOptions}>
-                      <label style={S.pomodoroOption}>
-                        <input type="checkbox" checked={pomodoro.autoStartNext}
-                          onChange={event=>setPomodoroConfig({autoStartNext:event.target.checked})}/>
-                        Auto-start next focus
-                      </label>
-                      <label style={S.pomodoroOption}>
-                        <input type="checkbox" checked={pomodoro.intervalCues}
-                          onChange={event=>setPomodoroConfig({intervalCues:event.target.checked})}/>
-                        Vibrate at intervals
-                      </label>
-                    </div>
-                  </section>
-                </details>}
-
-                <div className="lumora-subject-toolbar">
-                  <div className="sg-subject-scroll" ref={subjScrollRef} role="group" aria-label="Subjects"
-                    data-more-left={!subjectScrollEdge.atStart} data-more-right={!subjectScrollEdge.atEnd}>
-                    {subjects.map(item=>{
-                      const selected=subject===item.id;
-                      return <button key={item.id} type="button" aria-pressed={selected}
-                        style={{...S.subjPill,"--lumora-subject-accent":item.color}}
-                        onClick={()=>changeSubject(item.id)} title={item.label}>
-                        <span aria-hidden="true" style={{...S.subjDot,background:item.color}}/>
-                        <span aria-hidden="true">{item.emoji}</span>
-                        <span className="lumora-subject-name">{item.label}</span>
-                      </button>;
-                    })}
-                  </div>
-                  <button type="button" className="lumora-subject-manage" aria-expanded={subjectDialog?.page==="add"} aria-label="Add subject" aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"add"})}><span className="lumora-cross" aria-hidden="true"/></button>
-                  <button type="button" className="lumora-subject-manage" aria-label="Manage subjects"
-                    aria-haspopup="dialog" onClick={()=>setSubjectDialog({page:"list"})}><span aria-hidden="true">···</span></button>
-                </div>
               </div>
 
               {/* ── Focus center: tree preview, today total, timer, duration, plant ── */}
               <div style={S.focusCore} className="lumora-focus-core">
                 {/* Today total + streak flame — the two numbers that matter daily */}
                 <div style={S.todayWrap} className="lumora-today-wrap">
-                  <div style={S.todayLabel}>TODAY</div>
+                  <div style={S.todayLabel}>Today</div>
                   <div style={{display:"flex",alignItems:"center",gap:8}}>
                     <div className="lumora-today-time" style={S.todayTime}>
-                      {todaySecs>0?fmtMins(todaySecs):"—"}
+                      {todaySecs>0?fmtMins(todaySecs):"0 min"}
                     </div>
                     {streak>0 && (
                       <span style={{...S.streakChip,...(todaySecs>0?S.streakChipLit:{})}} title={`${streak}-day streak`}>
@@ -11928,9 +11772,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
                     {otherTabActive?"A session is running in another tab.":"Session saving is unavailable in this build."}
                   </div>
-                  : timerStyle==="pomodoro"&&<div className="lumora-timer-description">
-                    {pomodoro.plannedRounds===1?"1 focus round":pomodoro.plannedRounds+" focus rounds"} · {pomodoro.breakLengthMinutes} min breaks
-                  </div>}
+                  : null}
               </div>
               {timerStyle==="standard"&&mode==="timer"&&(
                 <div style={S.durationSliderWrap} className="lumora-duration-control">
@@ -11955,7 +11797,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           </>}
 
           {(tab==="leaderboard"||boardOpenedUser===user)&&(
-            <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board">
+            <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board" className="lm-board-view">
               <StudyingNow presence={presence} currentUser={user}/>
               <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}
@@ -12020,8 +11862,6 @@ const S = {
   subjActionBtn:{fontSize:11,fontWeight:600,color:"#888",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DC",borderRadius:16,padding:"4px 10px",cursor:"pointer"},
   subjFadeL:{position:"absolute",left:0,top:0,bottom:6,width:24,background:"linear-gradient(to right,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
   subjFadeR:{position:"absolute",right:0,top:0,bottom:6,width:24,background:"linear-gradient(to left,#F5F7F2,rgba(245,247,242,0))",pointerEvents:"none"},
-  subjPill:{display:"flex",alignItems:"center",gap:7,padding:"12px 16px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:24,cursor:"pointer",color:"#666",fontWeight:500,whiteSpace:"nowrap",transition:"all 0.15s"},
-  subjDot:{width:8,height:8,borderRadius:"50%",flexShrink:0},
   targetCard:{background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"12px 14px",marginBottom:12,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},
   targetTop:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8},
   targetLabel:{fontSize:12,fontWeight:600,color:"#888"},
@@ -12030,7 +11870,6 @@ const S = {
   targetFill:{height:"100%",borderRadius:8,transition:"width 0.5s ease"},
   subjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",padding:"9px 4px",border:"1.5px solid #E0E8DC",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,cursor:"pointer"},
   subjectBtnActive:{fontWeight:600},
-  addSubjectBtn:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"9px 4px",border:"1.5px dashed #C8D8C4",background:"var(--sg-theme-neutral,#f9fbf8)",borderRadius:12,cursor:"pointer",fontSize:20,color:"#888",minHeight:56},
   loginStageImage:{width:182,height:228,objectFit:"contain",objectPosition:"center bottom"},
   todayWrap:{position:"relative",zIndex:3,display:"flex",flexDirection:"column",alignItems:"center",marginBottom:2},
   todayLabel:{fontSize:10,fontWeight:700,letterSpacing:"1.6px",textTransform:"uppercase"},
@@ -12040,20 +11879,10 @@ const S = {
   timerDisplay:{textAlign:"center",fontSize:48,fontWeight:800,letterSpacing:"-2px",margin:"0 0 4px"},
   durationSliderWrap:{width:"min(100%,330px)",margin:"0 auto 18px",padding:"4px 3px 6px"},
   durationScale:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,fontSize:10.5,color:"#A3AAA1",marginBottom:11},
-  plantBtn:{display:"block",width:"100%",marginTop:8,padding:"16px 0",border:"none",borderRadius:16,fontSize:17,fontWeight:800,color:"#fff",cursor:"pointer",boxShadow:"0 4px 20px rgba(0,0,0,0.15)",letterSpacing:"-0.3px"},
+  plantBtn:{display:"block",width:"min(100%,252px)",marginTop:8,padding:"12px 0",border:"none",borderRadius:999,fontSize:15,fontWeight:800,color:"#fff",cursor:"pointer",boxShadow:"0 4px 20px rgba(0,0,0,0.15)",letterSpacing:"-0.3px"},
   // ── Calm Focus layout ──
   segWrap:{display:"flex",gap:3,background:"var(--sg-theme-control-track,#EAF0E8)",borderRadius:22,padding:3,marginBottom:12},
   segBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:20,fontSize:13,fontWeight:700,color:"#8A968A",cursor:"pointer",transition:"all 0.2s"},
-  modePickBtn:{display:"flex",alignItems:"center",justifyContent:"center",gap:8,width:"100%",padding:"14px 0",border:"1.5px solid var(--sg-theme-border,#E0E8DC)",background:"var(--sg-theme-panel-solid,#fff)",borderRadius:24,fontSize:15,fontWeight:700,color:"var(--sg-theme-text,#444)",cursor:"pointer"},
-  modeChev:{fontSize:14,color:"#aaa",transition:"transform 0.2s",lineHeight:1},
-  modeBackdrop:{position:"fixed",inset:0,zIndex:40},
-  modePop:{position:"absolute",top:"calc(100% + 6px)",left:0,right:0,background:"var(--sg-theme-neutral,#fff)",borderRadius:16,padding:6,boxShadow:"0 8px 28px rgba(0,0,0,0.16)",border:"1px solid #EEF2EC",zIndex:50},
-  modeOpt:{display:"flex",alignItems:"center",gap:11,width:"100%",padding:"11px 12px",border:"none",background:"transparent",borderRadius:12,cursor:"pointer",textAlign:"left"},
-  modeOptLbl:{display:"block",fontSize:14,fontWeight:700},
-  modeOptDesc:{display:"block",fontSize:11,color:"#aaa",marginTop:1},
-  pomodoroSetup:{background:"rgba(255,255,255,.72)",border:"1px solid #E1E9DE",borderRadius:14,padding:"9px 10px 10px",marginBottom:12},
-  pomodoroOptions:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginTop:9},
-  pomodoroOption:{display:"inline-flex",alignItems:"center",gap:6,minHeight:32,fontSize:10.5,fontWeight:650,color:"#68736A",cursor:"pointer"},
   focusCore:{display:"flex",flexDirection:"column",marginTop:2,minHeight:0},
   focusMeta:{display:"flex",alignItems:"center",justifyContent:"center",gap:16,marginTop:14,flexWrap:"wrap"},
   focusMetaItem:{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:"#999",fontWeight:600},
@@ -12096,10 +11925,8 @@ const S = {
   onboardingMascot:{display:"block",width:"min(100%,390px)",height:"100%",maxHeight:390,objectFit:"contain",objectPosition:"center bottom",mixBlendMode:"multiply"},
   onboardingNextButton:{flex:"0 0 auto",width:"100%",maxWidth:410,minHeight:56,padding:"0 21px",border:0,borderRadius:16,background:"linear-gradient(135deg,#5B1B6B,#7C3E8E)",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",gap:10,fontSize:17,fontWeight:800,letterSpacing:"0.01em",cursor:"pointer",boxShadow:"0 10px 24px rgba(91,27,107,.2)",WebkitTapHighlightColor:"transparent"},
   onboardingNextButtonDisabled:{background:"#E8DEE9",color:"#9A8D9D",cursor:"not-allowed",boxShadow:"none"},
-  onboardingNextArrow:{fontSize:22,lineHeight:1,marginTop:-1},
   onboardingActions:{width:"100%",maxWidth:410,display:"flex",alignItems:"stretch",gap:10,marginTop:16},
   onboardingBackButton:{flex:"0 0 clamp(88px,27vw,116px)",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
-  onboardingBackArrow:{fontSize:21,lineHeight:1,marginTop:-2},
   onboardingQuestionInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(30px,5dvh,52px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center"},
   onboardingQuestionCopy:{width:"100%",maxWidth:410,textAlign:"center"},
   onboardingQuestionTitle:{fontSize:"clamp(24px,5.8vw,29px)",lineHeight:1.18,fontWeight:850,letterSpacing:"-0.03em",color:"#3B0A4A",margin:0},
