@@ -69,7 +69,7 @@ export function advancePomodoroClock(rawState,rawElapsed) {
         completedFocusSeconds:state.completedFocusSeconds+phaseSeconds,
       };
       if(completedRounds>=state.plannedRounds){
-        return {state:{...state,awaitingNext:false},elapsed:0,finished:true,boundary:"focus"};
+        return {state:{...state,awaitingNext:false},elapsed:0,finished:true,boundary:"focus",overshootSeconds:elapsed};
       }
       boundary="focus";
       state={...state,phase:"break",awaitingNext:false};

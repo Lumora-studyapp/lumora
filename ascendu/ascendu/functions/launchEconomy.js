@@ -1,6 +1,7 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { launchIdentity } = require("./launchAccess");
 const { getStudyWeek } = require("./studyWeek");
+const {cleanSessions,personalBests,currentStudyStreak,summarize}=require("./studyAggregation");
 const catalogue = require("./launchRewardCatalogue.json");
 
 const starterSkins = ["default", "lumora-scholar-man", "lumora-scholar-woman"];
@@ -13,41 +14,25 @@ function badgeRewards(history, prefs, zone, now = new Date()) {
   let localHour;
   try { localHour = new Intl.DateTimeFormat("en", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }); }
   catch { localHour = new Intl.DateTimeFormat("en", { timeZone: "Australia/Melbourne", hour: "2-digit", hourCycle: "h23" }); }
-  const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: localHour.resolvedOptions().timeZone, dateStyle: "short" });
-  const studyDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" });
-  const weeklySubjects = new Set();
-  const totals = new Map();
-  const streakDays = new Set();
-  const weekStart = getStudyWeek(now).start.getTime();
-  let night = false;
-  let early = false;
-  for (const session of history) {
-    if (!Number.isFinite(session?.ts) || session.ts <= 0) continue;
-    const key = localDay.format(session.ts);
-    totals.set(key, (totals.get(key) || 0) + (Number(session.secs) || 0));
-    streakDays.add(studyDay.format(session.ts));
-    const hour = Number(localHour.format(session.endTs || session.ts));
-    night ||= hour < 5;
-    early ||= hour >= 4 && hour < 6;
-    if (session.ts >= weekStart) {
-      for (const item of session.subjectSegments?.length ? session.subjectSegments : [session]) weeklySubjects.add(item.subject);
-    }
+  const sessions=cleanSessions(history,+now);
+  const records=personalBests(sessions,+now);
+  const week=getStudyWeek(now);
+  const weeklySubjects=summarize(sessions,week.start,+now+1).subjects;
+  let night=false,early=false;
+  for(const session of sessions){
+    const hour=Number(localHour.format(session.endTs||session.ts));
+    night ||= hour<5;
+    early ||= hour>=4&&hour<6;
   }
-  const cursor = new Date(studyDay.format(now) + "T00:00:00Z");
-  if (!streakDays.has(cursor.toISOString().slice(0, 10))) cursor.setUTCDate(cursor.getUTCDate() - 1);
-  let streak = 0;
-  while (streakDays.has(cursor.toISOString().slice(0, 10))) {
-    streak++;
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
-  }
+  const streak=currentStudyStreak(sessions,+now);
   const subjects = values(prefs.subjects);
   return {
-    first_tree: history.length >= 1 ? 25 : 0,
-    first_5h_day: [...totals.values()].some(total => total >= 18000) ? 50 : 0,
+    first_tree: records.count >= 1 ? 25 : 0,
+    first_5h_day: records.bestDay >= 18000 ? 50 : 0,
     streak_7: streak >= 7 ? 50 : 0,
     streak_30: streak >= 30 ? 100 : 0,
-    all_subjects: subjects.length && subjects.every(item => weeklySubjects.has(item.id)) ? 50 : 0,
-    trees_100: history.length >= 100 ? 100 : 0,
+    all_subjects: subjects.length && subjects.every(item => weeklySubjects[item.id]>0) ? 50 : 0,
+    trees_100: records.count >= 100 ? 100 : 0,
     first_decor: values(prefs.decorations).length ? 25 : 0,
     night_owl: night ? 25 : 0,
     early_bird: early ? 25 : 0,

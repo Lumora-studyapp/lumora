@@ -60,3 +60,27 @@ test('periods use the shared week boundary and elapsed comparison excludes the p
   assert.equal(summarize(history,range.previousStart,priorEnd).secs,3600);
   assert.equal(dateKey(periodRange('month',now).start),'2026-11-01');
 });
+import {currentStudyStreak,studyDayTotals,subjectSecondsInRange} from './statsModel.js';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const server=require('../functions/studyAggregation.js');
+test('a session crossing midnight counts once and gives each day the attributed focus',()=>{
+  const session={ts:at('2026-11-13T23:30:00+11:00'),endTs:at('2026-11-14T00:30:00+11:00'),secs:3600,subject:'math'};
+  const midnight=+startOfStudyDay(now);
+  assert.equal(summarize([session],midnight,now).secs,1800);
+  assert.equal(summarize([session],midnight,now).count,0);
+  assert.equal(currentStudyStreak([session],now),2);
+  assert.equal(personalBests([session],now).bestDay,1800);
+  assert.deepEqual([...studyDayTotals([session],now)], [...server.studyDayTotals([session],now)]);
+});
+test('weekly subject allocation conserves seconds on both sides of a boundary',()=>{
+  const session={ts:at('2026-11-09T03:50:00+11:00'),endTs:at('2026-11-09T04:10:00+11:00'),secs:7,
+    subjectSegments:[{subject:'a',secs:1},{subject:'b',secs:2},{subject:'c',secs:4}]};
+  const boundary=+getStudyWeek(session.endTs).start;
+  const first=subjectSecondsInRange(session,session.ts,boundary),second=subjectSecondsInRange(session,boundary,session.endTs);
+  assert.equal(Object.values(first).reduce((a,b)=>a+b,0),4);
+  assert.equal(Object.values(second).reduce((a,b)=>a+b,0),3);
+  for(const part of session.subjectSegments)assert.equal((first[part.subject]||0)+(second[part.subject]||0),part.secs);
+  assert.deepEqual(first,server.subjectSecondsInRange(session,session.ts,boundary));
+  assert.deepEqual(second,server.subjectSecondsInRange(session,boundary,session.endTs));
+});

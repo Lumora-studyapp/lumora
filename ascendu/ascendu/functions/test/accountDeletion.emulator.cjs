@@ -204,7 +204,10 @@ test("launch age, private groups, moderation and idempotent sessions", { timeout
   assert.equal((await doc("launch_accounts/launch-owner").get()).exists, false);
   for (const user of [owner, friend, outsider]) {
     assert.equal((await launch("confirmLaunchAge", { birthDate: "2000-01-01" }, user.token)).result.ok, true);
-    assert.deepEqual((await doc("launch_accounts/" + user.uid).get()).data(), { eligible: true });
+    const eligibility = (await doc("launch_accounts/" + user.uid).get()).data();
+    assert.equal(eligibility.eligible, true);
+    assert.equal(eligibility.adsAdultEligible, true);
+    assert.equal(typeof eligibility.adsAgeCheckedAt, "number");
     assert.equal((await launch("acceptCommunityTerms", { version: 1 }, user.token)).result.ok, true);
   }
   const created = await launch("updateLaunchGroup", { action: "create", label: "Focus Club" }, owner.token);
@@ -216,12 +219,12 @@ test("launch age, private groups, moderation and idempotent sessions", { timeout
   assert.equal((await launch("updateLaunchGroup", { action: "delete", groupId }, friend.token)).error.status, "PERMISSION_DENIED");
 
   const endTs = Date.now() - 15000;
-  const entry = { sessionId: "test-focus-session", subject: "math", secs: 120, startTs: endTs - 125000, endTs };
+  const entry = { sessionId: "test-focus-session", subject: "math", secs: 300, startTs: endTs - 305000, endTs };
   const writes = await Promise.all([launch("saveLaunchSession", { entry }, owner.token), launch("saveLaunchSession", { entry }, owner.token)]);
   assert.equal(writes.filter(write => write.result?.alreadySaved === true).length, 1, JSON.stringify(writes));
   let rows = (await launch("getLaunchGroupBoard", board, friend.token)).result.rows;
-  assert.equal(rows.find(row => row.username === "launch_owner").totalSecs, 120);
-  assert.equal((await doc("prefs/launch_owner").get()).data().coins, 2);
+  assert.equal(rows.find(row => row.username === "launch_owner").totalSecs, 300);
+  assert.equal((await doc("prefs/launch_owner").get()).data().coins, 5);
   assert.equal((await launch("editLaunchSession", { ts: entry.startTs, secs: 60 }, owner.token)).result.ok, true);
   assert.equal((await doc("prefs/launch_owner").get()).data().coins, 1);
   const badgeClaim = await launch("updateLaunchWallet", { action: "badges", timeZone: "UTC" }, owner.token);

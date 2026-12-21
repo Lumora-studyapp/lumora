@@ -33,3 +33,28 @@ test("changing identity during upload cannot acknowledge a different account",as
   let active=true;
   await uploadStudyRows([{entry:{sessionId:"a"}}],{current:()=>active,send:async()=>{active=false;return {ok:true};},remove:assert.fail,confirmed:assert.fail});
 });
+
+test("long Pomodoro stays pending until a compatible callable is deployed",async()=>{
+  const row={entry:{sessionId:"long_pomo",startTs:0,secs:21601,timerMode:"pomodoro"}};
+  let confirmed=false;
+  const handlers={current:()=>true,remove:async()=>{},reject:assert.fail,confirmed:async()=>{confirmed=true;},now:()=>30000};
+  await uploadStudyRows([row],{...handlers,send:async()=>({ok:false,code:"functions/invalid-argument",error:"This study session could not be verified."})});
+  assert.equal(confirmed,false);
+  await uploadStudyRows([row],{...handlers,send:async()=>({ok:true,coinBalance:360})});
+  assert.equal(confirmed,true);
+});
+
+test("older backend long-session rejection does not block a later standard session",async()=>{
+  const entries=[{sessionId:"long",startTs:100,secs:21601,timerMode:"pomodoro"},{sessionId:"standard",startTs:200,secs:370,timerMode:"standard"}];
+  const removed=[],confirmed=[];
+  await uploadStudyRows(entries.map(entry=>({entry})),{
+    current:()=>true,
+    now:()=>30000,
+    send:async entry=>entry.sessionId==="long"?{ok:false,code:"functions/invalid-argument",error:"This study session could not be verified."}:{ok:true,coinBalance:6},
+    remove:async id=>removed.push(id),
+    reject:assert.fail,
+    confirmed:async (_,entry)=>confirmed.push(entry.sessionId),
+  });
+  assert.deepEqual(removed,["standard"]);
+  assert.deepEqual(confirmed,["standard"]);
+});
