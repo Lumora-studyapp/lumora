@@ -1,4 +1,6 @@
 import { clearStudy } from "./iosStudyStore.js";
+import { activeStudyKey, LEGACY_ACTIVE_STUDY_KEY } from "./activeStudyStorage.js";
+import { activeBelongsToUser, parseActiveSnapshot } from "./sessionRecovery.js";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
@@ -53,12 +55,18 @@ export function receiptUrl(receipt) {
   return new URL(`${publicDeletionUrl() || deletionPath()}#receipt=${receipt}`, window.location.origin).href;
 }
 
-export function clearLocalAccountData() {
+export function clearLocalAccountData(uid) {
   for (const getStorage of [() => window.localStorage, () => window.sessionStorage]) {
     try {
       const storage = getStorage();
       const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
+      const username=storage.getItem("studygrove_username");
       for (const key of keys) {
+        if(key?.startsWith(LEGACY_ACTIVE_STUDY_KEY+":")&&key!==activeStudyKey(uid))continue;
+        if(key===LEGACY_ACTIVE_STUDY_KEY){
+          const active=parseActiveSnapshot(storage.getItem(key));
+          if(active?.ownerUid?active.ownerUid!==uid:active?.username&&(!username||!activeBelongsToUser(active,username)))continue;
+        }
         if (/^(lumora[_:-]|studygrove[_:-]|ascendu[_:-])/i.test(key || "")) storage.removeItem(key);
       }
     } catch {
@@ -86,10 +94,11 @@ function storePendingDeletion(value) {
 }
 
 export async function finishLocalDeletion(receipt) {
-  if (isIOSWebView && auth.currentUser) await clearStudy(auth.currentUser.uid);
+  const uid=auth.currentUser?.uid;
+  if(uid)await clearStudy(uid).catch(error=>console.error("Could not clear saved study data",error));
   storePendingDeletion(null);
   rememberReceipt(receipt);
-  clearLocalAccountData();
+  clearLocalAccountData(uid);
   try {
     await signOut(auth);
   } finally {

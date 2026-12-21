@@ -108,7 +108,8 @@ final class LumoraStudyStore: CAPPlugin, CAPBridgedPlugin {
                     }
                     let file = directory.appendingPathComponent(id).appendingPathExtension("json")
                     if let value = call.getString("value") {
-                        if call.getBool("insertOnly") == true && manager.fileExists(atPath: file.path) {
+                        if (call.getBool("insertOnly") == true && manager.fileExists(atPath: file.path)) ||
+                            (call.getBool("updateOnly") == true && !manager.fileExists(atPath: file.path)) {
                             call.resolve()
                             return
                         }

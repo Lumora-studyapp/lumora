@@ -15,7 +15,11 @@ export async function uploadStudyRows(rows, {current, send, remove, reject, conf
       if (current()) await confirmed(result, entry);
     } else if (result.code === "functions/invalid-argument" || result.error?.includes("overlaps")) {
       const expired = now() - entry.startTs > 7 * 86400000;
-      await reject(entry, expired ? "Outside the seven-day sync window" : result.error);
+      // Old callables reject otherwise valid long Pomodoro entries generically.
+      // Preserve their frozen payload until the compatible backend is deployed.
+      if (!expired && entry.timerMode === "pomodoro" && entry.secs > 6 * 3600 &&
+          result.code === "functions/invalid-argument" && /could not be verified/i.test(result.error || "")) continue;
+      await reject(entry, expired ? "Outside the seven-day sync window" : (result.error || "This study session could not be verified."));
     } else return;
   }
 }

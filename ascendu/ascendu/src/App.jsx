@@ -38,8 +38,10 @@ import SubjectColourPicker from "./SubjectColourPicker.jsx";
 import {sessionPresenceSnapshot} from "./presenceSession.js";
 import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
 import StatsPage from "./StatsDashboard.jsx";
-import {canSaveSession} from "./sessionDuration.js";
-import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence} from "./taskRecurrence.js";
+import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize} from "./statsModel.js";
+import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
+import {canSaveSession, MAX_SESSION_SECONDS, STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
+import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch} from "./taskRecurrence.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
@@ -49,11 +51,12 @@ import {
 } from "./pomodoro.js";
 import {
   formatStudyDate, getStudyDateKey, getPreviousStudyWeekKey, getPreviousStudyWeekStart,
-  getStudyDayOfWeek, getStudyDayStreak, getStudyWeekKey,
-  shiftStudyDay, splitStudySessionByWeek, shiftStudyWeek, startOfStudyDay, startOfStudyWeek,
+  getStudyDayOfWeek, getStudyWeekKey,
+  shiftStudyDay, shiftStudyWeek, startOfStudyDay, startOfStudyWeek,
 } from "./studyWeek.js";
 import { getWeeklyRewardMode } from "./rewardRotation.js";
-import {activeBelongsToUser,getRecoverableSeconds,isLiveElsewhere,parseActiveSnapshot} from "./sessionRecovery.js";
+import {activeBelongsToUser,getRecoverableSeconds,isLiveElsewhere} from "./sessionRecovery.js";
+import {activeStudyKey,createActiveStudyStorage,LEGACY_ACTIVE_STUDY_KEY} from "./activeStudyStorage.js";
 import {isAuthProviderLinked,providerLinkCollisionMessage} from "./authLink.js";
 import {
   isAdminConsoleUsername, normalizeAnimationMode, shouldDisableAnimations,
@@ -1370,15 +1373,7 @@ html[data-animation-disabled="true"] .sg-session-bubble { opacity: .13; transfor
 .sg-milestone-art-prev{animation:sgMilestoneSlidePrev .38s cubic-bezier(.22,1,.36,1) both}
 .sg-milestone-details{animation:sgMilestoneDetails .32s ease-out both}
 `;
-const LS_ACTIVE   = "studygrove_active_session";
-// Cross-tab session lock: LS_ACTIVE is a SINGLE shared localStorage slot, so
-// without an owner tag two tabs can silently stomp on each other — one tab's
-// clean finish can wipe out another tab's still-running snapshot, and two
-// tabs each tracking their own "elapsed" for the same real hour can both
-// credit it, doubling coins/leaderboard time. Tagging every write with a
-// per-tab id + a refreshed heartbeat turns LS_ACTIVE into a real signal:
-// "is a session live RIGHT NOW, and whose is it" — rather than an ambiguous
-// last-write-wins snapshot.
+const activeStudyStorage = createActiveStudyStorage(localStorage, isIOSWebView ? action => Promise.resolve().then(action) : undefined);
 const TAB_HEARTBEAT_MS = 4000;  // how often the running tab refreshes its heartbeat
 const TAB_STALE_MS     = 12000; // beyond this with no heartbeat, treat the owner as dead
 // The ONE function every username comparison/storage key should go through.
@@ -1401,7 +1396,7 @@ function withTimeout(promise,ms,message="The request took too long."){
 }
 
 const genTabId = () => (crypto?.randomUUID ? crypto.randomUUID() : `t${Date.now()}_${Math.random().toString(36).slice(2)}`);
-const parseActive=parseActiveSnapshot;
+
 
 const DEFAULT_SUBJECTS = [
   { id:"math",    label:"Mathematics", emoji:"📐", color:"#5B8DEF" },
@@ -1547,23 +1542,6 @@ const getCompletedCharacterStageMeta = (skinId, focusSeconds) => {
   if(!skin?.progressionStages?.length)return {};
   const characterStageIndex=getCharacterStageIndexForSeconds(focusSeconds,skin.progressionStages.length);
   return {characterStageIndex,characterStageName:skin.progressionStages[characterStageIndex]};
-};
-
-// A completed lesson remains one session, even when its time is split across
-// subjects. Older history rows have no segments and naturally fall back to
-// their original single subject.
-const getSessionSubjectSegments = session => {
-  const fallbackSubject=typeof session?.subject==="string"?session.subject:"";
-  const fallbackSecs=Math.max(0,Math.round(Number(session?.secs)||0));
-  const raw=Array.isArray(session?.subjectSegments)?session.subjectSegments:[];
-  const totals={};
-  raw.forEach(segment=>{
-    const id=typeof segment?.subject==="string"?segment.subject:"";
-    const secs=Math.max(0,Math.round(Number(segment?.secs)||0));
-    if(id&&secs)totals[id]=(totals[id]||0)+secs;
-  });
-  const segments=Object.entries(totals).map(([subject,secs])=>({subject,secs}));
-  return segments.length?segments:(fallbackSubject&&fallbackSecs?[{subject:fallbackSubject,secs:fallbackSecs}]:[]);
 };
 
 const normalizeSessionSubjectSegments = (raw, fallbackSubject, totalSecs) => {
@@ -1983,25 +1961,18 @@ const BADGES = [
 
 // Build the context object the badge checks run against.
 function buildBadgeCtx({ history, streak, decorCount, subjects }) {
-  const hist = Array.isArray(history) ? history : [];
-  const totalSessions = hist.length;
-  // Per-day totals
-  const dayTotals = {};
+  const now=Date.now(),hist=cleanSessions(history,now);
+  const records=personalBests(hist,now);
   let hasNightOwl = false, hasEarlyBird = false;
   hist.forEach(s=>{
-    const sessionDay = new Date(s.ts);
-    const key = startOfDay(sessionDay).getTime();
-    dayTotals[key] = (dayTotals[key]||0) + s.secs;
     const hr = new Date(s.endTs||s.ts).getHours();
-    if(hr>=0 && hr<5) hasNightOwl = true;     // finished in the small hours
-    if(hr>=4 && hr<6) hasEarlyBird = true;    // finished pre-6am
+    if(hr>=0 && hr<5) hasNightOwl = true;
+    if(hr>=4 && hr<6) hasEarlyBird = true;
   });
-  const maxDaySecs = Object.values(dayTotals).reduce((a,b)=>Math.max(a,b),0);
-  // All subjects studied this week?
-  const ws = startOfWeek(new Date());
-  const weekSubj = new Set(hist.filter(s=>new Date(s.ts)>=ws).flatMap(getSessionSubjectSegments).map(segment=>segment.subject));
-  const allSubjectsThisWeek = subjects.length>0 && subjects.every(s=>weekSubj.has(s.id));
-  return { totalSessions, maxDaySecs, streak, allSubjectsThisWeek, decorCount, hasNightOwl, hasEarlyBird };
+  const weekSubjects=summarize(hist,startOfStudyWeek(now),now+1).subjects;
+  return {totalSessions:records.count,maxDaySecs:records.bestDay,streak,
+    allSubjectsThisWeek:subjects.length>0&&subjects.every(subject=>weekSubjects[subject.id]>0),
+    decorCount,hasNightOwl,hasEarlyBird};
 }
 
 
@@ -2009,7 +1980,7 @@ function buildBadgeCtx({ history, streak, decorCount, subjects }) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // Keep the long-standing helper names inside App.jsx, but route all of them to
 // the single Melbourne Monday 04:00 contract in studyWeek.js.
-const getWeekKeyFor = getStudyWeekKey;
+
 const getWeekKey = () => getStudyWeekKey();
 const getPreviousCompletedWeek = getPreviousStudyWeekStart;
 const getPreviousWeekKey = getPreviousStudyWeekKey;
@@ -2128,15 +2099,14 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta) {
     ...(m.taskId?{taskId:String(m.taskId).slice(0,80)}:{}),
     ...(m.taskTitle?{taskTitle:cleanTaskTitle(m.taskTitle)}:{}),
   };
+  const uid=auth.currentUser?.uid;
+  if(!uid || (m.ownerUid && m.ownerUid!==uid))throw new Error("Study account changed");
   if(isIOSWebView){
-    const uid=auth.currentUser?.uid;
-    const profile=uid&&lsGet(studyProfileKey(uid),null);
+    const profile=lsGet(studyProfileKey(uid),null);
     if(!profile||profile.username!==canonUsername(usernameRaw))throw new Error("Study account changed");
-    await putStudy(uid,entry);
-    window.dispatchEvent(new Event("lumora-study-queued"));
-    return {ok:true,queued:true,uid,id:entry.sessionId};
   }
-  return launchCall("saveLaunchSession",{entry});
+  await putStudy(uid,entry);
+  return {ok:true,queued:true,uid,id:entry.sessionId};
 }
 
 async function fbSendFriendRequest(code){
@@ -2597,9 +2567,9 @@ const taskDateFromShortcut=(value,now=new Date())=>{
   return taskDateKey(date);
 };
 const taskRef=(username,id)=>doc(db,"tasks",canonUsername(username),"items",String(id));
-const normalizeTask=(id,data={})=>{
+const normalizeTask=(id,data={},now=Date.now())=>{
   const recurrence=normalizeTaskRecurrence(data);
-  return {
+  return resolveTaskOccurrence({
     id:String(id),
     title:cleanTaskTitle(data.title),
     completed:data.completed===true,
@@ -2611,7 +2581,10 @@ const normalizeTask=(id,data={})=>{
     createdAtMs:Number(data.createdAtMs)||Date.now(),
     updatedAtMs:Number(data.updatedAtMs)||Number(data.createdAtMs)||Date.now(),
     completedAtMs:Number(data.completedAtMs)||0,
-  };
+    recurrenceAnchor:cleanTaskDueDate(data.recurrenceAnchor),
+    occurrenceDate:cleanTaskDueDate(data.occurrenceDate),
+    completedOccurrence:cleanTaskDueDate(data.completedOccurrence),
+  },now);
 };
 
 async function fbLoadTasks(usernameRaw,password){
@@ -2659,24 +2632,22 @@ async function fbUpdateTask(usernameRaw,password,id,patch){
       await assertVerifiedSessionTx(tx,username,passwordHash);
       const ref=taskRef(username,id),snap=await tx.get(ref);
       if(!snap.exists())throw new Error("That task no longer exists.");
-      const current=normalizeTask(id,snap.data());
-      const next=normalizeTask(id,{
-        ...current,
+      const current=normalizeTask(id,snap.data(),now);
+      const next=applyTaskOccurrencePatch(current,{
         ...(Object.prototype.hasOwnProperty.call(patch||{},"title")?{title:cleanTaskTitle(patch.title)}:{}),
         ...(Object.prototype.hasOwnProperty.call(patch||{},"subject")?{subject:cleanTaskSubject(patch.subject)}:{}),
         ...(Object.prototype.hasOwnProperty.call(patch||{},"dueDate")?{dueDate:cleanTaskDueDate(patch.dueDate)}:{}),
         ...(Object.prototype.hasOwnProperty.call(patch||{},"recurrence")?{recurrence:cleanTaskRecurrence(patch.recurrence),recurring:false}:{}),
-        ...(Object.prototype.hasOwnProperty.call(patch||{},"completed")?{
-          completed:patch.completed===true,
-          completedAtMs:patch.completed===true?now:0,
-        }:{}),
+        ...(Object.prototype.hasOwnProperty.call(patch||{},"completed")?{completed:patch.completed===true}:{}),
+        expectedOccurrence:patch.expectedOccurrence,
         updatedAtMs:now,
-      });
+      },now);
       if(!next.title)throw new Error("Task titles cannot be empty.");
       tx.set(ref,{
         title:next.title,completed:next.completed,subject:next.subject,dueDate:next.dueDate,recurrence:next.recurrence,recurring:next.recurring,
         order:next.order,createdAtMs:next.createdAtMs,updatedAtMs:now,
-        completedAtMs:next.completedAtMs,
+        completedAtMs:next.completedAtMs,recurrenceAnchor:next.recurrenceAnchor,
+        occurrenceDate:next.occurrenceDate,completedOccurrence:next.completedOccurrence,
         updatedAt:serverTimestamp(),
         ...(next.completed?{completedAt:serverTimestamp()}:{completedAt:null}),
       },{merge:true});
@@ -2954,46 +2925,33 @@ async function fbAdminSetUserCoins(admin, username, coins) {
 // Clamps at zero and prunes the user's row entirely if they end up at 0s —
 // so an over-correction can never leave negative or ghost entries.
 async function fbBoardApplyDelta(ref, username, dSecs, dSessions, dSubjects) {
-  const snap = await getDoc(ref);
-  if (!snap.exists()) {
-    if (dSecs <= 0) return; // nothing to subtract from
-    await setDoc(ref, { [username]: { totalSecs: dSecs, sessions: Math.max(1,dSessions), subjects: {...dSubjects} } });
-    return;
-  }
-  const data = snap.data();
-  const user = data[username] || { totalSecs: 0, sessions: 0, subjects: {} };
-  user.totalSecs = Math.max(0, (user.totalSecs||0) + dSecs);
-  user.sessions  = Math.max(0, (user.sessions||0)  + dSessions);
-  user.subjects  = { ...(user.subjects||{}) };
-  for (const [sid, ds] of Object.entries(dSubjects||{})) {
-    const nv = Math.max(0, (user.subjects[sid]||0) + ds);
-    if (nv > 0) user.subjects[sid] = nv; else delete user.subjects[sid];
-  }
-  if (user.totalSecs === 0) delete data[username];
-  else data[username] = user;
-  await setDoc(ref, { ...data });
+  await runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists()&&dSecs<=0&&dSessions<=0)return;
+    const previous=snap.data()?.[username]||{totalSecs:0,sessions:0,subjects:{}};
+    const row={
+      totalSecs:Math.max(0,(previous.totalSecs||0)+dSecs),
+      sessions:Math.max(0,(previous.sessions||0)+dSessions),
+      subjects:{...(previous.subjects||{})},
+    };
+    for(const [sid,ds] of Object.entries(dSubjects||{})){
+      const total=Math.max(0,(row.subjects[sid]||0)+ds);
+      if(total>0)row.subjects[sid]=total;else delete row.subjects[sid];
+    }
+    if(snap.exists())tx.update(ref,new FieldPath(username),row.totalSecs||row.sessions?row:deleteField());
+    else tx.set(ref,{[username]:row});
+  });
 }
 
 // Rebuild one canonical leaderboard row from history. This is used inside
 // session-edit transactions so history remains the source of truth even when
 // an old board still contains casing/Unicode variants of the same username.
-function boardWithHistoryRow(data, username, sessions) {
+function boardWithHistoryRow(data, username, row) {
   const next={...(data||{})};
   for(const key of Object.keys(next)){
     if(canonUsername(key)===username)delete next[key];
   }
-  if(sessions.length){
-    const row={totalSecs:0,sessions:0,subjects:{}};
-    for(const s of sessions){
-      const secs=Math.max(0,Number(s.secs)||0);
-      row.totalSecs+=secs;
-      row.sessions+=1;
-      getSessionSubjectSegments(s).forEach(segment=>{
-        row.subjects[segment.subject]=(row.subjects[segment.subject]||0)+segment.secs;
-      });
-    }
-    next[username]=row;
-  }
+  if(row&&(row.totalSecs||row.sessions))next[username]=row;
   return next;
 }
 
@@ -3025,29 +2983,20 @@ async function fbAdminAdjustTime(admin, username, minutes, subjId, forDate) {
   let sessions = hSnap.exists() ? (hSnap.data().sessions||[]) : [];
   const secs = Math.round(minutes*60);
 
-  // weekDeltas: { weekKey: { secs, sessions, subjects:{sid:secs} } }
-  const weekDeltas = {};
-  const bump = (wk, ds, dn, sid) => {
-    const w = weekDeltas[wk] || (weekDeltas[wk] = { secs:0, sessions:0, subjects:{} });
-    w.secs += ds; w.sessions += dn;
-    if (sid) w.subjects[sid] = (w.subjects[sid]||0) + ds;
-  };
+  const deltas=new Map();
 
   if (secs >= 0) {
-    // Anchor to the day it actually happened, not the moment of correction —
-    // every streak/daily/garden calc buckets by startOfDay(ts), so stamping
-    // "now" would misdate the streak AND, if the person studies for real
-    // later that same day, double up that day's total with a phantom session.
-    // Noon local time keeps it safely inside the intended calendar day
-    // regardless of timezone edge cases.
-    let ts = Date.now();
-    if (forDate) {
-      const [y,m,d] = forDate.split("-").map(Number);
-      const anchored = new Date(y, m-1, d, 12, 0, 0, 0);
-      if (!isNaN(anchored.getTime())) ts = Math.min(anchored.getTime(), Date.now());
+    // Noon in the shared Melbourne study day keeps a dated correction in
+    // the intended day, regardless of the administrator's local timezone.
+    let ts=Date.now();
+    if(forDate){
+      const [y,m,d]=forDate.split("-").map(Number);
+      const date=Date.UTC(y,m-1,d);
+      if(Number.isFinite(date))ts=Math.min(+startOfStudyDay(date)+12*3600000,Date.now());
     }
-    sessions = [...sessions, { subject: subjId||"admin", secs, ts, admin: true }].slice(-2000);
-    bump(getWeekKeyFor(ts), secs, 1, subjId||"admin");
+    const added={subject:subjId||"admin",secs,ts,admin:true,aggregationVersion:2};
+    sessions=[...sessions,added].slice(-2000);
+    addSessionContributionDelta(deltas,null,added);
   } else {
     // remove |secs| worth from the newest sessions, tracking exactly which
     // week + subject each removed chunk belonged to
@@ -3056,31 +3005,30 @@ async function fbAdminAdjustTime(admin, username, minutes, subjId, forDate) {
     for (let i=sessions.length-1; i>=0; i--) {
       const s = sessions[i];
       if (toRemove<=0) { kept.unshift(s); continue; }
-      const wk = getWeekKeyFor(s.ts);
       if (s.secs <= toRemove) {
         toRemove -= s.secs;
-        bump(wk, -s.secs, -1, s.subject);
+        addSessionContributionDelta(deltas,s,null);
       } else {
-        kept.unshift({ ...s, secs: s.secs - toRemove });
-        bump(wk, -toRemove, 0, s.subject);
-        toRemove = 0;
+        const reduced=sessionWithAdjustedDuration(s,s.secs-toRemove);
+        kept.unshift(reduced);
+        addSessionContributionDelta(deltas,s,reduced);
+        toRemove=0;
       }
     }
     sessions = kept;
   }
   await setDoc(hRef, { sessions });
 
-  // Propagate into each affected weekly board + the all-time board
-  let totalDelta = 0, totalSessDelta = 0; const allSubjDelta = {};
-  for (const [wk, d] of Object.entries(weekDeltas)) {
-    totalDelta += d.secs; totalSessDelta += d.sessions;
-    for (const [sid, ds] of Object.entries(d.subjects)) allSubjDelta[sid]=(allSubjDelta[sid]||0)+ds;
-    await fbBoardApplyDelta(doc(db, "leaderboard_weekly", wk), uname, d.secs, d.sessions, d.subjects);
+  // Propagate exactly the changed contribution to every touched board.
+  for(const [key,delta] of deltas){
+    const ref=key==="all"?doc(db,"leaderboard_alltime","data"):doc(db,"leaderboard_weekly",key);
+    if(delta.totalSecs||delta.sessions||Object.keys(delta.subjects).length){
+      await fbBoardApplyDelta(ref,uname,delta.totalSecs,delta.sessions,delta.subjects);
+    }
   }
-  await fbBoardApplyDelta(doc(db, "leaderboard_alltime", "data"), uname, totalDelta, totalSessDelta, allSubjDelta);
-
-  fbAdminLog(admin, "adjustTime", uname, `${minutes}min${forDate?` (dated ${forDate})`:""} · boards: ${Object.keys(weekDeltas).join(",")||"none"}`);
-  return { ok:true, weeks: Object.keys(weekDeltas) };
+  const weeks=[...deltas.keys()].filter(key=>key!=="all");
+  fbAdminLog(admin,"adjustTime",uname,`${minutes}min${forDate?` (dated ${forDate})`:""} · boards: ${weeks.join(",")||"none"}`);
+  return {ok:true,weeks};
 }
 
 // Wipe a user's session history (resets streak, garden, stats). Destructive.
@@ -3199,32 +3147,15 @@ async function fbAdminMergeIdentity(admin, sourceRaw, targetRaw) {
   // week the stray identity touched (not delta arithmetic on old numbers —
   // this guarantees the history-total === board-total invariant regardless
   // of whatever drift existed before) ──
-  const weeks = [...new Set(srcSessions.map(s=>getWeekKeyFor(s.ts)))];
-  const sumFor = (list) => {
-    const out = { totalSecs:0, sessions:0, subjects:{} };
-    for (const s of list) {
-      out.totalSecs += s.secs; out.sessions += 1;
-      getSessionSubjectSegments(s).forEach(segment=>{
-        out.subjects[segment.subject] = (out.subjects[segment.subject]||0) + segment.secs;
-      });
-    }
-    return out;
-  };
-  for (const wk of weeks) {
-    const ref = doc(db, "leaderboard_weekly", wk);
-    const snap = await getDoc(ref);
-    const data = snap.exists() ? { ...snap.data() } : {};
-    delete data[source];
-    const weekSessions = merged.filter(s=>getWeekKeyFor(s.ts)===wk);
-    if (weekSessions.length) data[target] = sumFor(weekSessions);
-    await setDoc(ref, data);
+  const rows=historyContributionRows(merged);
+  const weeks=[...new Set([...historyContributionRows(srcSessions).keys(),...historyContributionRows(tgtSessions).keys()])].filter(key=>key!=="all");
+  for(const key of [...weeks,"all"]){
+    const ref=key==="all"?doc(db,"leaderboard_alltime","data"):doc(db,"leaderboard_weekly",key);
+    const row=rows.get(key);
+    const snap=await getDoc(ref);
+    if(snap.exists())await updateDoc(ref,new FieldPath(source),deleteField(),new FieldPath(target),row||deleteField());
+    else if(row)await setDoc(ref,{[target]:row},{merge:true});
   }
-  const aRef = doc(db, "leaderboard_alltime", "data");
-  const aSnap = await getDoc(aRef);
-  const aData = aSnap.exists() ? { ...aSnap.data() } : {};
-  delete aData[source];
-  if (merged.length) aData[target] = sumFor(merged);
-  await setDoc(aRef, aData);
 
   fbAdminLog(admin, "mergeIdentity", target, `merged "${source}"${autoDetected?" (auto-detected)":""} → "${target}" · ${merged.length} sessions · ${weeks.length} weeks`);
   return { ok:true, source, autoDetected, sessions: merged.length, weeks: weeks.length, coinsGained: srcP.exists() ? (srcP.data().coins||0) : 0 };
@@ -3242,7 +3173,7 @@ async function fbAdminMergeIdentity(admin, sourceRaw, targetRaw) {
 // that's deliberately what "Set coins" is for, kept separate — so editing
 // one shouldn't suddenly start touching currency as a side effect; that
 // would be a surprising, inconsistent rule depending on which tool made it.
-const ADMIN_SESSION_MAX_SECS = 16*3600; // sanity rail against a typo, not a hard product rule
+const ADMIN_SESSION_MAX_SECS = MAX_SESSION_SECONDS;
 
 async function fbAdminEditSession(admin, usernameRaw, sessionTs, requestedSecs) {
   const username = canonUsername(usernameRaw);
@@ -3260,23 +3191,23 @@ async function fbAdminEditSession(admin, usernameRaw, sessionTs, requestedSecs) 
       const s=sessions[idx];
       if(newSecs===s.secs)return {ok:false,error:"No change"};
 
-      const wk=getWeekKeyFor(s.ts);
-      const wRef=doc(db,"leaderboard_weekly",wk);
-      const aRef=doc(db,"leaderboard_alltime","data");
-      const prefsRef=doc(db,"prefs",username);
-      const [wSnap,aSnap,prefsSnap]=await Promise.all([tx.get(wRef),tx.get(aRef),tx.get(prefsRef)]);
+      const updated=sessionWithAdjustedDuration(s,newSecs);
+      if(updated)updated.editedBy=admin;
       const next=[...sessions];
-      if(newSecs===0)next.splice(idx,1);
-      else next[idx]={...s,secs:newSecs,originalSecs:s.originalSecs??s.secs,edited:true,editedAt:Date.now(),editedBy:admin};
-      const weekSessions=next.filter(x=>getWeekKeyFor(x.ts)===wk);
+      if(updated)next[idx]=updated;
+      else next.splice(idx,1);
+      const boardKeys=[...new Set([...sessionContributionRows(s).keys(),...sessionContributionRows(updated).keys(),"all"])];
+      const boardRefs=boardKeys.map(key=>key==="all"?doc(db,"leaderboard_alltime","data"):doc(db,"leaderboard_weekly",key));
+      const rows=historyContributionRows(next);
+      const prefsRef=doc(db,"prefs",username);
+      const [prefsSnap,...boardSnapshots]=await Promise.all([tx.get(prefsRef),...boardRefs.map(ref=>tx.get(ref))]);
       const coinsDelta=s.admin?0:(Math.floor(newSecs/60)-Math.floor(s.secs/60))*COINS_PER_MIN;
       const prefs=prefsSnap.exists()?prefsSnap.data():{};
       const currentCoins=typeof prefs.coins==="number"?prefs.coins:0;
       const coinBalance=Math.max(0,currentCoins+coinsDelta);
 
       tx.set(hRef,{sessions:next});
-      tx.set(wRef,boardWithHistoryRow(wSnap.exists()?wSnap.data():{},username,weekSessions));
-      tx.set(aRef,boardWithHistoryRow(aSnap.exists()?aSnap.data():{},username,next));
+      boardRefs.forEach((ref,index)=>tx.set(ref,boardWithHistoryRow(boardSnapshots[index].data(),username,rows.get(boardKeys[index]))));
       if(!s.admin&&coinsDelta!==0)tx.set(prefsRef,{coins:coinBalance},{merge:true});
       return {ok:true,removed:newSecs===0,newSecs,coinsDelta,newCoinBalance:s.admin?null:coinBalance,wasAdminSession:!!s.admin,oldSecs:s.secs};
     });
@@ -3301,25 +3232,8 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
   const hSnap = await getDoc(doc(db, "history", username));
   const sessions = hSnap.exists() ? (hSnap.data().sessions||[]) : [];
 
-  const sumFor = (list) => {
-    const out = { totalSecs:0, sessions:0, subjects:{} };
-    for (const s of list) {
-      out.totalSecs += s.secs; out.sessions += 1;
-      getSessionSubjectSegments(s).forEach(segment=>{
-        out.subjects[segment.subject] = (out.subjects[segment.subject]||0) + segment.secs;
-      });
-    }
-    return out;
-  };
-
-  // Correct truth, grouped by week, straight from history
-  const byWeek = {};
-  for (const s of sessions) {
-    const wk = getWeekKeyFor(s.ts);
-    (byWeek[wk] ||= []).push(s);
-  }
-  const correctWeeks = {};
-  for (const [wk, list] of Object.entries(byWeek)) correctWeeks[wk] = sumFor(list);
+  const rows=historyContributionRows(sessions);
+  const correctWeeks=Object.fromEntries([...rows].filter(([key])=>key!=="all"));
 
   // Weeks that currently have ANY row for this user — including phantom ones
   // from a wrong-week write that history says shouldn't exist at all
@@ -3349,7 +3263,7 @@ async function fbAdminResyncLeaderboard(admin, usernameRaw) {
   const aRef = doc(db, "leaderboard_alltime", "data");
   const aSnap = await getDoc(aRef);
   const aData = aSnap.exists() ? { ...aSnap.data() } : {};
-  const correctAllTime = sumFor(sessions);
+  const correctAllTime=rows.get("all")||{totalSecs:0,sessions:0,subjects:{}};
   if (correctAllTime.totalSecs > 0) aData[username] = correctAllTime; else delete aData[username];
   if(correctAllTime.totalSecs>0)await setDoc(aRef,{[username]:correctAllTime},{mergeFields:[new FieldPath(username)]});
   else if(aSnap.exists())await updateDoc(aRef,new FieldPath(username),deleteField());
@@ -3364,13 +3278,12 @@ async function fbAdminResetHistory(admin, username) {
   if (!uSnap.exists()) return { ok:false, error:"No such user" };
   const hSnap = await getDoc(doc(db, "history", uname));
   const sessions = hSnap.exists() ? (hSnap.data().sessions||[]) : [];
-  const weeks = [...new Set(sessions.map(s=>getWeekKeyFor(s.ts)))];
+  const weeks=[...historyContributionRows(sessions).keys()].filter(key=>key!=="all");
   await setDoc(doc(db, "history", uname), { sessions: [] });
   const scrub = async ref => {
     const snap = await getDoc(ref);
     if (snap.exists() && snap.data()[uname]) {
-      const data = { ...snap.data() }; delete data[uname];
-      await setDoc(ref, data);
+      await updateDoc(ref,new FieldPath(uname),deleteField());
     }
   };
   for (const wk of weeks) await scrub(doc(db, "leaderboard_weekly", wk));
@@ -5181,7 +5094,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
           <button style={{...fs.pauseBtn,background:paused?subject.color:"var(--sg-theme-neutral,#fff)",color:paused?"#fff":subject.color,border:`2px solid ${subject.color}`}} onClick={onPause}>
             <span key={String(paused)} className="timer-state">{paused?"▶ Resume":"⏸ Pause"}</span>
           </button>
-          <button style={fs.endBtn} onClick={onEnd}>{isPomodoro?"Finish now":"End session"}</button>
+          <button style={fs.endBtn} onClick={onEnd}>{isPomodoro?"Finish focus":"End session"}</button>
         </div>}
       <p className="sg-session-warning" style={fs.warning}>{isBreak?"Start the next round only when you’re ready.":"You can leave this screen safely, but your focused time matters."}</p>
     </div>
@@ -5222,9 +5135,41 @@ const fs = {
   breakActions:{position:"relative",zIndex:3,display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:9,width:"100%",maxWidth:360},
   roundLabel:{position:"relative",zIndex:3,fontSize:11,fontWeight:750,color:"#627168",background:"rgba(255,255,255,.7)",border:"1px solid rgba(255,255,255,.9)",borderRadius:16,padding:"5px 10px",marginTop:10},
   pauseBtn:{flex:1,padding:"14px 0",borderRadius:16,fontSize:15,fontWeight:700,cursor:"pointer",transition:"all 0.2s"},
-  endBtn:{flex:1,padding:"14px 0",background:"rgba(0,0,0,0.06)",border:"none",borderRadius:16,fontSize:15,fontWeight:600,color:"#888",cursor:"pointer"},
+  endBtn:{flex:1,padding:"14px 0",background:"#fff",border:"2px solid #735D6B",borderRadius:16,fontSize:15,fontWeight:700,color:"#62495A",cursor:"pointer"},
   warning:{position:"relative",zIndex:3,fontSize:11,color:"#bbb",marginTop:16,textAlign:"center"},
 };
+
+function ShortSessionConfirm({ onKeepStudying, onDiscard }) {
+  const keepButton = useRef(null);
+  const discardButton = useRef(null);
+  const handleKeys = event => {
+    if(event.key === "Escape") {
+      event.preventDefault();
+      onKeepStudying();
+    } else if(event.key === "Tab") {
+      if(event.shiftKey && document.activeElement === keepButton.current) {
+        event.preventDefault();
+        discardButton.current?.focus();
+      } else if(!event.shiftKey && document.activeElement === discardButton.current) {
+        event.preventDefault();
+        keepButton.current?.focus();
+      }
+    }
+  };
+  return (
+    <div className="lumora-session-confirm-backdrop">
+      <div className="lumora-session-confirm" role="alertdialog" aria-modal="true"
+        aria-labelledby="short-session-title" aria-describedby="short-session-description" onKeyDown={handleKeys}>
+        <h2 id="short-session-title">End this session?</h2>
+        <p id="short-session-description">You've studied for less than 5 minutes. Ending now will discard this session.</p>
+        <div className="lumora-session-confirm-actions">
+          <button ref={keepButton} type="button" autoFocus className="lumora-session-keep" onClick={onKeepStudying}>Keep studying</button>
+          <button ref={discardButton} type="button" className="lumora-session-discard" onClick={onDiscard}>Discard session</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ── Complete Screen ───────────────────────────────────────────────────────────
 // ── Focus-tab ambience ────────────────────────────────────────────────────────
@@ -5412,7 +5357,7 @@ function FocusAmbience({ layer }) {
   );
 }
 
-function CompleteScreen({ subject, secs, pendingId, coinsEarned, streak, streakExtended, timerMode, pomodoro, task, onCompleteTask, onDismiss }) {
+function CompleteScreen({ subject, secs, pendingId, syncError, coinsEarned, streak, streakExtended, timerMode, pomodoro, task, onCompleteTask, onDismiss }) {
   // Coin count-up: 0 → coinsEarned over ~0.9s with ease-out, starting after the pop-in
   const [shownCoins, setShownCoins] = useState(0);
   useEffect(()=>{
@@ -5453,7 +5398,7 @@ function CompleteScreen({ subject, secs, pendingId, coinsEarned, streak, streakE
         {timerMode==="pomodoro"&&pomodoro&&<div style={cs.pomodoroSummary}>
           {pomodoro.completedRounds} of {pomodoro.plannedRounds} focus rounds completed
         </div>}
-        <div style={cs.coinRow}><span style={cs.coin}>{pendingId?"Saved on this iPhone · coins pending sync":"🪙 +"+shownCoins+" coins earned"}</span></div>
+        <div style={cs.coinRow} role="status"><span style={cs.coin}>{pendingId?(syncError?"Sync failed · "+syncError:"Saved on this device · coins pending sync"):"🪙 +"+shownCoins+" coins earned"}</span>{pendingId&&!syncError&&<button type="button" style={{...fs.endBtn,flex:"none",padding:"8px 14px",minHeight:44}} onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry</button>}</div>
         {streak>0 && (
           <div className="sg-streak-pop"
             style={{...cs.streakPill,...(streakExtended?cs.streakPillHot:{})}}>
@@ -6449,6 +6394,7 @@ function MySessionsPanel({ user, history, queueRows, subjects, onEdit, onClose, 
           {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close my sessions"/>}
         </div>
         {toast && <div style={ms.toast}>{toast}</div>}
+        {queueRows.some(row=>!row.error)&&<div role="status" style={{padding:12,display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><span>Some sessions are waiting to sync.</span><button type="button" style={{...fs.endBtn,flex:"none",padding:"8px 14px",minHeight:44}} onClick={()=>window.dispatchEvent(new Event("lumora-study-queued"))}>Retry</button></div>}
 
         {recent.length===0 ? (
           <div style={ms.empty}>No recent study sessions yet.</div>
@@ -7860,6 +7806,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const [editing,setEditing]=useState(null);
   const [deleting,setDeleting]=useState(null);
   const [editDraft,setEditDraft]=useState({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
+  const editBase=useRef(null);
   const [busy,setBusy]=useState("");
   const [completingIds,setCompletingIds]=useState([]);
   const [localError,setLocalError]=useState("");
@@ -7904,10 +7851,13 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const beginEdit=task=>{
     setEditing(task.id);
     setDeleting(null);
-    setEditDraft({title:task.title,subject:task.subject||"",dueDate:task.dueDate||"",recurrence:task.recurrence||"",schedule:""});
+    const original={title:task.title,subject:task.subject||"",dueDate:task.dueDate||"",recurrence:task.recurrence||"",schedule:"",occurrenceDate:task.occurrenceDate||""};
+    editBase.current=original;
+    setEditDraft(original);
   };
   const saveEdit=async task=>{
-    const result=await run(task.id,()=>onUpdate(task.id,editDraft));
+    const patch=taskEditPatch(editBase.current,editDraft);
+    const result=await run(task.id,()=>onUpdate(task.id,patch));
     if(result?.ok){setEditing(null);setDeleting(null);}
   };
   const completeTask=async task=>{
@@ -7915,7 +7865,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     setCompletingIds(ids=>[...ids,task.id]);
     try{await run(task.id,async()=>{
       await new Promise(resolve=>setTimeout(resolve,520));
-      return onUpdate(task.id,{completed:true});
+      return onUpdate(task.id,{completed:true,expectedOccurrence:task.occurrenceDate});
     });}
     finally{setCompletingIds(ids=>ids.filter(id=>id!==task.id));}
   };
@@ -7995,7 +7945,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           const isEditing=editing===task.id;
           return <div key={task.id} className="sg-task-row" data-completing={completing}>
             <button type="button" className="sg-task-check" data-checked={completing||task.completed} data-overdue={overdue} aria-label={task.completed?`Mark ${task.title} incomplete`:`Mark ${task.title} complete${overdue?" — overdue":""}`}
-              disabled={completingIds.length>0||!!busy} onClick={()=>task.completed?run(task.id,()=>onUpdate(task.id,{completed:false})):completeTask(task)}>
+              disabled={completingIds.length>0||!!busy} onClick={()=>task.completed?run(task.id,()=>onUpdate(task.id,{completed:false,expectedOccurrence:task.occurrenceDate})):completeTask(task)}>
               {task.completed?"✓":""}
             </button>
             <div style={{minWidth:0,...(isEditing?{gridColumn:"2 / -1"}:{})}}>
@@ -9657,6 +9607,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [toast,setToast]=useState(null);
   const showToastRef=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
+  const [shortEndRequested,setShortEndRequested]=useState(false);
   const [subjectDialog,setSubjectDialog]=useState(null);
   const closeSubjectDialog=()=>setSubjectDialog(null);
   const [modePickerOpen,setModePickerOpen]=useState(false); // timer/stopwatch chooser popover
@@ -9839,6 +9790,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setSignOutRequest(request=>request?.uid===firebaseUser?.uid?request:null);
       notifications.clearForAccount(firebaseUser?.uid, !firebaseUser);
       scopeStudyTimer(firebaseUser?.uid || "");
+      if(sessionOwnerRef.current&&sessionOwnerRef.current!==firebaseUser?.uid)parkActiveSession();
       verifiedStudy.current=null;setOfflineStudy(false);setQueueRows([]);
       if(!firebaseUser){
         // During a redirect Firebase briefly reports no current user before
@@ -10066,9 +10018,38 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const goalChimedRef = useRef(false);  // has the timer-goal chime fired this session?
   const sessionStartRef = useRef(null); // wall-clock start of the current session (for analytics)
   const sessionIdRef = useRef(null);    // stable id makes completion/recovery retries exactly-once
+  const sessionOwnerRef = useRef(null);
+  const startingSessionRef = useRef(false);
   const pauseCountRef   = useRef(0);    // how many times paused this session (focus signal)
   const tabIdRef = useRef(genTabId());  // this browser tab's own identity — stable for the tab's lifetime
   const [otherTabActive, setOtherTabActive] = useState(false); // is a session genuinely running in ANOTHER tab right now?
+  const verifyStudyAccount=async(uid,username)=>{
+    if(!uid||auth.currentUser?.uid!==uid)return false;
+    if(verifiedStudy.current?.uid===uid&&verifiedStudy.current?.username===username)return true;
+    const saved=isIOSWebView?lsGet(studyProfileKey(uid),null):null;
+    if(offlineStudy&&verifiedProfile(saved,uid)&&saved.username===username)return true;
+    const identity=auth.currentUser;
+    try{
+      const account=await accountRequest(identity,"status");
+      if(auth.currentUser?.uid!==uid||!account.eligible||canonUsername(account.username)!==username)return false;
+      verifiedStudy.current={uid,username};
+      return true;
+    }catch{return false;}
+  };
+  const parkActiveSession=()=>{
+    const owner=sessionOwnerRef.current,id=sessionIdRef.current;
+    if(!owner||!id)return Promise.resolve();
+    const saved=activeStudyStorage.read(owner,verifiedStudy.current?.username);
+    const now=Date.now();
+    let pending=Promise.resolve();
+    if(saved?.sessionId===id&&saved.tabId===tabIdRef.current&&!saved.finalizing){
+      const base=baseElapsed.current+(startTimeRef.current?Math.max(0,Math.floor((now-startTimeRef.current)/1000)):0);
+      pending=activeStudyStorage.persist({...saved,startTs:null,base,paused:true,hb:now-TAB_STALE_MS}).catch(error=>console.error("Could not pause the previous active session",error));
+    }
+    clearInterval(intervalRef.current);startTimeRef.current=null;sessionStartRef.current=null;sessionIdRef.current=null;sessionOwnerRef.current=null;activeTaskRef.current=null;
+    baseElapsed.current=0;setRunning(false);setPaused(false);setElapsed(0);recoveredRef.current=false;
+    return pending;
+  };
 
   // Play a gentle chime + (if allowed) a system notification when the timer
   // hits its goal — then the session keeps counting into overtime.
@@ -10089,9 +10070,35 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const selectedTask=tasks.find(task=>task.id===selectedTaskId&&!task.completed)||null;
 
   const cacheTasks=useCallback((next,userKey=user)=>{
-    setTasks(next);
-    if(userKey)lsSet(taskCacheKey(userKey),next);
+    setTasks(previous=>{
+      const resolved=typeof next==="function"?next(previous):next;
+      if(userKey&&resolved!==previous)lsSet(taskCacheKey(userKey),resolved);
+      return resolved;
+    });
   },[user]);
+
+  useEffect(()=>{
+    if(!user||!prefsReady)return;
+    let midnightTimer;
+    const rollover=()=>{
+      cacheTasks(previous=>{
+        const next=previous.map(task=>{
+          const resolved=resolveTaskOccurrence(task);
+          return resolved.occurrenceDate===task.occurrenceDate&&resolved.completed===task.completed?task:resolved;
+        });
+        return next.some((task,index)=>task!==previous[index])?next:previous;
+      });
+      clearTimeout(midnightTimer);
+      const now=new Date();
+      const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+      midnightTimer=setTimeout(rollover,Math.max(1,tomorrow-now));
+    };
+    rollover();
+    const timer=setInterval(rollover,30000);
+    document.addEventListener("visibilitychange",rollover);
+    window.addEventListener("focus",rollover);
+    return()=>{clearInterval(timer);clearTimeout(midnightTimer);document.removeEventListener("visibilitychange",rollover);window.removeEventListener("focus",rollover);};
+  },[user,prefsReady,cacheTasks]);
 
   useEffect(()=>{
     if(!user||!prefsReady)return;
@@ -10120,45 +10127,51 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(user)fbSavePrefs(user,{selectedTaskId:next});
   };
   const createTask=async input=>{
-    const id=newTaskId(),now=Date.now();
+    const id=newTaskId(),now=Date.now(),owner=auth.currentUser?.uid;
     const optimistic=normalizeTask(id,{...input,completed:false,createdAtMs:now,updatedAtMs:now,order:now});
     if(!optimistic.title)return {ok:false,error:"Add a task title first."};
-    const before=tasks;
-    cacheTasks([...before,optimistic]);
+    cacheTasks(previous=>[...previous,optimistic]);
+    const rollback=()=>cacheTasks(previous=>previous.filter(task=>task.id!==id));
     try{
       const result=await fbCreateTask(user,"",id,input);
-      if(!result.ok)cacheTasks(before);
+      if(auth.currentUser?.uid===owner){
+        if(result.ok&&result.task)cacheTasks(previous=>previous.map(task=>task.id===id?result.task:task));
+        else rollback();
+      }
       return result;
-    }catch(e){cacheTasks(before);return {ok:false,error:e.message};}
+    }catch(e){if(auth.currentUser?.uid===owner)rollback();return {ok:false,error:e.message};}
   };
   const updateTask=async(id,patch)=>{
-    const before=tasks;
-    const current=before.find(task=>task.id===id);
+    const current=tasks.find(task=>task.id===id);
     if(!current)return {ok:false,error:"That task no longer exists."};
-    const optimistic=normalizeTask(id,{...current,...patch,updatedAtMs:Date.now(),
-      ...(Object.prototype.hasOwnProperty.call(patch||{},"recurrence")?{recurring:false}:{}),
-      ...(Object.prototype.hasOwnProperty.call(patch||{},"completed")?{
-        completed:patch.completed===true,completedAtMs:patch.completed?Date.now():0,
-      }:{})});
-    cacheTasks(before.map(task=>task.id===id?optimistic:task));
+    const owner=auth.currentUser?.uid;
+    const mutation={...patch,expectedOccurrence:patch.expectedOccurrence??current.occurrenceDate};
+    let optimistic;
+    try{optimistic=applyTaskOccurrencePatch(current,mutation);}
+    catch(e){return {ok:false,error:e.message};}
+    cacheTasks(previous=>previous.map(task=>task.id===id?optimistic:task));
     if(optimistic.completed&&selectedTaskId===id)chooseTask("");
+    const rollback=()=>cacheTasks(previous=>previous.map(task=>task.id===id&&task===optimistic?current:task));
     try{
-      const result=await fbUpdateTask(user,"",id,patch);
-      if(result.ok&&result.task)cacheTasks(before.map(task=>task.id===id?result.task:task));
+      const result=await fbUpdateTask(user,"",id,mutation);
+      if(auth.currentUser?.uid!==owner)return result;
+      if(result.ok&&result.task)cacheTasks(previous=>previous.map(task=>task.id===id&&task===optimistic?result.task:task));
       if(result.ok&&optimistic.completed&&!current.completed)soundEffects.play('taskCompleted');
-      if(!result.ok){cacheTasks(before);if(selectedTaskId===id&&!current.completed)chooseTask(id);}
+      if(!result.ok)rollback();
       return result;
-    }catch(e){cacheTasks(before);if(selectedTaskId===id&&!current.completed)chooseTask(id);return {ok:false,error:e.message};}
+    }catch(e){if(auth.currentUser?.uid===owner)rollback();return {ok:false,error:e.message};}
   };
   const deleteTask=async id=>{
-    const before=tasks;
-    cacheTasks(before.filter(task=>task.id!==id));
+    const owner=auth.currentUser?.uid;
+    const current=tasks.find(task=>task.id===id);
+    cacheTasks(previous=>previous.filter(task=>task.id!==id));
     if(selectedTaskId===id)chooseTask("");
+    const rollback=()=>cacheTasks(previous=>current&&!previous.some(task=>task.id===id)?[...previous,current].sort((a,b)=>a.order-b.order):previous);
     try{
       const result=await fbDeleteTask(user,"",id);
-      if(!result.ok)cacheTasks(before);
+      if(!result.ok&&auth.currentUser?.uid===owner)rollback();
       return result;
-    }catch(e){cacheTasks(before);return {ok:false,error:e.message};}
+    }catch(e){if(auth.currentUser?.uid===owner)rollback();return {ok:false,error:e.message};}
   };
 
   const setPomodoroConfig=patch=>{
@@ -10178,8 +10191,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Wall-clock elapsed — immune to browser tab throttling
   const getTrueElapsed = useCallback(() => {
     if (!startTimeRef.current) return baseElapsed.current;
-    return baseElapsed.current + Math.floor((Date.now() - startTimeRef.current) / 1000);
-  }, []);
+    const seconds=baseElapsed.current + Math.floor((Date.now() - startTimeRef.current) / 1000);
+    return timerStyle==="pomodoro"?seconds:Math.min(STANDARD_MAX_SESSION_SECONDS,seconds);
+  }, [timerStyle]);
 
   const activeSnapshot=useCallback((patch={})=>{
     const task=activeTaskRef.current;
@@ -10187,22 +10201,37 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       subject,mode,duration,startTs:startTimeRef.current,sessionStartTs:sessionStartRef.current,
       base:baseElapsed.current,paused:!!paused,pauseCount:pauseCountRef.current,nativeSequence:nativeSequenceRef.current,...sessionLook.current,
       subjectSegmentMarkers:subjectSegmentMarkersRef.current,
-      sessionId:sessionIdRef.current,username:canonUsername(user),...(isIOSWebView?{ownerUid:auth.currentUser?.uid}:{}),tabId:tabIdRef.current,hb:Date.now(),
+      sessionId:sessionIdRef.current,username:canonUsername(user),ownerUid:sessionOwnerRef.current,tabId:tabIdRef.current,hb:Date.now(),
       timerMode:timerStyle,
       ...(timerStyle==="pomodoro"?{pomodoro:sanitizePomodoroState(pomodoroRef.current)}:{}),
-      ...(task?{taskId:task.id,taskTitle:task.title}:{}),
+      ...(task?{taskId:task.id,taskTitle:task.title,taskOccurrenceDate:task.occurrenceDate||""}:{}),
       ...patch,
     };
   },[subject,mode,duration,paused,activeSkin,user,timerStyle]);
 
-  const applyCurrentTimerCommands=useCallback(commands=>{
+  const persistActiveSnapshot=useCallback(async snapshot=>{
+    if(!snapshot.ownerUid||auth.currentUser?.uid!==snapshot.ownerUid)return false;
+    try{
+      const saved=await activeStudyStorage.persist(snapshot);
+      if(!saved&&auth.currentUser?.uid===snapshot.ownerUid&&sessionIdRef.current===snapshot.sessionId&&!finishingSessionRef.current){
+        clearInterval(intervalRef.current);startTimeRef.current=null;sessionStartRef.current=null;sessionIdRef.current=null;sessionOwnerRef.current=null;
+        setRunning(false);setPaused(false);setElapsed(0);
+        showToastRef.current?.("This session is now being recovered in another tab.",true);
+      }
+      return saved;
+    }catch(error){
+      console.error("Could not update the local timer",error);
+      return false;
+    }
+  },[]);
+
+  const applyCurrentTimerCommands=useCallback(async commands=>{
     if(!commands.length||!sessionIdRef.current||finishingSessionRef.current)return;
     const before=activeSnapshot({paused:!startTimeRef.current});
     const next=applyStudyTimerCommands(before,commands);
     if(next===before)return;
     // Persist first so relaunching during acknowledgement cannot replay a pause twice.
-    try{localStorage.setItem(LS_ACTIVE,JSON.stringify(next));}
-    catch{return;}
+    if(!await persistActiveSnapshot(next)||auth.currentUser?.uid!==next.ownerUid||sessionIdRef.current!==next.sessionId)return;
     nativeSequenceRef.current=next.nativeSequence;
     pauseCountRef.current=next.pauseCount;
     baseElapsed.current=next.base;
@@ -10211,14 +10240,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setPaused(next.paused);
     setElapsed(getTrueElapsed());
     setNativeClockRevision(revision=>revision+1);
-  },[activeSnapshot,getTrueElapsed]);
+  },[activeSnapshot,getTrueElapsed,persistActiveSnapshot]);
 
   const pullNativeClock=useCallback(async (hide=false)=>{
     const owner=auth.currentUser?.uid;
     const sessionId=sessionIdRef.current;
     if(!nativeNotificationsAvailable||!owner||!sessionId)return;
     const commands=await readStudyTimerCommands(owner,sessionId,{hide});
-    if(auth.currentUser?.uid===owner&&sessionIdRef.current===sessionId)applyCurrentTimerCommands(commands);
+    if(auth.currentUser?.uid===owner&&sessionIdRef.current===sessionId)await applyCurrentTimerCommands(commands);
   },[applyCurrentTimerCommands]);
 
   const reconcileClockBoundary=useCallback(async ()=>{
@@ -10242,11 +10271,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       startTimeRef.current ||= Date.now();
       // Persist so a closed tab doesn't lose the session — tagged with this
       // tab's id + a heartbeat so other tabs can tell it's genuinely live.
-      localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({startTs:startTimeRef.current,paused:false})));
+      void persistActiveSnapshot(activeSnapshot({startTs:startTimeRef.current,paused:false}));
       let tickCount = 0;
       intervalRef.current = setInterval(()=>{
         if(!startTimeRef.current||nativeEndPending.current)return;
         const e = getTrueElapsed();
+        if(timerStyle!=="pomodoro"&&e>=STANDARD_MAX_SESSION_SECONDS){endSession(false);return;}
         if(timerStyle==="pomodoro"&&e>=pomodoroPhaseSeconds(pomodoroRef.current)){
           void reconcileClockBoundary();
         // Standard timer reached its goal: chime ONCE, then keeps overtime.
@@ -10262,7 +10292,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // by more than TAB_STALE_MS, without hammering localStorage).
         tickCount++;
         if(tickCount % Math.max(1,Math.round(TAB_HEARTBEAT_MS/1000)) === 0){
-          localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({startTs:startTimeRef.current,paused:false})));
+          void persistActiveSnapshot(activeSnapshot({startTs:startTimeRef.current,paused:false}));
         }
       // The UI only displays whole seconds. A 1s tick halves top-level React
       // work without changing timing accuracy because elapsed is wall-clock
@@ -10275,40 +10305,40 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         baseElapsed.current = getTrueElapsed();
         startTimeRef.current = null;
         pauseCountRef.current += 1;   // track pause frequency (a focus signal)
-        localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({startTs:null,base:baseElapsed.current,paused:true})));
+        void persistActiveSnapshot(activeSnapshot({startTs:null,base:baseElapsed.current,paused:true}));
       }
     }
     return () => clearInterval(intervalRef.current);
   },[running,paused,duration,mode,subject,activeSkin,user,timerStyle,pomodoro.phase,pomodoro.round,
-    getTrueElapsed,notifyGoalReached,activeSnapshot,reconcileClockBoundary]);
+    getTrueElapsed,notifyGoalReached,activeSnapshot,reconcileClockBoundary,persistActiveSnapshot]);
 
   // A paused timer or completed break still owns the cross-tab lock. Keep its
   // heartbeat fresh without updating elapsed time, so another tab cannot start
   // a second session merely because the first session is waiting or paused.
   useEffect(()=>{
     if(!running||!paused)return;
-    const heartbeat=()=>localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
+    const heartbeat=()=>void persistActiveSnapshot(activeSnapshot({
       startTs:null,base:baseElapsed.current,paused:true,
-    })));
+    }));
     heartbeat();
     const id=setInterval(heartbeat,TAB_HEARTBEAT_MS);
     return()=>clearInterval(id);
-  },[running,paused,activeSnapshot,pomodoro.phase,pomodoro.round]);
+  },[running,paused,activeSnapshot,pomodoro.phase,pomodoro.round,persistActiveSnapshot]);
 
-  // Cross-tab awareness: listen for OTHER tabs writing/clearing LS_ACTIVE, and
+  // Cross-tab awareness: listen for other tabs changing this account’s snapshot, and
   // also poll for staleness (in case another tab crashed without cleaning up —
   // no 'storage' event fires for that, so we can't rely on events alone).
   useEffect(()=>{
     const check = () => {
-      const active = parseActive(localStorage.getItem(LS_ACTIVE));
+      const active = activeStudyStorage.read(auth.currentUser?.uid,user);
       setOtherTabActive(isLiveElsewhere(active, tabIdRef.current));
     };
     check();
-    const onStorage = (e) => { if(e.key===LS_ACTIVE || e.key===null) check(); };
+    const onStorage = (e) => { if(e.key===activeStudyKey(auth.currentUser?.uid) || e.key===LEGACY_ACTIVE_STUDY_KEY || e.key===null) check(); };
     window.addEventListener("storage", onStorage);
     const poll = setInterval(check, 3000);
     return () => { window.removeEventListener("storage", onStorage); clearInterval(poll); };
-  },[]);
+  },[user]);
 
   // Read durable native actions before processing elapsed phases after unlock.
   useEffect(()=>{
@@ -10318,6 +10348,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       if(nativeNotificationsAvailable)await pullNativeClock();
       if(!active||!running||!startTimeRef.current||nativeEndPending.current)return;
       const elapsed=getTrueElapsed();
+      if(timerStyle!=="pomodoro"&&elapsed>=STANDARD_MAX_SESSION_SECONDS){endSession(false);return;}
       if(timerStyle==="pomodoro"&&elapsed>=pomodoroPhaseSeconds(pomodoroRef.current)){
         void reconcileClockBoundary();
       }else{
@@ -10376,38 +10407,35 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(finishingSessionRef.current)return;
     finishingSessionRef.current=true;
     try{
-    const active = parseActive(localStorage.getItem(LS_ACTIVE));
     const completedPomo=sanitizePomodoroState(finishMeta.pomodoro||pomodoroRef.current);
     const completedTask=finishMeta.task||activeTaskRef.current;
     const completedTimerMode=finishMeta.timerMode||timerStyle;
     // Freeze the exact completed duration, but keep the snapshot until the
     // Firestore transaction succeeds. If the network drops, a reload can retry
     // the same session instead of silently losing it (or counting extra time).
-    const endedAt=Date.now();
+    const endedAt=finishMeta.endTs||Date.now();
     const completedSessionId=sessionIdRef.current;
-    const completedOwner=auth.currentUser?.uid;
-    if(!active || active.tabId===tabIdRef.current){
-      localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
+    const completedOwner=sessionOwnerRef.current;
+    if(!completedOwner||auth.currentUser?.uid!==completedOwner)return;
+    const frozen=activeSnapshot({
         startTs:null,base:completedTimerMode==="pomodoro"?0:secs,paused:true,
         timerMode:completedTimerMode,
-        ...(isIOSWebView?{finalizing:true,endTs:endedAt}:{}),
+        finalizing:true,endTs:endedAt,
         ...(completedTimerMode==="pomodoro"?{
           pomodoro:completedPomo,finalizing:true,finalFocusSeconds:secs,
         }:{}),
-        hb:Date.now()-TAB_STALE_MS,
-      })));
-    }
+        hb:Date.now(),
+      });
+    if(!await persistActiveSnapshot(frozen)||auth.currentUser?.uid!==completedOwner||sessionIdRef.current!==completedSessionId)throw new Error("Unable to preserve this session");
     const coinsEarned=Math.floor(secs/60)*COINS_PER_MIN;
-    const newCoins=coins+coinsEarned;
-    if(!isIOSWebView){setCoins(newCoins);lsSet(LS_COINS,newCoins);}
+
     const subj=subjects.find(s=>s.id===subject)||subjects[0];
-    const completedStartTs=sessionStartRef.current||(Date.now()-secs*1000);
-    const startedToday=startOfDay(new Date(completedStartTs)).getTime()===startOfDay(new Date()).getTime();
-    const firstToday = startedToday&&todaySecs===0; // don't call a pre-midnight session today's first
+    const completedStartTs=sessionStartRef.current||(endedAt-secs*1000);
+    const firstToday=todaySecs===0&&summarize(cleanSessions([{ts:completedStartTs,endTs:endedAt,secs,subject}],endedAt),startOfStudyDay(endedAt),endedAt+1).secs>0;
     setLoading(true);
     const saveResult=await fbSaveSession(user,subject,secs,sessionLook.current.skin,{
       avatar:sessionLook.current.avatar,
-      sessionId:sessionIdRef.current,
+      sessionId:sessionIdRef.current, ownerUid:completedOwner,
       startTs: completedStartTs,
       endTs: endedAt,
       pauses: pauseCountRef.current,
@@ -10424,50 +10452,29 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       }:{}),
       ...(completedTask?{taskId:completedTask.id,taskTitle:completedTask.title}:{}),
     },coinsEarned);
-    if(!saveResult?.ok){
-      // A different tab/device may have changed the wallet while this save was
-      // in flight. Restore from Firestore, not from an older render snapshot.
-      const prefs=await fbLoadPrefs(user).catch(()=>null);
-      const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
-      setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);setLoading(false);
-      showToast("Couldn't save yet — your session is kept safely for recovery");
-      return;
-    }
+    if(!saveResult?.ok)throw new Error("Unable to store study session");
     if(nativeNotificationsAvailable&&completedOwner&&auth.currentUser?.uid===completedOwner){
       const key=`lumora.notifications.studyDates:${completedOwner}`;
       const dates=lsGet(key,[]);
-      lsSet(key,[...new Set([...dates,getStudyDateKey(completedStartTs)])].sort().slice(-7));
+      const focusedDays=studyDayTotals([{ts:completedStartTs,endTs:endedAt,secs}]).keys();
+      lsSet(key,[...new Set([...dates,...focusedDays])].sort().slice(-7));
       void notifications.refresh();
       if(finishMeta.manual&&!saveResult.alreadySaved){
         void notifications.notifyCompletion(completedOwner,completedSessionId);
       }
     }
-    const pending=parseActive(localStorage.getItem(LS_ACTIVE));
-    if(!pending||pending.tabId===tabIdRef.current)localStorage.removeItem(LS_ACTIVE);
-    sessionIdRef.current=null;
-    sessionStartRef.current=null;
-    activeTaskRef.current=null;
-    if(saveResult.queued){
-      if(auth.currentUser?.uid===saveResult.uid)setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,adSessionId:saveResult.id,subjectObj:subj,timerMode:completedTimerMode,pomodoro:completedPomo,task:completedTask});
-      return;
+    await activeStudyStorage.clear(completedOwner,user,completedSessionId,tabIdRef.current);
+    if(sessionIdRef.current===completedSessionId&&sessionOwnerRef.current===completedOwner){
+      sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;
     }
-    setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-    const fresh = await loadTodaySecs();
-    setLoading(false);
-    setShowComplete({secs,coinsEarned,adSessionId:saveResult.alreadySaved?null:completedSessionId,subjectObj:subj,streak:fresh.streak,streakExtended:firstToday&&fresh.streak>0,
-      timerMode:completedTimerMode,pomodoro:completedTimerMode==="pomodoro"?completedPomo:null,task:completedTask||null});
-    if(!saveResult.alreadySaved&&!goalChimedRef.current)soundEffects.play('studyCompleted');
-    if(!saveResult.alreadySaved){
-      const beforeHours=(history||[]).reduce((sum,entry)=>sum+(Number(entry.secs)||0),0)/3600;
-      if(MILESTONE_STAGES.some(stage=>Number.isFinite(stage.max)&&beforeHours<stage.max&&beforeHours+secs/3600>=stage.max))soundEffects.play('milestone');
+    if(auth.currentUser?.uid===saveResult.uid){
+      setShowComplete({secs,coinsEarned:0,pendingId:saveResult.id,adSessionId:null,subjectObj:subj,
+        timerMode:completedTimerMode,pomodoro:completedTimerMode==="pomodoro"?completedPomo:null,task:completedTask,firstToday});
     }
+    window.dispatchEvent(new Event("lumora-study-queued"));
     }catch(e){
       console.error("Session finalization failed:",e);
-      if(isIOSWebView){showToast("Local save failed. Reopen Lumora to recover your session.");return;}
-      const prefs=await fbLoadPrefs(user).catch(()=>null);
-      const restoredCoins=typeof prefs?.coins==="number"?prefs.coins:coins;
-      setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);
-      showToast("Couldn't save yet — your session is kept safely for recovery");
+      showToast("Local save failed. Reopen Lumora to retry your preserved session.",true);
     }finally{
       finishingSessionRef.current=false;
       setLoading(false);
@@ -10495,7 +10502,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       cuePomodoroBoundary("All focus rounds complete.");
       clearInterval(intervalRef.current);
       startTimeRef.current=null;baseElapsed.current=0;setElapsed(0);setRunning(false);setPaused(false);
-      await finishSession(result.state.completedFocusSeconds,{timerMode:"pomodoro",pomodoro:result.state});
+      setShortEndRequested(false);
+      await finishSession(result.state.completedFocusSeconds,{timerMode:"pomodoro",pomodoro:result.state,endTs:Date.now()-(result.overshootSeconds||0)*1000});
       return;
     }
     const crossedFocus=previous.phase==="focus"||result.state.completedRounds>previous.completedRounds;
@@ -10503,52 +10511,47 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       soundEffects.play('breakEnded');
       cuePomodoroBoundary("Break complete — start the next round when you’re ready.");
       startTimeRef.current=null;baseElapsed.current=result.elapsed;setElapsed(result.elapsed);setPaused(true);
-      localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
+      await persistActiveSnapshot(activeSnapshot({
         startTs:null,base:result.elapsed,paused:true,timerMode:"pomodoro",pomodoro:result.state,
-      })));
+      }));
     }else{
       soundEffects.play(crossedFocus?'breakStarted':'breakEnded');
       cuePomodoroBoundary(crossedFocus?"Focus complete — take a short break.":"Break complete — the next focus round has started.");
       baseElapsed.current=result.elapsed;
       startTimeRef.current=Date.now();
       setElapsed(result.elapsed);setPaused(false);setRunning(true);
-      localStorage.setItem(LS_ACTIVE,JSON.stringify(activeSnapshot({
+      await persistActiveSnapshot(activeSnapshot({
         startTs:startTimeRef.current,base:result.elapsed,paused:false,timerMode:"pomodoro",pomodoro:result.state,
-      })));
+      }));
     }
-  },[cuePomodoroBoundary,activeSnapshot]);
+  },[cuePomodoroBoundary,activeSnapshot,persistActiveSnapshot]);
   pomodoroBoundaryRef.current=handlePomodoroBoundary;
 
   // Recover a session that was lost when the tab was closed mid-focus.
-  // Credits the time that actually elapsed (capped at 4h) and saves it like a
-  // normal completed session.
+  // Saves valid elapsed standard focus and restores an unfinished Pomodoro plan.
   useEffect(()=>{
     if(!user || !prefsReady || recoveredRef.current) return;
     let cancelled=false;
     (async()=>{
-      const raw = localStorage.getItem(LS_ACTIVE);
-      if(!raw){ recoveredRef.current=true; return; }
-      let a = parseActive(raw);
-      if(!a){ recoveredRef.current=true; localStorage.removeItem(LS_ACTIVE); return; }
-      // A snapshot belongs to the account that created it. This prevents a
-      // stale session from account A being credited after account B logs in on
-      // the same browser. Untagged legacy snapshots remain recoverable.
-      if(!activeBelongsToUser(a,user)||(isIOSWebView&&a.ownerUid&&a.ownerUid!==auth.currentUser?.uid)){
-        recoveredRef.current=true;
-        return;
-      }
-      // A fresh heartbeat means another tab still owns the session. Leave the
-      // snapshot untouched and retry when the cross-tab state becomes stale.
-      if(isLiveElsewhere(a, tabIdRef.current)) return;
-      recoveredRef.current=true;
+      const recoveryUid=auth.currentUser?.uid;
+      if(!recoveryUid)return;
       nativeRecoveryPending.current=true;
       try{
+        if(activeStudyStorage.read(recoveryUid,user)&&!await verifyStudyAccount(recoveryUid,user))return;
+        if(cancelled||auth.currentUser?.uid!==recoveryUid)return;
+        const claim=await activeStudyStorage.claimRecovery(recoveryUid,user,tabIdRef.current,`session_${genTabId()}`);
+        if(cancelled||auth.currentUser?.uid!==recoveryUid)return;
+        if(claim.status==="busy")return;
+        recoveredRef.current=true;
+        if(claim.status==="empty")return;
+        let a=claim.active;
+        nativeRecoveryPending.current=true;
         if(nativeNotificationsAvailable && a.sessionId){
           const owner=auth.currentUser?.uid;
           const commands=await readStudyTimerCommands(owner,a.sessionId);
           if(cancelled||owner!==auth.currentUser?.uid)return;
           a=applyStudyTimerCommands(a,commands);
-          localStorage.setItem(LS_ACTIVE,JSON.stringify(a));
+          if(!await activeStudyStorage.persist(a))return;
         }
         nativeSequenceRef.current=a.nativeSequence||0;
         pauseCountRef.current=a.pauseCount||0;
@@ -10561,20 +10564,20 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           const advanced=a.finalizing
             ? {state:restored,elapsed:0,finished:true}
             : advancePomodoroClock(restored,phaseElapsed);
-          const recoveryOwner=a.tabId||`recovery_${Date.now()}`;
-          const recoverySessionId=a.sessionId||`session_${genTabId()}`;
-          const recoveredTask=a.taskId?{id:String(a.taskId),title:cleanTaskTitle(a.taskTitle)}:null;
+          const recoverySessionId=a.sessionId;
+          const recoveryEndTs=a.endTs||Date.now()-(advanced.overshootSeconds||0)*1000;
+          const recoveredTask=a.taskId?{id:String(a.taskId),title:cleanTaskTitle(a.taskTitle),occurrenceDate:a.taskOccurrenceDate||""}:null;
           if(a.finalizing||advanced.finished){
             const secs=Math.max(0,Math.trunc(Number(a.finalFocusSeconds)||advanced.state.completedFocusSeconds));
-            if(!canSaveSession(secs)){localStorage.removeItem(LS_ACTIVE);return;}
+            if(!canSaveSession(secs)){await activeStudyStorage.clear(recoveryUid,user,a.sessionId,tabIdRef.current);return;}
             const coinsEarned=Math.floor(secs/60)*COINS_PER_MIN;
-            localStorage.setItem(LS_ACTIVE,JSON.stringify({...a,
+            if(!await activeStudyStorage.persist({...a,
               username:canonUsername(user),startTs:null,base:0,paused:true,
-              timerMode:"pomodoro",pomodoro:advanced.state,finalizing:true,finalFocusSeconds:secs,
-              sessionId:recoverySessionId,tabId:recoveryOwner,hb:Date.now(),
-            }));
+              timerMode:"pomodoro",pomodoro:advanced.state,finalizing:true,finalFocusSeconds:secs,ownerUid:recoveryUid,endTs:recoveryEndTs,sessionStartTs:a.sessionStartTs||recoveryEndTs-secs*1000,
+              sessionId:recoverySessionId,tabId:tabIdRef.current,hb:Date.now(),
+            }))return;
             const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
-              sessionId:recoverySessionId,startTs:a.sessionStartTs||Date.now()-secs*1000,endTs:a.endTs||Date.now(),
+              sessionId:recoverySessionId,ownerUid:recoveryUid,startTs:a.sessionStartTs||recoveryEndTs-secs*1000,endTs:recoveryEndTs,
               goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",pauses:a.pauseCount||0,
               ...getCompletedCharacterStageMeta(a.skin,secs),
               subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
@@ -10587,12 +10590,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               if(!cancelled){setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);showToast("Pomodoro recovery is saved — we’ll retry next time");}
               return;
             }
-            const pending=parseActive(localStorage.getItem(LS_ACTIVE));
-            if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
-            if(cancelled||saveResult.queued)return;
-            setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-            await loadTodaySecs();
-            showToast(`🌱 Recovered ${fmtMins(secs)} of Pomodoro focus (+${coinsEarned} 🪙)`);
+            await activeStudyStorage.clear(recoveryUid,user,recoverySessionId,tabIdRef.current);
+            window.dispatchEvent(new Event("lumora-study-queued"));
+            if(!cancelled)showToast(`Recovered ${fmtMins(secs)} of Pomodoro focus · waiting to sync`,true);
             return;
           }
           const shouldPause=!!a.paused||advanced.state.awaitingNext;
@@ -10601,40 +10601,41 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(subjects.some(item=>item.id===a.subject)){setSubject(a.subject);lsSetR(LS_SUBJECT,a.subject);}
           // Use the recovered session appearance independently of the equipped skin.
           sessionStartRef.current=a.sessionStartTs||Date.now();
-          sessionIdRef.current=recoverySessionId;
+          sessionIdRef.current=recoverySessionId;sessionOwnerRef.current=recoveryUid;
           activeTaskRef.current=recoveredTask;
           subjectSegmentMarkersRef.current=Array.isArray(a.subjectSegmentMarkers)&&a.subjectSegmentMarkers.length
             ? a.subjectSegmentMarkers : [{subject:a.subject,startElapsed:0}];
           baseElapsed.current=advanced.elapsed;startTimeRef.current=null;setElapsed(advanced.elapsed);
-          localStorage.setItem(LS_ACTIVE,JSON.stringify({...a,
+          if(!await activeStudyStorage.persist({...a,
             username:canonUsername(user),startTs:shouldPause?null:Date.now(),base:advanced.elapsed,paused:shouldPause,
-            timerMode:"pomodoro",pomodoro:advanced.state,sessionId:recoverySessionId,
+            timerMode:"pomodoro",pomodoro:advanced.state,sessionId:recoverySessionId,ownerUid:recoveryUid,
             tabId:tabIdRef.current,hb:Date.now(),
-          }));
+          }))return;
+          if(cancelled||auth.currentUser?.uid!==recoveryUid)return;
           setPaused(shouldPause);setRunning(true);
           showToast(`Pomodoro restored · ${advanced.state.phase==="break"?"break":`round ${advanced.state.round}`}`);
           return;
         }
-        // Timer sessions can run into overtime, so don't clamp to duration —
-        // just cap everything at 4h to guard against a tab left open for days.
+        // Standard sessions allow overtime up to the same six-hour server limit.
         const secs=getRecoverableSeconds(a);
         if(canSaveSession(secs)){
           const coinsEarned = Math.floor(secs/60) * COINS_PER_MIN;
-          const newCoins = coins + coinsEarned;
-          if(!isIOSWebView){setCoins(newCoins);lsSet(LS_COINS,newCoins);}
-          const recoveryOwner=a.tabId||`recovery_${Date.now()}`;
-          const recoverySessionId=a.sessionId||`session_${genTabId()}`;
-          localStorage.setItem(LS_ACTIVE,JSON.stringify({...a,
+
+          const recoverySessionId=a.sessionId;
+          const recoveryEndTs=a.endTs||(!a.paused&&secs===STANDARD_MAX_SESSION_SECONDS&&a.startTs
+            ? Math.min(Date.now(),Number(a.startTs)+Math.max(0,STANDARD_MAX_SESSION_SECONDS-(Number(a.base)||0))*1000) : Date.now());
+          if(!await activeStudyStorage.persist({...a,
             username:canonUsername(user),startTs:null,base:secs,paused:true,
-            sessionStartTs:a.sessionStartTs,
-            sessionId:recoverySessionId,tabId:recoveryOwner,hb:Date.now(),
-          }));
+            sessionStartTs:a.sessionStartTs||recoveryEndTs-secs*1000,ownerUid:recoveryUid,finalizing:true,endTs:recoveryEndTs,
+            sessionId:recoverySessionId,tabId:tabIdRef.current,hb:Date.now(),
+          }))return;
           const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
-            sessionId:recoverySessionId,
-            startTs:a.sessionStartTs||Date.now()-secs*1000,
-            endTs:a.endTs||Date.now(),
+            sessionId:recoverySessionId, ownerUid:recoveryUid,
+            startTs:a.sessionStartTs||recoveryEndTs-secs*1000,
+            endTs:recoveryEndTs,
             goalSecs:a.mode==="timer" ? a.duration||0 : 0,
-            mode:a.mode||"timer",pauses:a.pauseCount||0,
+            mode:a.mode||"timer",timerMode:a.timerMode||"standard",pauses:a.pauseCount||0,
+            ...(a.taskId?{taskId:a.taskId,taskTitle:a.taskTitle}:{}),
             ...getCompletedCharacterStageMeta(a.skin,secs),
             subjectSegments:subjectSegmentsFromMarkers(a.subjectSegmentMarkers,a.subject,secs),
           },coinsEarned);
@@ -10644,14 +10645,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             if(!cancelled){setCoins(restoredCoins);lsSet(LS_COINS,restoredCoins);showToast("Recovery is still saved — we'll retry next time");}
             return;
           }
-          const pending=parseActive(localStorage.getItem(LS_ACTIVE));
-          if(pending?.tabId===recoveryOwner)localStorage.removeItem(LS_ACTIVE);
-          if(cancelled||saveResult.queued) return;
-          setCoins(saveResult.coinBalance);lsSet(LS_COINS,saveResult.coinBalance);
-          await loadTodaySecs();
-          if(!cancelled) showToast(`🌱 Recovered ${fmtMins(secs)} from your last session (+${coinsEarned} 🪙)`);
-        } else localStorage.removeItem(LS_ACTIVE);
-      }catch(e){ console.error("Session recovery failed:", e); }
+          await activeStudyStorage.clear(recoveryUid,user,recoverySessionId,tabIdRef.current);
+          window.dispatchEvent(new Event("lumora-study-queued"));
+          if(!cancelled)showToast(`Recovered ${fmtMins(secs)} from your last session · waiting to sync`,true);
+        } else await activeStudyStorage.clear(recoveryUid,user,a.sessionId,tabIdRef.current);
+      }catch(e){ console.error("Session recovery failed:", e);if(!cancelled)showToast("Recovery could not be stored. Reopen Lumora to retry.",true); }
       finally{nativeRecoveryPending.current=false;setNativeClockRevision(revision=>revision+1);}
     })();
     return ()=>{cancelled=true;};
@@ -10670,57 +10668,62 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       : [{subject,startElapsed:0}];
     subjectSegmentMarkersRef.current=[...markers,{subject:id,startElapsed:atElapsed}];
     setSubject(id);lsSetR(LS_SUBJECT,id);
-    const active=parseActive(localStorage.getItem(LS_ACTIVE));
-    if(active&&active.tabId===tabIdRef.current){
-      localStorage.setItem(LS_ACTIVE,JSON.stringify({...active,subject:id,subjectSegmentMarkers:subjectSegmentMarkersRef.current,
-        startTs:null,base:atElapsed,paused:true,hb:Date.now()}));
+    const active=activeStudyStorage.read(sessionOwnerRef.current,user);
+    if(active&&active.tabId===tabIdRef.current&&active.sessionId===sessionIdRef.current){
+      void persistActiveSnapshot({...active,subject:id,subjectSegmentMarkers:subjectSegmentMarkersRef.current,
+        startTs:null,base:atElapsed,paused:true,hb:Date.now()});
     }
   };
 
-  const startSession=()=>{
-    if(running||paused||finishingSessionRef.current)return;
+  const startSession=async ()=>{
+    if(running||paused||finishingSessionRef.current||startingSessionRef.current||nativeRecoveryPending.current)return;
     if(monetization.isBlocking()){showToast("Wait until the store or ad closes to start studying.");return;}
-    // A shop preview is temporary and must never carry into an active session.
-    setPreviewBackgroundId(null);
-    setShowShop(false);setShowBackgroundShop(false);
-    // Re-check fresh at the moment of the click (not just the polled/eventual
-    // `otherTabActive` state) — this is the one check that actually prevents
-    // two tabs from ever crediting the same real hour of studying twice.
-    const active = parseActive(localStorage.getItem(LS_ACTIVE));
-    if(finishingSessionRef.current||(active?.finalizing&&activeBelongsToUser(active,user))){
-      showToast("Your previous session is still syncing. Refresh to retry before starting another.");
-      return;
-    }
-    if(isLiveElsewhere(active, tabIdRef.current)){
-      setOtherTabActive(true);
-      showToast("⏳ Already running in another tab — finish or close that one first");
-      return;
-    }
-    baseElapsed.current=0;
-    startTimeRef.current=null;
-    goalChimedRef.current=false;
-    sessionLook.current={skin:activeSkin,...(activeSkin===STUDIO?{avatar:snapshotOf(studioData?.look)}:{})};
-    sessionStartRef.current=Date.now();   // wall-clock start, for analytics
-    sessionIdRef.current=`session_${genTabId()}`;
-    nativeSequenceRef.current=0;
-    pauseCountRef.current=0;
-    subjectSegmentMarkersRef.current=[{subject,startElapsed:0}];
-    activeTaskRef.current=selectedTask?{id:selectedTask.id,title:selectedTask.title}:null;
-    if(timerStyle==="pomodoro"){
-      const fresh=createPomodoroState(pomodoroRef.current);
-      pomodoroRef.current=fresh;setPomodoro(fresh);
-    }
-    setElapsed(0);
-    setPaused(false);
-    studyBusyRef.current=true;
-    setRunning(true);
-    // Ask once for notification permission so the goal alert can reach you in another tab
-    soundEffects.play('studyStarted');
-    try {
-      if(!nativeNotificationsAvailable&&(mode==="timer"||timerStyle==="pomodoro") && "Notification" in window && Notification.permission === "default"){
-        Notification.requestPermission();
+    const owner=auth.currentUser?.uid;
+    if(!owner)return;
+    startingSessionRef.current=true;
+    const id=`session_${genTabId()}`;
+    const look={skin:activeSkin,...(activeSkin===STUDIO?{avatar:snapshotOf(studioData?.look)}:{})};
+    const task=selectedTask?{id:selectedTask.id,title:selectedTask.title,occurrenceDate:selectedTask.occurrenceDate}:null;
+    const markers=[{subject,startElapsed:0}];
+    const fresh=timerStyle==="pomodoro"?createPomodoroState(pomodoroRef.current):null;
+    try{
+      if(!await verifyStudyAccount(owner,user)){showToast("Could not verify your study account. Reconnect and retry.",true);return;}
+      const startedAt=Date.now();
+      // Reserve the account slot durably before changing timer state. Two
+      // simultaneous Start taps cannot both claim the same study account.
+      const reservation=await activeStudyStorage.claimNew(activeSnapshot({
+        ...look,avatar:look.avatar,ownerUid:owner,sessionId:id,startTs:startedAt,sessionStartTs:startedAt,
+        base:0,paused:false,pauseCount:0,nativeSequence:0,subjectSegmentMarkers:markers,
+        ...(fresh?{pomodoro:fresh}:{}),
+        taskId:task?.id,taskTitle:task?.title,taskOccurrenceDate:task?.occurrenceDate,
+      }));
+      if(!reservation.ok){
+        if(isLiveElsewhere(reservation.active,tabIdRef.current)){
+          setOtherTabActive(true);showToast("Already running in another tab — finish or close that one first.");
+        }else showToast("A previous session still needs recovery. Refresh Lumora to retry.",true);
+        return;
       }
-    } catch(e) {}
+      if(auth.currentUser?.uid!==owner){
+        await activeStudyStorage.clear(owner,user,id,tabIdRef.current);
+        return;
+      }
+      baseElapsed.current=0;startTimeRef.current=startedAt;goalChimedRef.current=false;
+      sessionLook.current=look;sessionStartRef.current=startedAt;
+      sessionIdRef.current=id;sessionOwnerRef.current=owner;nativeSequenceRef.current=0;pauseCountRef.current=0;
+      subjectSegmentMarkersRef.current=markers;activeTaskRef.current=task;
+      if(fresh){pomodoroRef.current=fresh;setPomodoro(fresh);}
+      setPreviewBackgroundId(null);setShowShop(false);setShowBackgroundShop(false);
+      setElapsed(0);setPaused(false);studyBusyRef.current=true;setRunning(true);
+      soundEffects.play("studyStarted");
+      try{
+        if(!nativeNotificationsAvailable&&(mode==="timer"||timerStyle==="pomodoro")&&"Notification" in window&&Notification.permission==="default"){
+          Notification.requestPermission();
+        }
+      }catch{}
+    }catch(error){
+      console.error("Session reservation failed:",error);
+      showToast("Could not safely start a session. Check device storage and retry.",true);
+    }finally{startingSessionRef.current=false;}
   };
   const pauseSession=async ()=>{
     const id=sessionIdRef.current;
@@ -10754,30 +10757,34 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     endSession(!startTimeRef.current);
   };
-  const endSession=(clockPaused=paused)=>{
+  const endSession=(clockPaused=paused,discardShort=false)=>{
     // A double tap or an automatic Pomodoro completion may already be saving.
     if(finishingSessionRef.current||!sessionIdRef.current)return;
-    soundEffects.stop();soundEffects.play("studyCompleted");goalChimedRef.current=true;
     // Never trust `elapsed` state here — it's only refreshed by the interval
     // tick or a wake-up event, both of which can lag behind a real screen
     // lock/unlock. Recompute from the wall clock at the exact moment the
     // session ends, so a phone that slept through most of the session still
     // gets credited for the time that actually passed.
     const trueElapsed = clockPaused ? baseElapsed.current : getTrueElapsed();
-    let creditedElapsed=trueElapsed,completedPomo=null;
+    const cappedEndTs=timerStyle!=="pomodoro"&&trueElapsed>=STANDARD_MAX_SESSION_SECONDS&&!clockPaused&&startTimeRef.current
+      ? Math.min(Date.now(),startTimeRef.current+Math.max(0,STANDARD_MAX_SESSION_SECONDS-baseElapsed.current)*1000) : null;
+    let creditedElapsed=Math.min(STANDARD_MAX_SESSION_SECONDS,trueElapsed),completedPomo=null;
     if(timerStyle==="pomodoro"){
       const advanced=advancePomodoroClock(pomodoroRef.current,trueElapsed);
       completedPomo=advanced.state;
-      creditedElapsed=validPomodoroFocusSeconds(advanced.state,advanced.elapsed);
-      pomodoroRef.current=advanced.state;setPomodoro(advanced.state);
+      creditedElapsed=Math.min(MAX_SESSION_SECONDS,validPomodoroFocusSeconds(advanced.state,advanced.elapsed));
     }
+    if(!canSaveSession(creditedElapsed)&&!discardShort){setShortEndRequested({resume:!clockPaused});setPaused(true);return;}
+    setShortEndRequested(false);
+    if(completedPomo){pomodoroRef.current=completedPomo;setPomodoro(completedPomo);}
+    soundEffects.stop();soundEffects.play("studyCompleted");goalChimedRef.current=true;
     clearInterval(intervalRef.current);
     baseElapsed.current=trueElapsed;
     startTimeRef.current=null;
     setElapsed(trueElapsed);
     setRunning(false);setPaused(false);
-    if(canSaveSession(creditedElapsed))finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current,manual:true});
-    else{const a=parseActive(localStorage.getItem(LS_ACTIVE));if(!a||a.tabId===tabIdRef.current)localStorage.removeItem(LS_ACTIVE);sessionIdRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
+    if(canSaveSession(creditedElapsed))finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current,manual:true,endTs:cappedEndTs});
+    else{void activeStudyStorage.clear(sessionOwnerRef.current,user,sessionIdRef.current,tabIdRef.current).catch(error=>console.error("Could not discard the local timer",error));sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
   };
 
   const showToast=(msg,allowDuringFocus=false)=>{
@@ -10855,6 +10862,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const handleLogout=async()=>{
     const uid=auth.currentUser?.uid;
+    await parkActiveSession();
     fbClearPresence(user);
     await firebaseSignOut(auth);
     notifications.clearForAccount(null, true);
@@ -10864,8 +10872,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     verifiedStudy.current=null;
     const backgroundKey=backgroundCacheKey(user);
     const ownedBackgroundKey=ownedBackgroundsCacheKey(user);
-    const active=parseActive(localStorage.getItem(LS_ACTIVE));
-    if(!active || (activeBelongsToUser(active,user)&&!(running||paused))) lsRemove(LS_ACTIVE);
     [LS_USER,LS_PASSWORD,LS_SUBJECT,LS_SUBJECTS,LS_COINS,LS_EXAMS,LS_SKIN,
       LS_TARGETS,LS_DECOR,LS_BADGES,LS_GARDEN_LAYOUT,LS_RECAP,
       LS_TIMER_STYLE,LS_POMODORO,LS_SELECTED_TASK,LS_ANIMATION_MODE,
@@ -10873,7 +10879,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     lsRemove(backgroundKey);lsRemove(ownedBackgroundKey);
 
     clearInterval(intervalRef.current);
-    startTimeRef.current=null;baseElapsed.current=0;sessionStartRef.current=null;sessionIdRef.current=null;pauseCountRef.current=0;
+    startTimeRef.current=null;baseElapsed.current=0;sessionStartRef.current=null;sessionIdRef.current=null;sessionOwnerRef.current=null;pauseCountRef.current=0;
     prefsLoadedRef.current=false;recoveredRef.current=false;
     rewardCheckedWeekRef.current="";rewardClaimBusyRef.current=false;
     setPrefsReady(false);setUser(null);setRunning(false);setPaused(false);setElapsed(0);setDuration(25*60);
@@ -10886,7 +10892,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setDecorations([]);setTasks([]);setTasksError("");setTasksLoading(false);setSelectedTaskId("");
     setBadges([]);setHistory(null);setTodaySecs(0);setStreak(0);
     setPresence([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
-    setShowComplete(null);setShowShop(false);setShowBackgroundShop(false);setShowBadges(false);
+    setShortEndRequested(false);setShowComplete(null);setShowShop(false);setShowBackgroundShop(false);setShowBadges(false);
     setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setProfileSelection(null);setShowMenu(false);
     setShowSoundSettings(false);setShowNotificationSettings(false);setShowFeedback(false);setShowCharacterEditor(false);setCharacterAvatar(DEFAULT_CHARACTER);soundEffects.stop();setBoardOpenedUser(null);
   };
@@ -11243,7 +11249,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[notificationDayKey]);
 
   // Compute the current daily streak from history (counts back from today/yesterday)
-  const computeStreak = useCallback(hist => getStudyDayStreak(hist), []);
+  const computeStreak = useCallback(hist => currentStudyStreak(hist), []);
 
   // Load full history once on login, derive today + streak from it.
   // Returns the fresh values so callers (e.g. finishSession) can use them
@@ -11259,11 +11265,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     if(auth.currentUser?.uid!==owner)return {streak:0,todaySecs:0};
     if(nativeNotificationsAvailable&&owner)lsSet(`lumora.notifications.studyDates:${owner}`,[...new Set(
-      hist.filter(entry=>Number(entry.ts)>0).map(entry=>getStudyDateKey(Number(entry.ts)))
+      studyDayTotals(hist).keys()
     )].sort().slice(-7));
     setHistory(hist);
-    const todayStart = startOfDay(new Date());
-    const tSecs = hist.filter(s=>new Date(s.ts)>=todayStart).reduce((a,s)=>a+s.secs,0);
+    const now=Date.now();
+    const tSecs=summarize(cleanSessions(hist,now),startOfStudyDay(now),now+1).secs;
     setTodaySecs(tSecs);
     const stk = computeStreak(hist);
     setStreak(stk);
@@ -11273,6 +11279,20 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const loadTodaySecs = loadHistory; // keep old call-sites working
 
   useEffect(() => { if (user) loadHistory(); }, [user, loadHistory]);
+  const [studyDayKey,setStudyDayKey]=useState(()=>getStudyDateKey());
+  useEffect(()=>{
+    const rollover=()=>setStudyDayKey(getStudyDateKey());
+    const timer=setInterval(rollover,1000);
+    document.addEventListener("visibilitychange",rollover);
+    window.addEventListener("focus",rollover);
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",rollover);window.removeEventListener("focus",rollover);};
+  },[]);
+  useEffect(()=>{
+    if(!Array.isArray(history))return;
+    const now=Date.now();
+    setTodaySecs(summarize(cleanSessions(history,now),startOfStudyDay(now),now+1).secs);
+    setStreak(currentStudyStreak(history,now));
+  },[history,studyDayKey]);
 
   const notificationCounts=useMemo(()=>{
     if(!prefsReady||tasksLoading||!Array.isArray(history))return {tasks:0,exams:0,rewards:0,planner:0,achievements:0,friendRequests:0,total:0};
@@ -11292,16 +11312,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[prefsReady,tasksLoading,tasks,exams,history,claimedMilestoneRewards,friendNetwork.incoming,notificationDayKey]);
 
   // This-week focus seconds per subject (for weekly targets)
-  const weekSubjSecs = (()=>{
-    const out = {};
-    if(Array.isArray(history)){
-      const ws = startOfWeek(new Date());
-      history.forEach(s=>{ if(new Date(s.ts) >= ws)getSessionSubjectSegments(s).forEach(segment=>{
-        out[segment.subject]=(out[segment.subject]||0)+segment.secs;
-      }); });
-    }
-    return out;
-  })();
+  const weekSubjSecs=useMemo(()=>{
+    const now=Date.now();
+    return summarize(cleanSessions(history,now),startOfStudyWeek(now),now+1).subjects;
+  },[history,studyWeekKey,studyDayKey]);
 
   // Re-evaluate badges whenever the inputs that feed them change
   useEffect(()=>{
@@ -11311,7 +11325,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const ctx = buildBadgeCtx({ history, streak, decorCount: decorations.length, subjects });
     awardBadges(ctx);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[history, streak, decorations, subjects, user, prefsReady]);
+  },[history, streak, decorations, subjects, user, prefsReady,studyWeekKey,studyDayKey]);
 
   useLayoutEffect(()=>{
     const strip=subjScrollRef.current;
@@ -11332,7 +11346,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   useEffect(()=>{
     const identity=auth.currentUser;
-    if(!isIOSWebView||!identity||!user||!prefsReady)return;
+    if(!identity||!user||!prefsReady)return;
     let disposed=false,busy=false,again=false;
     let retryTimer;
     const current=()=>!disposed&&auth.currentUser?.uid===identity.uid;
@@ -11344,7 +11358,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(!current())return;
         setQueueRows(rows);
         if(!navigator.onLine||(!rows.length&&!offlineStudy))return;
-        const account=await accountRequest(identity,"status");
+        const verified=verifiedStudy.current;
+        const account=isIOSWebView||verified?.uid!==identity.uid||verified?.username!==user
+          ?await accountRequest(identity,"status"):{eligible:true,username:user};
         if(!current())return;
         if(!account.eligible||canonUsername(account.username)!==user){
           lsRemove(studyProfileKey(identity.uid));setAuthReady(false);setAuthHydrationAttempt(n=>n+1);return;
@@ -11356,13 +11372,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           reject:(entry,error)=>putStudy(identity.uid,entry,error),
           confirmed:async(result,entry)=>{
             setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
-            setShowComplete(previous=>previous?.pendingId===entry.sessionId?{...previous,pendingId:null,adSessionId:entry.sessionId,coinsEarned:Math.floor(entry.secs/60)*COINS_PER_MIN}:previous);
-            await loadTodaySecs();
+            const fresh=await loadTodaySecs();
+            if(!current())return;
+            if(!result.alreadySaved&&!running&&!paused){
+              const beforeHours=(history||[]).reduce((sum,row)=>sum+(Number(row.secs)||0),0)/3600;
+              if(MILESTONE_STAGES.some(stage=>Number.isFinite(stage.max)&&beforeHours<stage.max&&beforeHours+entry.secs/3600>=stage.max))soundEffects.play("milestone");
+            }
+            setShowComplete(previous=>previous?.pendingId===entry.sessionId?{...previous,pendingId:null,adSessionId:result.alreadySaved?null:entry.sessionId,coinsEarned:Math.floor(entry.secs/60)*COINS_PER_MIN,streak:fresh?.streak||0,streakExtended:previous.firstToday&&fresh?.streak>0}:previous);
           }
         });
         const remaining=await pendingStudy(identity.uid);
         if(current()){
           setQueueRows(remaining);
+          setShowComplete(previous=>previous?.pendingId&&remaining.find(row=>row.entry.sessionId===previous.pendingId)?.error?{...previous,syncError:remaining.find(row=>row.entry.sessionId===previous.pendingId).error}:previous);
           if(LAUNCH_SERVICES_ENABLED&&remaining.some(row=>!row.error)){clearTimeout(retryTimer);retryTimer=setTimeout(resume,60000);}
         }
       }catch(error){
@@ -11390,7 +11412,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       exams:lsGet(`lumora.notifications.exams:${notificationUid}`,[]),
       tasks:lsGet(taskCacheKey(user),[]),
       studyDates:[...lsGet(`lumora.notifications.studyDates:${notificationUid}`,[]),
-        ...queueRows.filter(({entry,error})=>!error&&Number(entry.startTs)>0).map(({entry})=>getStudyDateKey(Number(entry.startTs)))],
+        ...studyDayTotals(queueRows.filter(({entry,error})=>!error&&Number(entry.startTs)>0).map(({entry})=>({...entry,ts:entry.startTs}))).keys()],
     }),
     onOpen:kind=>setTab(kind==="exams"||kind==="plans" ? "planner" : "timer"),
   });
@@ -11402,7 +11424,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(running&&!state){await pullNativeClock(true);return;}
     const commands=await syncStudyTimer(notificationUid,state,liveTimerEnabled);
     if(auth.currentUser?.uid===notificationUid&&state?.sessionId===sessionIdRef.current){
-      applyCurrentTimerCommands(commands);
+      await applyCurrentTimerCommands(commands);
     }
   },[notificationReady,notificationUid,running,activeSnapshot,subjectObj?.label,liveTimerEnabled,
     otherTabActive,applyCurrentTimerCommands,pullNativeClock,pomodoro.phase,pomodoro.round,pomodoro.awaitingNext,nativeClockRevision]);
@@ -11417,7 +11439,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   useEffect(()=>{
     if(!nativeNotificationsAvailable)return;
     const open=sessionId=>{
-      const saved=parseActive(localStorage.getItem(LS_ACTIVE));
+      const saved=activeStudyStorage.read(auth.currentUser?.uid,user);
       if(!sessionId||sessionId===sessionIdRef.current||
         (sessionId===saved?.sessionId&&activeBelongsToUser(saved,user)))setTab("timer");
     };
@@ -11640,24 +11662,33 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {subjectDialog?.page==="targets"&&<WeeklyTargetsModal subjects={subjects} targets={targets} onSave={handleSaveTargets} onClose={closeSubjectDialog}/>}
 
       {running||paused ? (
-        <FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
+        <><FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
           sessionId={sessionIdRef.current} animationMode={animationMode} animationsDisabled={animationsDisabled}
           paused={paused} onPause={pauseSession} onEnd={endSessionFromFocus} coins={walletCoins} avatar={sessionLook.current.skin===STUDIO?sessionLook.current.avatar:characterAvatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
           subjects={subjects} onChangeSubject={changeFocusSubject}
           presence={pomodoro.phase==="break"&&timerStyle==="pomodoro"?null:presence} currentUser={user}
           timerStyle={timerStyle} pomodoro={pomodoro} task={activeTaskRef.current}
           onSkipBreak={skipPomodoroBreak} onStartNext={startNextPomodoro}/>
+        {shortEndRequested&&(
+          <ShortSessionConfirm
+            onKeepStudying={()=>{
+              if(shortEndRequested.resume)setPaused(false);
+              setShortEndRequested(false);
+            }}
+            onDiscard={()=>endSession(!startTimeRef.current,true)}/>
+        )}</>
       ) : (
         <>
           {showComplete&&(
             <CompleteScreen subject={showComplete.subjectObj} secs={showComplete.secs}
-              pendingId={showComplete.pendingId} coinsEarned={showComplete.coinsEarned}
+              pendingId={showComplete.pendingId} syncError={showComplete.syncError} coinsEarned={showComplete.coinsEarned}
               streak={showComplete.streak||0} streakExtended={!!showComplete.streakExtended}
               timerMode={showComplete.timerMode} pomodoro={showComplete.pomodoro} task={showComplete.task}
               onCompleteTask={async()=>{
                 if(showComplete.task){
-                  const result=await updateTask(showComplete.task.id,{completed:true});
+                  const result=await updateTask(showComplete.task.id,{completed:true,expectedOccurrence:showComplete.task.occurrenceDate||""});
                   if(result?.ok)setShowComplete(current=>current?{...current,task:null}:current);
+                  else showToast(result?.error||"That task could not be marked complete.",true);
                 }
               }}
               onDismiss={()=>{const id=showComplete.adSessionId;setShowComplete(null);setElapsed(0);if(id)void monetization.sessionDismissed(id);}}/>
@@ -11909,6 +11940,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                     aria-valuetext={`${Math.round(duration/60)} minutes`}
                     style={{"--sg-slider-color":subjectObj.color,"--sg-slider-progress":`${((duration/60-5)/175)*100}%`}}
                     onChange={event=>{setDuration(Number(event.target.value)*60);setElapsed(0);}}/>
+
                 </div>
               )}
 
@@ -11917,6 +11949,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 aria-describedby={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)?"lumora-study-status":undefined}>
                 <span className="timer-state" key={timerStyle}>{timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}</span>
               </button>
+              {timerStyle!=="pomodoro"&&<small style={{display:"block",textAlign:"center",fontSize:12,color:"var(--sg-theme-muted,#686069)"}}>Sessions save automatically at six hours.</small>}
+              {queueRows.length>0&&<div role="status" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"center",gap:10,fontSize:13,padding:"8px 0"}}><span>{queueRows.filter(row=>!row.error).length>0? `${queueRows.filter(row=>!row.error).length} session(s) waiting to sync`:"Some sessions need attention."}</span><button type="button" style={{...fs.endBtn,flex:"none",padding:"8px 14px"}} onClick={()=>setShowSessions(true)}>My Sessions</button></div>}
             </div>
           </>}
 

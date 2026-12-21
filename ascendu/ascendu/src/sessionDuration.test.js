@@ -2,39 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {canSaveSession} from './sessionDuration.js';
+import {canSaveSession,MAX_SESSION_SECONDS,STANDARD_MAX_SESSION_SECONDS} from './sessionDuration.js';
 import {advancePomodoroClock,validPomodoroFocusSeconds,createPomodoroState} from './pomodoro.js';
 
 // Exercise the actual finish button handler, including its save-in-progress
 // guard and wall-clock path, without writing to a real user's Firestore data.
 const app=readFileSync(new URL('./App.jsx',import.meta.url),'utf8');
-const handler=app.slice(app.indexOf('  const endSession=(clockPaused=paused)=>{'),app.indexOf('  const showToast=',app.indexOf('  const endSession=(clockPaused=paused)=>{')));
+const handler=app.slice(app.indexOf('  const endSession=(clockPaused=paused,discardShort=false)=>{'),app.indexOf('  const showToast=',app.indexOf('  const endSession=(clockPaused=paused,discardShort=false)=>{')));
 function runEnd(overrides={}) {
-  const saves=[],messages=[];
+  const saves=[],messages=[],confirmation=[];
   const context={
     finishingSessionRef:{current:false},sessionIdRef:{current:'test-session'},goalChimedRef:{current:false},soundEffects:{play:()=>{},stop:()=>{}},
     sessionStartRef:{current:1},activeTaskRef:{current:null},intervalRef:{current:1},
     paused:false,baseElapsed:{current:0},startTimeRef:{current:1},
     elapsed:0,getTrueElapsed:()=>600,timerStyle:'standard',
     pomodoroRef:{current:createPomodoroState({focusLengthMinutes:5,breakLengthMinutes:2,plannedRounds:2})},
-    canSaveSession,advancePomodoroClock,validPomodoroFocusSeconds,
+    canSaveSession,MAX_SESSION_SECONDS,STANDARD_MAX_SESSION_SECONDS,advancePomodoroClock,validPomodoroFocusSeconds,setShortEndRequested: value=>confirmation.push(value),
     clearInterval:()=>{},setElapsed:()=>{},setRunning:()=>{},setPaused:()=>{},setPomodoro:()=>{},
     localStorage:{getItem:()=>null,removeItem:()=>{}},LS_ACTIVE:'active',parseActive:()=>null,tabIdRef:{current:'test'},
     finishSession:(secs)=>saves.push(secs),showToast:message=>messages.push(message),...overrides,
   };
   vm.runInNewContext(handler+'\nendSession();',context);
-  return {saves,messages,context};
+  return {saves,messages,context,confirmation};
 }
 
 test('five-minute minimum accepts the exact boundary and rejects invalid durations',()=>{
   for(const seconds of [0,60,299,NaN,Infinity,-1])assert.equal(canSaveSession(seconds),false);
   assert.equal(canSaveSession(300),true);
   assert.equal(canSaveSession(301),true);
+  assert.equal(canSaveSession(24*3600),true);
+  assert.equal(canSaveSession(24*3600+1),false);
 });
 test('finish uses current wall time even when displayed elapsed is stale',()=>{
   assert.deepEqual(runEnd({elapsed:0,getTrueElapsed:()=>300}).saves,[300]);
   assert.deepEqual(runEnd({paused:true,baseElapsed:{current:600},getTrueElapsed:()=>0}).saves,[600]);
-  assert.equal(runEnd({getTrueElapsed:()=>299}).messages.length,1);
+  assert.equal(runEnd({getTrueElapsed:()=>299}).confirmation[0].resume,true);
+  assert.deepEqual(runEnd({getTrueElapsed:()=>299}).saves,[]);
 });
 test('ending during Pomodoro break retains completed focus time',()=>{
   const result=runEnd({timerStyle:'pomodoro',getTrueElapsed:()=>330});
@@ -47,4 +50,12 @@ test('duplicate end after automatic completion produces no short-session message
   assert.deepEqual(busy.saves,[]);
   const finished=runEnd({sessionIdRef:{current:null},getTrueElapsed:()=>0});
   assert.deepEqual(finished.messages,[]);
+});
+
+test("standard timer cap keeps six hours even on late wake",()=>{
+  assert.deepEqual(runEnd({getTrueElapsed:()=>7*3600}).saves,[6*3600]);
+});
+test("long Pomodoro retains exact focus time through all eight rounds",()=>{
+  const state=createPomodoroState({focusLengthMinutes:180,breakLengthMinutes:1,plannedRounds:8,autoStartNext:true});
+  assert.deepEqual(runEnd({timerStyle:"pomodoro",pomodoroRef:{current:state},getTrueElapsed:()=>24*3600+7*60}).saves,[24*3600]);
 });

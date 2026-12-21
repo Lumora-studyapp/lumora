@@ -5,7 +5,9 @@ const { getStudyWeek, getStudyWeekKey, splitStudySessionByWeek } = require("./st
 
 const DAY = 86400000;
 const allowedSubject = value => typeof value === "string" && /^[\w-]{1,80}$/.test(value) && !Object.hasOwn(Object.prototype, value);
-const duration = value => Number.isSafeInteger(value) && value >= 60 && value <= 21600;
+const MAX_PART_SECONDS = 6 * 3600;
+const MAX_SESSION_SECONDS = 24 * 3600;
+const duration = value => Number.isSafeInteger(value) && value >= 60 && value <= MAX_SESSION_SECONDS;
 const textFields = ["skin", "mode", "timerMode", "characterStageName", "taskId", "taskTitle"];
 const numberFields = ["pauses", "goalSecs", "characterStageIndex", "completedRounds", "plannedRounds", "focusLengthMinutes", "breakLengthMinutes"];
 
@@ -17,7 +19,16 @@ function sessionEntry(input, now, checkAge = true) {
     || endTs - startTs + 10000 < secs * 1000) {
     throw new HttpsError("invalid-argument", "This study session could not be verified.");
   }
-  const entry = { sessionId, subject, secs, ts: startTs, startTs, endTs };
+  if (secs > MAX_PART_SECONDS &&
+    (input.timerMode !== "pomodoro" || !Number.isSafeInteger(input.focusLengthMinutes) ||
+     input.focusLengthMinutes < 5 || input.focusLengthMinutes > 180 ||
+     !Number.isSafeInteger(input.plannedRounds) || input.plannedRounds < 1 || input.plannedRounds > 8 ||
+     !Number.isSafeInteger(input.completedRounds) || input.completedRounds < 0 || input.completedRounds > input.plannedRounds ||
+     secs > input.focusLengthMinutes * 60 * input.plannedRounds ||
+     secs > input.focusLengthMinutes * 60 * Math.min(input.completedRounds + 1, input.plannedRounds))) {
+    throw new HttpsError("invalid-argument", "Long study sessions require a valid Pomodoro plan.");
+  }
+  const entry = { sessionId, subject, secs, ts: startTs, startTs, endTs, aggregationVersion: 2 };
   for (const key of textFields) if (typeof input[key] === "string") entry[key] = input[key].slice(0, 180);
   for (const key of numberFields) if (Number.isSafeInteger(input[key]) && input[key] >= 0) entry[key] = input[key];
   if (input.avatar && typeof input.avatar === "object" && JSON.stringify(input.avatar).length < 6000) entry.avatar = input.avatar;
@@ -30,6 +41,23 @@ function sessionEntry(input, now, checkAge = true) {
 }
 
 function contributions(entry) {
+  if(entry.aggregationVersion===2){
+    const {summarize}=require("./studyAggregation");
+    const start=Number(entry.startTs||entry.ts),end=Number(entry.endTs)>start?Number(entry.endTs):start+1;
+    const split=new Map();
+    let cursor=start;
+    while(cursor<end){
+      const week=getStudyWeek(cursor),boundary=Math.min(end,+week.endExclusive);
+      const summary=summarize([entry],cursor,boundary);
+      if(summary.secs||summary.count)split.set(week.key,{totalSecs:summary.secs,sessions:summary.count,subjects:summary.subjects});
+      cursor=boundary;
+    }
+    const all=summarize([entry],start,end);
+    split.set("all",{totalSecs:all.secs,sessions:1,subjects:all.subjects});
+    return split;
+  }
+  // Keep the prior algorithm for existing entries so edit/delete deltas remove
+  // the actual contribution previously recorded in the leaderboard rows.
   const weeks = splitStudySessionByWeek(entry.startTs || entry.ts, entry.endTs || entry.ts + entry.secs * 1000, entry.secs);
   const subjects = entry.subjectSegments?.length ? entry.subjectSegments : [{ subject: entry.subject, secs: entry.secs }];
   const all = { totalSecs: entry.secs, sessions: 1, subjects: {} };
@@ -89,6 +117,37 @@ function reducedSession(previous, secs, now) {
   return next;
 }
 
+// Keep one logical history entry for existing clients and bounded physical
+// records. Derive deterministic times and subjects independently of retries.
+function splitSessionParts(entry) {
+  const count = Math.ceil(entry.secs / MAX_PART_SECONDS);
+  const segments = entry.subjectSegments?.length ? entry.subjectSegments : [{ subject: entry.subject, secs: entry.secs }];
+  const wallMs = entry.endTs - entry.startTs;
+  return Array.from({ length: count }, (_, index) => {
+    const from = index * MAX_PART_SECONDS;
+    const to = Math.min(entry.secs, from + MAX_PART_SECONDS);
+    const startTs = entry.startTs + Math.round(wallMs * from / entry.secs);
+    const endTs = entry.startTs + Math.round(wallMs * to / entry.secs);
+    let offset = 0;
+    const subjectSegments = segments.flatMap(segment => {
+      const secs = Math.max(0, Math.min(to, offset + segment.secs) - Math.max(from, offset));
+      offset += segment.secs;
+      return secs ? [{ subject: segment.subject, secs }] : [];
+    });
+    return { ...entry, sessionId: entry.sessionId + "-part-" + (index + 1), logicalSessionId: entry.sessionId,
+      partIndex: index, partCount: count, secs: to - from, ts: startTs, startTs, endTs, subjectSegments };
+  });
+}
+
+// Immutable original-save receipts. Logical history remains the canonical
+// editable projection; retaining original parts makes retries/audit safe even
+// if a user or administrator later changes or removes that projection.
+function writeSessionParts(tx, history, entry) {
+  if (entry.secs <= MAX_PART_SECONDS) return;
+  const collection = history.collection("sessionParts");
+  for (const part of splitSessionParts(entry)) tx.create(collection.doc(part.sessionId), part);
+}
+
 function createLaunchSessions(db) {
   return {
     saveLaunchSession: onCall(async request => {
@@ -105,6 +164,7 @@ function createLaunchSessions(db) {
         const existing = sessions.find(item => item.sessionId === entry.sessionId);
         const weekKey = getStudyWeekKey(entry.ts);
         if (existing || receiptDoc.exists) return { ok: true, alreadySaved: true, coinBalance: coins, weekKey, entry: existing || entry };
+        if (entry.secs < 300) throw new HttpsError("invalid-argument", "At least five minutes of focus are required.");
         if (entry.startTs < now - 7 * DAY) throw new HttpsError("invalid-argument", "Outside the seven-day sync window.");
         if (sessions.some(item => !item.admin && item.endTs && item.endTs > entry.startTs
           && (item.startTs || item.ts) < entry.endTs - 10000
@@ -115,6 +175,7 @@ function createLaunchSessions(db) {
         const coinBalance = coins + Math.floor(entry.secs / 60);
         writeBoards();
         tx.set(history, { sessions: [...sessions, entry].slice(-2000) });
+        writeSessionParts(tx, history, entry);
         tx.create(receipt, { savedAt: entry.endTs });
         tx.set(prefs, { coins: coinBalance, ownerUid: uid }, { merge: true });
         return { ok: true, coinBalance, weekKey, entry };
@@ -187,4 +248,4 @@ function createLaunchSessions(db) {
   };
 }
 
-module.exports = { createLaunchSessions, sessionEntry, contributions, applyDelta, reducedSession };
+module.exports = { createLaunchSessions, sessionEntry, contributions, applyDelta, reducedSession, splitSessionParts };

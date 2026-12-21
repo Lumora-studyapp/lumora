@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
+const { mkdirSync } = require('node:fs');
+const path = require('node:path');
 
 // Run against a full-preview Vite server and the local demo Firebase emulators.
 // Supply an existing Playwright installation without changing app dependencies.
@@ -11,6 +13,8 @@ async function run() {
   const browser = process.env.LUMORA_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'msedge' });
   const errors = [];
   const failedRequests = [];
+  const fontErrors = [];
+  let diagnosticPage;
   let phase = 'signup';
   const username = `qa_${randomBytes(5).toString('hex')}`;
   try {
@@ -19,6 +23,12 @@ async function run() {
     // Firestore streaming requests, which WebKit cannot reliably replay.
     await context.route(url => !allowed.has(url.host) || url.pathname.startsWith('/__/auth/'), route => route.abort());
     const page = await context.newPage();
+    diagnosticPage = page;
+    const screenshotDirectory = process.env.LUMORA_QA_SCREENSHOTS;
+    if (screenshotDirectory) mkdirSync(screenshotDirectory, {recursive:true});
+    const capture = async name => {
+      if (screenshotDirectory) await page.screenshot({path:path.join(screenshotDirectory, name + '.png'), animations:'disabled'});
+    };
     page.on('pageerror', error => errors.push({
       phase,
       message:error.message.split('?')[0],
@@ -27,6 +37,9 @@ async function run() {
     page.on('requestfailed', request => {
       const url = new URL(request.url());
       if (url.host === '127.0.0.1:8080') failedRequests.push({phase,path:url.pathname,reason:request.failure()?.errorText});
+    });
+    page.on('console', message => {
+      if (/failed to decode downloaded font|OTS parsing error/i.test(message.text())) fontErrors.push(message.text());
     });
     page.setDefaultTimeout(12000);
     const button = (name, exact = true) => page.getByRole('button', { name, exact });
@@ -62,6 +75,7 @@ async function run() {
     await page.getByPlaceholder('Username', { exact: true }).fill(username);
     await button('Continue to Lumora').click();
     await page.locator('.lumora-mode-picker button').first().waitFor();
+    await capture('01-focus');
     console.log('PASS local email signup, eligibility, username claim and dashboard');
 
     phase = 'planner';
@@ -142,6 +156,77 @@ async function run() {
     await task.waitFor({ state: 'detached' });
     console.log('PASS completed task reopen and explicit confirmed deletion');
 
+    if (process.argv.includes('--phase1')) {
+      phase = 'recurrence rollover';
+      const books = String.fromCodePoint(0x1F4DA);
+      const mammoth = String.fromCodePoint(0x1F9A3);
+      const titles = { Daily: `QA Daily ${books}${mammoth}`, Weekly: 'QA Weekly', Monthly: 'QA Monthly' };
+      const active = title => button(`Mark ${title} complete`, false);
+      const done = title => button(`Mark ${title} incomplete`);
+      const moveDate = async (month, day) => {
+        await page.clock.setFixedTime(new Date(2026, month - 1, day, 12));
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event('focus'));
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      };
+      await moveDate(1, 31);
+      await button('Upcoming').click();
+      for (const [recurrence, title] of Object.entries(titles)) {
+        await button('Add task', false).click();
+        await page.getByLabel('Task title').fill(title);
+        await page.getByLabel('Task recurrence').click();
+        await page.getByRole('option', { name: new RegExp(recurrence) }).click();
+        await button('Add').click();
+        await active(title).waitFor();
+        if (recurrence === 'Daily') {
+          const row = page.locator('.sg-task-row').filter({ has: active(title) });
+          const picture = row.locator(`.sg-task-title img[alt="${books}"]`);
+          await picture.waitFor();
+          await page.waitForFunction(alt => Array.from(document.querySelectorAll('.sg-task-title img')).some(img => img.alt === alt && img.complete && img.naturalWidth > 0), books);
+          await row.locator('.sg-task-title').getByRole('img', { name: mammoth }).waitFor();
+          check('bundled emoji and native fallback render alongside user text', await row.locator('.sg-task-title span[role="img"]').innerText() === mammoth);
+        }
+        await active(title).click();
+        await active(title).waitFor({state:'detached'});
+      }
+      await button('Completed').click();
+      for (const title of Object.values(titles)) await done(title).waitFor();
+      check('all recurring tasks stay completed on their occurrence date', await page.locator('.sg-task-row').count() === 3);
+      await moveDate(2, 1);
+      await done(titles.Daily).waitFor({state:'detached'});
+      await done(titles.Weekly).waitFor();
+      await done(titles.Monthly).waitFor();
+      await button('Upcoming').click();
+      await active(titles.Daily).waitFor();
+      await moveDate(2, 7);
+      await active(titles.Weekly).waitFor();
+      check('weekly reopens on the seventh day, monthly stays completed', await active(titles.Monthly).count() === 0);
+      await moveDate(2, 28);
+      await active(titles.Monthly).waitFor();
+      await active(titles.Monthly).click();
+      await active(titles.Monthly).waitFor({state:'detached'});
+      await moveDate(3, 30);
+      check('monthly recurrence waits for the original day after February', await active(titles.Monthly).count() === 0);
+      await moveDate(3, 31);
+      await active(titles.Monthly).waitFor();
+      await capture('02-recurring-planner');
+      phase = 'reload';
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.addStyleTag({content:'.firebase-emulator-warning{pointer-events:none!important}'});
+      await page.locator('.lumora-mode-picker button').first().waitFor();
+      await menu(/Planner/);
+      for (const title of Object.values(titles)) await active(title).waitFor();
+      check('rollover survives reload without duplicate task rows', await page.locator('.sg-task-row').count() === 3);
+      await page.clock.setFixedTime(new Date());
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      for (const title of Object.values(titles)) {
+        await button(`Edit ${title}`).click();
+        await button('Delete task').click();
+        await button('Confirm deletion').click();
+        await active(title).waitFor({state:'detached'});
+      }
+    }
     phase = 'assessment';
     const assessmentCard = page.locator('.sg-assessment-summary');
     await assessmentCard.waitFor();
@@ -177,12 +262,40 @@ async function run() {
     await button(/Pause/).click();
     await button(/Resume/).click();
     await button('End session').click();
+    const shortDialog = page.getByRole('alertdialog', {name:'End this session?'});
+    await shortDialog.waitFor();
+    const checkShortDialog = async width => {
+      const card = await shortDialog.boundingBox();
+      const keep = await button('Keep studying').boundingBox();
+      const discard = await button('Discard session').boundingBox();
+      check('short-session confirmation fits the ' + width + 'px screen',
+        card.x >= 0 && card.x + card.width <= width && keep.height >= 48 && discard.height >= 48 &&
+        discard.y >= keep.y + keep.height);
+    };
+    await checkShortDialog(402);
+    await capture('03-short-session-confirmation');
+    await page.setViewportSize({width:320,height:640});
+    await checkShortDialog(320);
+    await capture('03-short-session-320');
+    await page.setViewportSize({width:402,height:874});
+    await button('Keep studying').focus();
+    await page.keyboard.press('Shift+Tab');
+    check('short-session dialog traps reverse keyboard focus', await button('Discard session').evaluate(element => element === document.activeElement));
+    await page.keyboard.press('Tab');
+    check('short-session dialog traps forward keyboard focus', await button('Keep studying').evaluate(element => element === document.activeElement));
+    await page.keyboard.press('Escape');
+    await shortDialog.waitFor({state:'detached'});
+    await button('End session').click();
+    await button('Keep studying').click();
+    await button('End session').click();
+    await button('Discard session').click();
     await page.getByText(/at least 5 minutes of focus time is required/).waitFor();
     console.log('PASS short Timer start, pause, resume and rejection');
     await modePicker.click();
     await button(/Pomodoro Focus in timed rounds/).click();
     await button('Start Pomodoro').click();
-    await button('Finish now').click();
+    await button('Finish focus').click();
+    await button('Discard session').click();
     await page.getByText(/at least 5 minutes of focus time is required/).waitFor();
     console.log('PASS short Pomodoro start and rejection');
     await modePicker.click();
@@ -197,11 +310,214 @@ async function run() {
     await button('Back to Focus').click();
     console.log('PASS valid Stopwatch session saved through local callable');
 
+    if (process.argv.includes('--phase1')) {
+      phase = 'session outbox';
+      const queue = () => page.evaluate(async () => {
+        const { auth } = await import('/src/firebase.js');
+        const { pendingStudy } = await import('/src/iosStudyStore.js');
+        return pendingStudy(auth.currentUser.uid);
+      });
+      // Poll asynchronously in the test runner. Playwright's waitForFunction
+      // treats an async predicate's Promise as truthy before its value resolves.
+      const waitForQueue = async count => {
+        for (let attempt = 0; attempt < 120; attempt++) {
+          if ((await queue()).length === count) return;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.equal((await queue()).length, count, 'Expected durable pending study record count');
+      };
+      const documents = 'http://127.0.0.1:8080/v1/projects/demo-lumora-preview/databases/(default)/documents';
+      const readDocument = async path => {
+        const response = await fetch(`${documents}/${path}`, {headers:{Authorization:'Bearer owner'}});
+        assert.ok(response.ok, `Read local test document ${path}`);
+        return (await response.json()).fields;
+      };
+      // Badge rewards are credited by a separate asynchronous wallet call.
+      // Subtract only the recorded badge rewards when checking session coins.
+      const badgeRewards = {first_tree:25, first_5h_day:50, streak_7:50, streak_30:100, all_subjects:50, trees_100:100, first_decor:25, night_owl:25, early_bird:25};
+      const wallet = async () => {
+        const prefs = await readDocument(`prefs/${username}`);
+        const coins = Number(prefs.coins.integerValue);
+        const badges = (prefs.badges?.arrayValue?.values || []).map(value => value.stringValue);
+        const rewarded = badges.reduce((sum, badge) => {
+          assert.ok(Object.hasOwn(badgeRewards, badge), `Unknown badge reward: ${badge}`);
+          return sum + badgeRewards[badge];
+        }, 0);
+        return {coins, badges, sessionCoins:coins - rewarded};
+      };
+      const checkWallet = async (label, expected) => {
+        const observed = await wallet();
+        if (observed.sessionCoins !== expected) console.log('Wallet diagnostic:', JSON.stringify({expected, ...observed}));
+        check(label, observed.sessionCoins === expected);
+      };
+      const savedSessions = async () => (await readDocument(`history/${username}`)).sessions.arrayValue.values.map(value => ({
+        id:value.mapValue.fields.sessionId.stringValue,
+        seconds:Number(value.mapValue.fields.secs.integerValue),
+      }));
+      await waitForQueue(0);
+      const originalCoins = (await wallet()).sessionCoins;
+      check('baseline confirmed study history', (await savedSessions()).length === 1);
+      let failMode = 'unavailable';
+      let injectedFailures = 0;
+      let committedLostResponse = false;
+      const saveTrace = [];
+      const saveMatch = url => url.hostname === '127.0.0.1' && url.port === '5001' && url.pathname.endsWith('/saveLaunchSession');
+      const traceResponse = async response => {
+        if (response.request().method() !== 'POST' || !saveMatch(new URL(response.url()))) return;
+        const id = response.request().postDataJSON()?.data?.entry?.sessionId;
+        const payload = await response.json().catch(() => null);
+        saveTrace.push({id, status:response.status(), acknowledged:payload?.result?.entry?.sessionId, duplicate:payload?.result?.alreadySaved, error:payload?.error?.status});
+      };
+      page.on('response', traceResponse);
+      const failResponse = route => route.fulfill({
+        status:503,
+        headers:{'access-control-allow-origin':origin, 'content-type':'application/json'},
+        body:JSON.stringify({error:{status:'UNAVAILABLE', message:'Injected local QA outage'}}),
+      });
+      await page.route(saveMatch, async route => {
+        if (route.request().method() !== 'POST' || failMode === 'pass') return route.fallback();
+        if (failMode === 'lost-response') {
+          if (!committedLostResponse) {
+            const response = await route.fetch();
+            assert.ok(response.ok(), 'local callable committed before simulated connection failure');
+            const result = await response.json();
+            saveTrace.push({id:route.request().postDataJSON()?.data?.entry?.sessionId, lostCommit:result.result?.entry?.sessionId});
+            committedLostResponse = true;
+          }
+        }
+        injectedFailures++;
+        await failResponse(route);
+      });
+      const base = Date.now();
+      const finishStopwatch = async (startOffset, seconds) => {
+        if (await modePicker.isVisible()) {
+          await modePicker.click();
+          await button(/Stopwatch Count up/).click();
+        }
+        await page.clock.setFixedTime(new Date(base + startOffset * 1000));
+        await button('Start Learning').click();
+        await page.clock.setFixedTime(new Date(base + (startOffset + seconds) * 1000));
+        await button('End session').click();
+        await page.getByText(/Saved on this device.*coins pending sync/).waitFor();
+        if (seconds === 370) await capture('04-session-pending-sync');
+        await button('Back to Focus').click();
+      };
+      // Two non-overlapping completed sessions preceding the baseline session.
+      await finishStopwatch(-1200, 370);
+      await waitForQueue(1);
+      const first = (await queue())[0].entry;
+      for (let attempt = 0; injectedFailures === 0 && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+      check('503 preserves the completed 370-second study session', first.secs === 370 && injectedFailures > 0);
+      await checkWallet('unconfirmed study does not mint session coins', originalCoins);
+      phase = 'reload';
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.addStyleTag({content:'.firebase-emulator-warning{pointer-events:none!important}'});
+      await page.locator('.lumora-mode-picker button').first().waitFor();
+      await waitForQueue(1);
+      check('first failed session survives page reload', (await queue())[0].entry.sessionId === first.sessionId);
+      phase = 'session outbox';
+      await finishStopwatch(-800, 320);
+      await waitForQueue(2);
+      const savedQueue = await queue();
+      check('new session retains the first pending session by stable ID', savedQueue.some(row => row.entry.sessionId === first.sessionId && row.entry.secs === 370));
+      check('second pending session is distinct and exactly 320 seconds', savedQueue.some(row => row.entry.sessionId !== first.sessionId && row.entry.secs === 320));
+      await page.clock.setFixedTime(new Date());
+      await checkWallet('both failed uploads retain the original backend session coin balance', originalCoins);
+      check('failed uploads do not create backend history records', (await savedSessions()).length === 1);
+      if (process.argv.includes('--account-tabs')) {
+        phase = 'account switch with pending sessions';
+        const originalUid = await page.evaluate(async () => (await import('/src/firebase.js')).auth.currentUser.uid);
+        const signOut = async () => {
+          await button(/^Menu/, false).click();
+          await button('Sign out').click();
+          const confirmation = page.getByRole('alertdialog', {name:'Sign out of Lumora?'});
+          await confirmation.getByRole('button', {name:'Sign out'}).click();
+          await page.getByLabel('Username or email').waitFor();
+        };
+        await signOut();
+        const otherUsername = username + '_b';
+        await button(/New with email/, false).click();
+        await page.getByLabel('Email address').fill(`${otherUsername}@lumora.test`);
+        await page.getByLabel('Password').fill('local-only-test-123!');
+        await button('Create email account').click();
+        await page.locator('input[type=date]').fill('2000-01-01');
+        await button('Continue').click();
+        await page.getByPlaceholder('Username', {exact:true}).fill(otherUsername);
+        await button('Continue to Lumora').click();
+        await modePicker.waitFor();
+        await waitForQueue(0);
+        const readOriginalQueue = () => page.evaluate(async uid => (await import('/src/iosStudyStore.js')).pendingStudy(uid), originalUid);
+        check('a second signed-in account cannot see the first account’s pending sessions', (await queue()).length === 0);
+        await modePicker.click();
+        await button(/Stopwatch Count up/).click();
+        await button('Start Learning').click();
+        await button('End session').click();
+        await button('Discard session').click();
+        await modePicker.waitFor();
+        check('studying in the second account preserves the first account’s pending session IDs', (await readOriginalQueue()).map(row => row.entry.sessionId).sort().join(',') === savedQueue.map(row => row.entry.sessionId).sort().join(','));
+        await signOut();
+        await page.getByLabel('Username or email').fill(`${username}@lumora.test`);
+        await page.getByLabel('Password').fill('local-only-test-123!');
+        await button('Continue with email').click();
+        await modePicker.waitFor();
+        await waitForQueue(2);
+        check('original account regains exactly its own pending rows after sign-in', (await queue()).map(row => row.entry.sessionId).sort().join(',') === savedQueue.map(row => row.entry.sessionId).sort().join(','));
+        phase = 'session outbox';
+      }
+      failMode = 'lost-response';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await waitForQueue(2);
+      for (let attempt = 0; !committedLostResponse && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+      check('retry can lose the response after the server commits', committedLostResponse);
+      check('lost response retains both queue records until confirmation', (await queue()).length === 2);
+      failMode = 'pass';
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await waitForQueue(0);
+      const confirmed = await savedSessions();
+      if (confirmed.length !== 3 || !savedQueue.every(row => confirmed.some(entry => entry.id === row.entry.sessionId && entry.seconds === row.entry.secs))) {
+        console.log('Replay diagnostic:', JSON.stringify({expected:savedQueue.map(row => ({id:row.entry.sessionId, seconds:row.entry.secs})), confirmed, queued:await queue(), saveTrace}));
+      }
+      check('retry persists each session once even after lost response', confirmed.length === 3 && new Set(confirmed.map(entry => entry.id)).size === 3 && savedQueue.every(row => confirmed.some(entry => entry.id === row.entry.sessionId && entry.seconds === row.entry.secs)));
+      await checkWallet('coins reconcile exactly once for six plus five new minutes', originalCoins + 11);
+      await page.unroute(saveMatch);
+      page.off('response', traceResponse);
+      phase = 'session outbox';
+      if (process.argv.includes('--account-tabs')) {
+        phase = 'simultaneous tab starts';
+        const secondPage = await context.newPage();
+        try {
+          await secondPage.goto(origin, {waitUntil:'domcontentloaded'});
+          await secondPage.addStyleTag({content:'.firebase-emulator-warning{pointer-events:none!important}'});
+          for (const tab of [page, secondPage]) {
+            const picker = tab.locator('.lumora-mode-picker button').first();
+            await picker.waitFor();
+            await picker.click();
+            await tab.getByRole('button', {name:/Stopwatch Count up/}).click();
+          }
+          await Promise.all([page, secondPage].map(tab => tab.getByRole('button', {name:'Start Learning', exact:true}).evaluate(element => element.click())));
+          const endButton = tab => tab.getByRole('button', {name:'End session', exact:true});
+          await Promise.race([page, secondPage].map(tab => endButton(tab).waitFor()));
+          const ends = await Promise.all([page, secondPage].map(tab => endButton(tab).isVisible()));
+          const winner = ends[0] ? page : secondPage;
+          const loser = ends[0] ? secondPage : page;
+          await loser.getByRole('button', {name:'Start Learning', exact:true}).waitFor();
+          await loser.waitForFunction(() => document.querySelector('.sg-plant-btn')?.disabled);
+          check('only one of two simultaneous starts owns the active study clock', ends.filter(Boolean).length === 1 && !await endButton(loser).isVisible());
+          await endButton(winner).click();
+          await winner.getByRole('button', {name:'Discard session', exact:true}).click();
+          await loser.waitForFunction(() => document.querySelector('.sg-plant-btn') && !document.querySelector('.sg-plant-btn').disabled);
+          check('discard releases the shared account slot for the other tab', await loser.getByRole('button', {name:'Start Learning', exact:true}).isEnabled());
+        } finally { await secondPage.close(); }
+      }
+    }
     phase = 'stats';
     await menu(/Stats.*Progress and history/);
     await page.locator('.sg-stats-total').waitFor();
-    await page.waitForFunction(() => document.querySelector('.sg-stats-mini-grid strong')?.textContent === '1');
-    check('stats shows the saved focus session and no short sessions', /5m/.test(await page.locator('.sg-stats-total').innerText()));
+    const expectedCount = process.argv.includes('--phase1') ? '3' : '1';
+    const expectedMinutes = process.argv.includes('--phase1') ? /16m/ : /5m/;
+    await page.waitForFunction(count => document.querySelector('.sg-stats-mini-grid strong')?.textContent === count, expectedCount);
+    check('stats shows all confirmed study time and no short sessions', expectedMinutes.test(await page.locator('.sg-stats-total').innerText()));
+    await capture('05-stats-confirmed-study');
 
     phase = 'board';
     await menu(/Board/);
@@ -276,7 +592,15 @@ async function run() {
     assert.deepEqual(errors.filter(error => !reloadTransportErrors.includes(error)), [], 'no unhandled app errors');
     if (reloadTransportErrors.length) console.log(`WARN WebKit reported ${reloadTransportErrors.length} local Firestore stream errors during hard reload; saved data and subsequent operations were verified.`);
     if (failedRequests.some(request => request.reason === 'Send failed since rewinding of the data stream failed')) console.log('WARN WebKit local Firestore streams retried after data-stream rewind failures.');
+    assert.deepEqual(fontErrors, [], 'no font decoding or parsing errors');
     console.log('PASS no other unhandled browser errors');
+  } catch (error) {
+    console.log('Failed phase:', phase);
+    if (diagnosticPage && process.env.LUMORA_QA_SCREENSHOTS) {
+      await diagnosticPage.screenshot({path:path.join(process.env.LUMORA_QA_SCREENSHOTS, 'failure.png'), animations:'disabled'}).catch(() => {});
+      console.log('Failure status:', (await diagnosticPage.locator('body').innerText().catch(() => '')).slice(-1300));
+    }
+    throw error;
   } finally {
     await browser.close();
   }
