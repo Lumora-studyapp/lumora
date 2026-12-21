@@ -7,14 +7,6 @@ const MODES = [
   { id: "pomodoro", label: "Pomodoro", description: "Focus in timed rounds with short breaks" },
 ];
 
-function PickerIcon({ kind, className = "" }) {
-  return <svg className={className} width="20" height="20" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {kind === "edit" && <><path d="m14 5 5 5M4 20l4.5-1 11-11a3 3 0 0 0-4.2-4.2l-11 11L4 20Z"/></>}
-    {kind === "delete" && <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>}
-  </svg>;
-}
-
 function Disclosure({ open, label, icon, value, onToggle, onClose, triggerRef, className, children }) {
   const panelId = useId();
   return <section className={`lm-disclosure ${className}`} data-open={open}
@@ -49,6 +41,9 @@ export default function FocusSelectors({
   onEditSubject, onRemoveSubject, onWeeklyTargets,
 }) {
   const [openPanel, setOpenPanel] = useState(null);
+  const [subjectActions, setSubjectActions] = useState(null);
+  const actionsTrigger = useRef(null);
+  const actionsId = useId();
   const selectorsRef = useRef(null);
   const modeTrigger = useRef(null);
   const subjectTrigger = useRef(null);
@@ -56,6 +51,7 @@ export default function FocusSelectors({
   const selectedSubject = subjects.find(item => item.id === subject) || subjects[0];
 
   useEffect(() => {
+    if (openPanel !== "subject") setSubjectActions(null);
     if (!openPanel) return;
     const inDialog = target => target.closest?.('dialog,[role="dialog"],[role="alertdialog"]');
     const closeOutside = event => {
@@ -98,7 +94,12 @@ export default function FocusSelectors({
       label="Subject" icon={<span key={selectedSubject?.id} className="lm-subject-dot lm-swap-icon" style={{backgroundColor:selectedSubject?.color}} aria-hidden="true"/>}
       value={selectedSubject?.label || "Choose a subject"}
       triggerRef={subjectTrigger} onToggle={() => toggle("subject")} onClose={() => setOpenPanel(null)}>
-      <div className="lm-subject-options">
+      <div className="lm-subject-options" onKeyDown={event => {
+        if (event.key !== "Escape" || !subjectActions || !event.target.closest("[data-subject-actions]")) return;
+        event.stopPropagation();
+        setSubjectActions(null);
+        actionsTrigger.current?.focus();
+      }}>
         {subjects.map(item => <div className="lm-subject-row" key={item.id}>
           <button type="button" className="lm-picker-option lm-subject-select"
             aria-pressed={selectedSubject?.id === item.id}
@@ -106,10 +107,29 @@ export default function FocusSelectors({
             <span className="lm-subject-dot" style={{ backgroundColor: item.color }} aria-hidden="true"/>
             <span className="lm-picker-copy"><strong>{item.label}</strong></span>
           </button>
-          <button type="button" className="lm-picker-action" aria-label={`Edit ${item.label}`}
-            onClick={() => onEditSubject(item)}><PickerIcon kind="edit"/></button>
-          <button type="button" className="lm-picker-action lm-picker-delete" aria-label={`Remove ${item.label}`}
-            disabled={subjects.length <= 1} onClick={() => onRemoveSubject(item)}><PickerIcon kind="delete"/></button>
+          <button type="button" className="lm-picker-action" aria-label={`Options for ${item.label}`}
+            data-subject-actions aria-expanded={subjectActions === item.id}
+            aria-controls={subjectActions === item.id ? actionsId : undefined}
+            onClick={event => {
+              actionsTrigger.current = event.currentTarget;
+              setSubjectActions(current => current === item.id ? null : item.id);
+            }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>
+            </svg>
+          </button>
+          {subjectActions === item.id && <div id={actionsId} className="lm-subject-actions" data-subject-actions
+            role="group" aria-label={`Actions for ${item.label}`}>
+            <button type="button" className="lm-picker-tool" aria-label={`Edit ${item.label}`} onClick={() => {
+              actionsTrigger.current?.focus({preventScroll:true});
+              onEditSubject(item);
+            }}>Edit</button>
+            <button type="button" className="lm-picker-tool lm-picker-delete" aria-label={`Remove ${item.label}`}
+              disabled={subjects.length <= 1} onClick={() => {
+                actionsTrigger.current?.focus({preventScroll:true});
+                onRemoveSubject(item);
+              }}>Remove</button>
+          </div>}
         </div>)}
       </div>
       <div className="lm-subject-tools">

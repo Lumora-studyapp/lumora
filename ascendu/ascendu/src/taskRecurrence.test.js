@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeTaskRecurrence } from './taskRecurrence.js';
+import { normalizeTaskRecurrence, getDueSoonTasks } from './taskRecurrence.js';
+
+test('Focus deadlines include overdue and the seven-day boundary, with at most three tasks', () => {
+  const today = '2026-12-29';
+  const tasks = [
+    { id: 'within', dueDate: '2027-01-05' },
+    { id: 'after', dueDate: '2027-01-06' },
+    { id: 'undated', dueDate: '' },
+    { id: 'invalid', dueDate: '2026-02-30' },
+    { id: 'done', dueDate: today, completed: true },
+    { id: 'today', dueDate: today },
+    { id: 'overdue', dueDate: '2026-12-28' },
+  ];
+  assert.deepEqual(getDueSoonTasks(tasks, today).map(task => task.id), ['overdue', 'today', 'within']);
+  assert.deepEqual(getDueSoonTasks([...tasks, { id: 'tomorrow', dueDate: '2026-12-30' }], today)
+    .map(task => task.id), ['overdue', 'today', 'tomorrow']);
+});
 
 test('clearing any existing recurrence takes precedence over the legacy flag', () => {
   for (const recurrence of ['daily', 'weekly', 'monthly']) {

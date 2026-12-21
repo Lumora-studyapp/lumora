@@ -44,7 +44,7 @@ import StatsPage from "./StatsDashboard.jsx";
 import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize} from "./statsModel.js";
 import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
 import {canSaveSession, MAX_SESSION_SECONDS, STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
-import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch} from "./taskRecurrence.js";
+import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch,localTaskDate,getDueSoonTasks} from "./taskRecurrence.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
@@ -170,6 +170,49 @@ const REFERRAL_OPTIONS = [
 ];
 
 export const APP_CSS = `
+:root {
+  --lm-response: 120ms ease-out;
+  --lm-arrival: cubic-bezier(.2,.75,.25,1);
+}
+.lm-onboarding-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: grid;
+  justify-items: center;
+  background: #fff;
+  padding: max(4px, env(safe-area-inset-top)) 16px 4px;
+}
+.lm-onboarding-top[data-replay="false"] { margin-bottom: calc(-8px - max(4px, env(safe-area-inset-top))); }
+.lm-onboarding-progress {
+  width: min(100%, 410px);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e8dee9;
+}
+.lm-onboarding-progress > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #7a3b8c;
+  transform: scaleX(var(--lm-step-progress));
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lm-onboarding-top[data-motion="on"] .lm-onboarding-progress > span { transition: transform 200ms var(--lm-arrival); }
+  .lumora-onboarding-slide[data-motion="on"][data-first-visit="true"] .lm-onboarding-options > button {
+    animation: lm-onboarding-option-in 150ms var(--lm-arrival) var(--lm-option-delay, 0ms) both;
+  }
+  .lm-onboarding-options > button:nth-child(2) { --lm-option-delay: 18ms; }
+  .lm-onboarding-options > button:nth-child(3) { --lm-option-delay: 36ms; }
+  .lm-onboarding-options > button:nth-child(n+4) { --lm-option-delay: 54ms; }
+  @keyframes lm-onboarding-option-in {
+    from { opacity: .5; translate: 0 5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
+.lumora-auth-field-note { color: #8e323f; font-size: 13px; margin: -4px 0 0; text-align: left; }
 .lumora-onboarding-stage { overflow-x:clip; background:#fff; }
 .lumora-onboarding-slide { min-height:100dvh; }
 .lumora-onboarding-slide :is(h1,h2,h3)[tabindex="-1"]:focus { outline:none; }
@@ -874,17 +917,21 @@ export const APP_CSS = `
 .sg-overlay-anim { animation: sgFadeIn 160ms ease-out both; will-change:opacity; }
 /* Keep sheets close to their resting position. Starting a whole viewport away
    makes the browser rasterise the full panel while it moves over rich scenes. */
-.sg-sheet-anim   { animation: sgSheetUp 240ms cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; transform:translateZ(0); backface-visibility:hidden; }
+.sg-sheet-anim   { animation: sgSheetUp 240ms var(--lm-arrival) both; will-change:transform,opacity; transform:translateZ(0); backface-visibility:hidden; }
 /* Centered dialogs use a small settle instead of a large elastic overshoot. */
 .sg-pop-anim     { animation: sgPopIn 210ms cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; transform:translateZ(0); backface-visibility:hidden; }
 /* Tab content eases up when switching screens */
-.sg-view-anim    { animation: sgSlideUp 220ms cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; }
+.sg-view-anim    { animation: sgSlideUp 210ms var(--lm-arrival) both; }
 /* Grid cards grow in, lightly staggered via inline animation-delay */
 .sg-card-anim    { animation: sgGrowIn 200ms cubic-bezier(.22,1,.36,1) both; will-change:transform,opacity; }
 
-/* Shop/menu cards lift slightly on hover (desktop) and press in on tap */
-.sg-tap-card { transition: transform 0.2s cubic-bezier(0.34,1.4,0.64,1), box-shadow 0.2s ease; }
-.sg-tap-card:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: no-preference) {
+  .sg-tap-card { transition: transform var(--lm-response), background-color var(--lm-response); }
+  .sg-tap-card:active { transform: scale(.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-view-anim,.sg-sheet-anim,.sg-pop-anim,.sg-overlay-anim { animation: none !important; }
+}
 
 /* Focus-screen entrance — the whole study view fades + scales in calmly */
 .sg-focus-anim { animation: sgGrowIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
@@ -2230,6 +2277,7 @@ const callableError = (error, fallback) => {
 
 const usernameAuthEmail = username => `${canonUsername(username)}@users.lumora.invalid`;
 const isEmailLogin = value => String(value||"").trim().includes("@");
+const hasEmailAddressFormat = value => /^\S+@\S+\.\S+$/.test(value);
 
 const directAuthError = error => {
   const code=String(error?.code||"");
@@ -2244,7 +2292,7 @@ const directAuthError = error => {
 
 async function authenticateEmailDirect(email,password){
   const normalizedEmail=String(email||"").trim().toLowerCase();
-  if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
+  if(!normalizedEmail||normalizedEmail.length>254||!hasEmailAddressFormat(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
   try{
@@ -2283,7 +2331,7 @@ async function fbSavePassword(identifier,password) {
 
 async function fbCreateEmailAccount(email,password){
   const normalizedEmail=String(email||"").trim().toLowerCase();
-  if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
+  if(!normalizedEmail||normalizedEmail.length>254||!hasEmailAddressFormat(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
   try{
@@ -2386,7 +2434,7 @@ async function fbLinkEmailProvider(email,password) {
   const normalizedEmail=String(email||"").trim().toLowerCase();
   if(!currentUser)return {ok:false,error:"Sign in again before adding email sign-in."};
   if(isAuthProviderLinked(currentUser.providerData,"password"))return {ok:true,alreadyLinked:true};
-  if(!normalizedEmail||normalizedEmail.length>254||!/^\S+@\S+\.\S+$/.test(normalizedEmail)){
+  if(!normalizedEmail||normalizedEmail.length>254||!hasEmailAddressFormat(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
   if(String(password||"").length<6)return {ok:false,error:"Password must be at least 6 characters."};
@@ -2547,21 +2595,17 @@ const cleanTaskTitle=value=>{
 const cleanTaskSubject=value=>String(value||"").trim().slice(0,80);
 const cleanTaskDueDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):"";
 const taskRecurrenceLabel=value=>TASK_RECURRENCE_OPTIONS.find(option=>option.value===value)?.label||"";
-const taskDateKey=date=>{
-  const local=new Date(date.getFullYear(),date.getMonth(),date.getDate());
-  return `${local.getFullYear()}-${String(local.getMonth()+1).padStart(2,"0")}-${String(local.getDate()).padStart(2,"0")}`;
-};
 const taskDateFromShortcut=(value,now=new Date())=>{
   const text=String(value||"").trim().toLowerCase().replace(/\.$/,"");
   if(!text)return "";
   const date=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  if(["today","tdy","tod"].includes(text))return taskDateKey(date);
-  if(["tomorrow","tmr","tomo"].includes(text)){date.setDate(date.getDate()+1);return taskDateKey(date);}
+  if(["today","tdy","tod"].includes(text))return localTaskDate(date);
+  if(["tomorrow","tmr","tomo"].includes(text)){date.setDate(date.getDate()+1);return localTaskDate(date);}
   const days=["sun","mon","tue","wed","thu","fri","sat"];
   const day=days.findIndex(name=>text===name||text===`${name}s`||text===`${name}day`);
   if(day<0)return "";
   date.setDate(date.getDate()+((day-date.getDay()+7)%7));
-  return taskDateKey(date);
+  return localTaskDate(date);
 };
 const taskRef=(username,id)=>doc(db,"tasks",canonUsername(username),"items",String(id));
 const normalizeTask=(id,data={},now=Date.now())=>{
@@ -4985,20 +5029,24 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
   const outgoingProgressionImage=stageEvent?getCharacterProgressionImage(equippedSkin,stageEvent.from):null;
   const [subjectPickerOpen,setSubjectPickerOpen]=useState(false);
   const [pendingSubjectId,setPendingSubjectId]=useState(subject.id);
-  const subjectWheelRef=useRef(null);
+  const sessionSubjectOptions=useRef(null);
+  useLayoutEffect(()=>{
+    if(!subjectPickerOpen)return;
+    const list=sessionSubjectOptions.current;
+    const selected=list.querySelector('[aria-pressed="true"]');
+    if(selected){
+      const offset=selected.getBoundingClientRect().top-list.getBoundingClientRect().top;
+      list.scrollTop=Math.max(0,offset-(list.clientHeight-selected.offsetHeight)/2);
+    }
+  },[subjectPickerOpen]);
   useEffect(()=>{
     if(!nextProgressionImage||nextProgressionImage===progressionImage)return;
     const image=new Image();
     image.src=nextProgressionImage;
     image.decode?.().catch(()=>{});
   },[nextProgressionImage,progressionImage]);
-  useEffect(()=>{
-    if(!subjectPickerOpen)return;
-    const index=Math.max(0,subjects.findIndex(item=>item.id===pendingSubjectId));
-    const frame=requestAnimationFrame(()=>subjectWheelRef.current?.scrollTo({top:index*52,behavior:"auto"}));
-    return ()=>cancelAnimationFrame(frame);
-  },[subjectPickerOpen,pendingSubjectId,subjects]);
-  const openSubjectPicker=()=>{
+  const openSubjectPicker=event=>{
+    event.currentTarget.focus({preventScroll:true});
     if(!paused)onPause();
     setPendingSubjectId(subject.id);
     setSubjectPickerOpen(true);
@@ -5007,32 +5055,15 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
     if(pendingSubjectId!==subject.id)onChangeSubject?.(pendingSubjectId);
     setSubjectPickerOpen(false);
   };
-  return (
+  return (<>
     <div className={`sg-session-screen sg-focus-anim${isBreak?" sg-break-screen":""}`} style={{...fs.wrap,"--sg-focus-accent":`${subject.color}18`,"--sg-character-scale":equippedSkin.characterImageScale||1}}>
       <div className="sg-session-top" style={fs.topBar}>
         <div style={fs.subjectControl}>
           <div style={fs.subjectChip}><span>{isBreak?"☕":subject.emoji}</span><span style={{marginLeft:6,fontWeight:600}}>{isBreak?"Break":subject.label}</span></div>
-          {!isBreak&&subjects.length>1&&<button type="button" style={fs.subjectEditButton} onClick={openSubjectPicker} aria-label="Change subject">✎</button>}
+          {!isBreak&&subjects.length>1&&<button type="button" style={fs.subjectEditButton} onClick={openSubjectPicker} aria-haspopup="dialog" aria-label="Change subject">✎</button>}
         </div>
         <div style={fs.coinBadge}><AnimatedNumber value={coins} prefix="🪙 "/></div>
       </div>
-      {subjectPickerOpen&&<div style={fs.subjectPickerBackdrop} role="dialog" aria-modal="true" aria-label="Choose a subject">
-        <div style={fs.subjectPickerCard}>
-          <div style={fs.subjectPickerMask}/>
-          <div ref={subjectWheelRef} style={fs.subjectWheel} onScroll={event=>{
-            const index=Math.max(0,Math.min(subjects.length-1,Math.round(event.currentTarget.scrollTop/52)));
-            setPendingSubjectId(subjects[index]?.id||pendingSubjectId);
-          }}>
-            {subjects.map(item=>{
-              const selected=item.id===pendingSubjectId;
-              return <button type="button" key={item.id} onClick={()=>setPendingSubjectId(item.id)} style={{...fs.subjectWheelItem,...(selected?fs.subjectWheelItemActive:{})}}>
-                <i style={{...fs.subjectDot,background:item.color}}/>{item.label}
-              </button>;
-            })}
-          </div>
-          <button type="button" style={fs.subjectDoneButton} onClick={confirmSubject}>Done</button>
-        </div>
-      </div>}
       {!isBreak&&presence&&<StudyingNow presence={presence} currentUser={currentUser} compact/>}
       {isPomodoro&&<div style={fs.roundLabel} aria-live="polite">Round {pomodoro.round} of {pomodoro.plannedRounds} · {isBreak?"Rest":"Focus"}</div>}
       <div className="sg-session-tree" style={fs.treeArea}>
@@ -5095,7 +5126,24 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
         </div>}
       <p className="sg-session-warning" style={fs.warning}>{isBreak?"Start the next round only when you’re ready.":"You can leave this screen safely, but your focused time matters."}</p>
     </div>
-  );
+    {subjectPickerOpen&&<div className="lm-session-subject-overlay sg-overlay-anim" onClick={()=>setSubjectPickerOpen(false)}>
+      <SlideOut className="lm-session-subject-sheet sg-sheet-anim" aria-labelledby="lm-session-subject-title"
+        onDismiss={()=>setSubjectPickerOpen(false)}>
+        <header className="lumora-sheet-header lm-session-subject-header">
+          <h2 id="lm-session-subject-title">Change subject</h2>
+          <DialogCloseButton onClick={()=>setSubjectPickerOpen(false)} aria-label="Cancel subject change"/>
+        </header>
+        <div className="lm-subject-options" ref={sessionSubjectOptions} role="group" aria-label="Subjects">
+          {subjects.map(item=><button type="button" key={item.id} className="lm-picker-option lm-subject-select"
+            aria-pressed={item.id===pendingSubjectId} onClick={()=>setPendingSubjectId(item.id)}>
+            <span className="lm-subject-dot" style={{backgroundColor:item.color}} aria-hidden="true"/>
+            <span className="lm-picker-copy"><strong>{item.label}</strong></span>
+          </button>)}
+        </div>
+        <button type="button" className="lm-session-subject-done" onClick={confirmSubject}>Done</button>
+      </SlideOut>
+    </div>}
+  </>);
 }
 
 const fs = {
@@ -5103,16 +5151,8 @@ const fs = {
   topBar:{position:"relative",zIndex:3,display:"flex",justifyContent:"space-between",alignItems:"center",width:"100%",maxWidth:400,paddingTop:"max(52px,calc(env(safe-area-inset-top) + 18px))"},
   subjectControl:{display:"flex",alignItems:"center",gap:7},
   subjectChip:{display:"flex",alignItems:"center",background:"rgba(255,255,255,0.85)",borderRadius:20,padding:"6px 14px",fontSize:14,fontWeight:500},
-  subjectEditButton:{width:31,height:31,padding:"0 0 1px",border:"1px solid rgba(71,83,77,.16)",borderRadius:"50%",background:"var(--sg-theme-neutral,#fff)",boxShadow:"0 2px 7px rgba(29,47,37,.12)",color:"#7B8580",fontFamily:"Segoe UI Symbol, sans-serif",fontSize:20,fontWeight:700,lineHeight:1,cursor:"pointer"},
+  subjectEditButton:{width:44,height:44,padding:0,border:0,borderRadius:"50%",background:"transparent",color:"var(--lm-muted)",fontFamily:"Segoe UI Symbol, sans-serif",fontSize:20,fontWeight:700,lineHeight:1,cursor:"pointer"},
   coinBadge:{background:"rgba(255,255,255,0.85)",borderRadius:20,padding:"6px 14px",fontSize:14,fontWeight:700},
-  subjectPickerBackdrop:{position:"fixed",inset:0,zIndex:12,display:"flex",alignItems:"center",justifyContent:"center",padding:24,background:"rgba(21,36,28,.3)",backdropFilter:"blur(5px)"},
-  subjectPickerCard:{position:"relative",width:"min(290px,88vw)",padding:"18px 18px 14px",borderRadius:24,background:"var(--sg-theme-neutral,rgba(255,255,255,.96))",boxShadow:"0 16px 42px rgba(22,45,31,.25)"},
-  subjectPickerMask:{position:"absolute",zIndex:2,left:18,right:18,top:70,height:52,borderTop:"1px solid rgba(45,106,79,.2)",borderBottom:"1px solid rgba(45,106,79,.2)",borderRadius:8,pointerEvents:"none"},
-  subjectWheel:{height:156,overflowY:"auto",scrollSnapType:"y mandatory",scrollbarWidth:"none",padding:"52px 0",overscrollBehavior:"contain"},
-  subjectWheelItem:{width:"100%",height:52,border:0,background:"transparent",display:"flex",alignItems:"center",justifyContent:"center",gap:9,scrollSnapAlign:"center",fontSize:15,fontWeight:650,color:"#9AA39D",cursor:"pointer",transition:"color .16s,transform .16s"},
-  subjectWheelItemActive:{color:"#2E5841",transform:"scale(1.04)"},
-  subjectDot:{width:10,height:10,borderRadius:"50%",boxShadow:"0 1px 3px rgba(22,43,31,.18)"},
-  subjectDoneButton:{width:"100%",marginTop:12,padding:"11px 0",border:0,borderRadius:13,background:"var(--sg-theme-accent,#477F5A)",color:"#fff",fontSize:14,fontWeight:750,cursor:"pointer"},
   treeArea:{position:"relative",zIndex:2,flex:1,display:"flex",alignItems:"center",justifyContent:"center",width:"100%"},
   finalEvolutionWrap:{height:"min(50vh,460px)",width:"min(94vw,410px)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end"},
   finalEvolutionImage:{maxWidth:"100%",maxHeight:"calc(100% - 34px)",objectFit:"contain",filter:"drop-shadow(0 12px 18px rgba(25,43,31,.2))"},
@@ -7229,8 +7269,12 @@ const pd={
   header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
 };
-export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
+  useLayoutEffect(()=>{
+    if(accountReturnFocus)document.getElementById(accountReturnFocus)?.focus();
+  },[accountReturnFocus]);
+
   const accountButton=useRef(null);
   const [grantingCoins,setGrantingCoins]=useState(false);
   const [customisationOpen,setCustomisationOpen]=useState(false);
@@ -7260,11 +7304,11 @@ export function HeaderMenu({ initialAccountOpen=false, user, avatar, skinId, coi
     { icon:"sound", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
     ...(onNotifications ? [{icon:"notifications",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
     ...(onPremium ? [{icon:"subscriptions",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:onPremium}] : []),
+    { icon:"privacy", id:"lumora-menu-privacy", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
+    { icon:"feedback", id:"lumora-menu-feedback", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
   ];
   const boringItems = [
     { icon:"account", label:"Account", sub:"Sign-in, audio and preferences", onClick:()=>setAccountOpen(open=>!open) },
-    { icon:"privacy", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
-    { icon:"feedback", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
     { icon:"onboarding", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
   ];
   return createPortal((
@@ -7638,8 +7682,8 @@ function TaskDatePicker({value,onChange,label="Task due date",emptyLabel="Due Da
       const date=new Date(start);date.setDate(start.getDate()+index);return date;
     });
   },[month]);
-  const todayKey=taskDateKey(new Date());
-  const choose=date=>{onChange(taskDateKey(date));setOpen(false);};
+  const todayKey=localTaskDate(new Date());
+  const choose=date=>{onChange(localTaskDate(date));setOpen(false);};
   return <div ref={rootRef} className="sg-task-date-picker">
     <button type="button" className="sg-task-date-button" onClick={()=>setOpen(show=>!show)} aria-expanded={open} aria-haspopup="dialog" aria-label={label}>
       <span aria-hidden="true">▦</span>
@@ -7657,7 +7701,7 @@ function TaskDatePicker({value,onChange,label="Task due date",emptyLabel="Due Da
       </div>
       <div className="sg-task-calendar-grid">
         {days.map(date=>{
-          const key=taskDateKey(date);
+          const key=localTaskDate(date);
           return <button type="button" key={key} className="sg-task-calendar-day"
             data-outside={date.getMonth()!==month.getMonth()} data-today={key===todayKey} data-selected={key===value}
             aria-label={date.toLocaleDateString("en-AU",{day:"numeric",month:"long",year:"numeric"})}
@@ -7767,7 +7811,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const [filterOpen,setFilterOpen]=useState(false);
   const [taskView,setTaskView]=useState("upcoming");
   const activeTasks=tasks.filter(task=>!task.completed);
-  const todayTaskKey=taskDateKey(new Date());
+  const todayTaskKey=localTaskDate(new Date());
   const tasksForView=taskView==="completed"?tasks.filter(task=>task.completed):taskView==="today"?activeTasks.filter(task=>task.dueDate&&task.dueDate<=todayTaskKey):activeTasks;
   const visible=subjectFilter?tasksForView.filter(task=>task.subject===subjectFilter):tasksForView;
   const filteredSubject=subjects.find(subject=>subject.id===subjectFilter);
@@ -7846,9 +7890,9 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     {expanded&&<div id="study-task-list" style={taskStyles.body}>
       {(error||localError)&&<div role="status" style={taskStyles.error}>{localError||error}</div>}
       <div style={taskStyles.toolbar}>
-        <button type="button" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
+        <button type="button" className="lm-planner-add" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
         <div style={taskStyles.filterWrap} data-task-filter>
-          <button type="button" style={taskStyles.filterButton} onClick={()=>setFilterOpen(open=>!open)}
+          <button type="button" className="lm-planner-filter" style={taskStyles.filterButton} onClick={()=>setFilterOpen(open=>!open)}
             aria-expanded={filterOpen} aria-haspopup="listbox">
             {filteredSubject?.label||"Filter"}
           </button>
@@ -8256,7 +8300,7 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
                 disabled={upcoming.length<=5&&!viewAll}>
                 {viewAll?"Show next 5":"View all"}
               </button>
-              <button type="button" style={eb.addBtn} onClick={onAdd}>Add assessment</button>
+              <button type="button" className="lm-planner-add" style={eb.addBtn} onClick={onAdd}>Add assessment</button>
             </div>
           </div>
         </div>
@@ -8390,7 +8434,7 @@ function OnboardingEducation({ onNext, onBack, initialValue="" }) {
           <ImageAsset src={ONBOARDING_EDUCATION_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
-        <div role="radiogroup" aria-label="Education stage" style={S.onboardingOptions}>
+        <div className="lm-onboarding-options" role="radiogroup" aria-label="Education stage" style={S.onboardingOptions}>
           {EDUCATION_OPTIONS.map(option=>{
             const selected=selection===option;
             return (
@@ -8446,7 +8490,7 @@ function OnboardingReferral({ onNext, onBack, initialValue="" }) {
           <ImageAsset src={ONBOARDING_REFERRAL_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
-        <div role="radiogroup" aria-label="How you heard about Lumora" style={S.onboardingOptions}>
+        <div className="lm-onboarding-options" role="radiogroup" aria-label="How you heard about Lumora" style={S.onboardingOptions}>
           {REFERRAL_OPTIONS.map(option=>{
             const selected=selection===option;
             return (
@@ -8492,7 +8536,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
           <ImageAsset src={ONBOARDING_PROGRESS_IMAGE} alt="" fetchPriority="high" style={S.onboardingQuestionMascot}/>
         </div>
 
-        <div role="radiogroup" aria-label="Study hours goal" style={S.onboardingOptions}>
+        <div className="lm-onboarding-options" role="radiogroup" aria-label="Study hours goal" style={S.onboardingOptions}>
           {STUDY_HOUR_OPTIONS.map(option=>{
             const selected=selection===option;
             return (
@@ -8541,7 +8585,7 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
           <ImageAsset src={ONBOARDING_GOALS_IMAGE} alt="" fetchPriority="high" style={{...S.onboardingQuestionMascot,width:"min(100%,220px)"}}/>
         </div>
 
-        <div role="group" aria-label="Study goals" style={{...S.onboardingOptions,gap:7}}>
+        <div className="lm-onboarding-options" role="group" aria-label="Study goals" style={{...S.onboardingOptions,gap:7}}>
           {STUDY_GOAL_OPTIONS.map(goal=>{
             const selected=selection.includes(goal);
             return (
@@ -8643,7 +8687,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [socialUser,setSocialUser]=useState(initialSocialUser);
   const [socialUsername,setSocialUsername]=useState("");
   const [emailSignup,setEmailSignup]=useState(initialSignup);
+  const [emailTouched,setEmailTouched]=useState(false);
+  const [passwordTouched,setPasswordTouched]=useState(false);
   const providerLinked=providerId=>isLinkFlow&&isAuthProviderLinked(linkedProviders.map(id=>({providerId:id})),providerId);
+  const creatingCredentials=(isLinkFlow||emailSignup)&&!providerLinked("password")&&!loading&&!err;
+  const emailHint=creatingCredentials&&emailTouched&&name.trim()&&!hasEmailAddressFormat(name.trim())?"Enter a valid email address.":"";
+  const passwordHint=creatingCredentials&&passwordTouched&&pass&&pass.length<6?"Use at least 6 characters.":"";
 
   // Firebase's redirect result and its auth-state notification can resolve in
   // either order. If the notification finishes second, this screen is already
@@ -8865,13 +8914,19 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             aria-label={isLinkFlow||emailSignup?"Email address":"Username or email"}
             autoCapitalize="none" autoComplete={isLinkFlow||emailSignup?"email":"username"}
             disabled={providerLinked("password")}
-            value={name} onChange={e=>{setName(e.target.value);setErr("");setLinkMessage("");}}
+            aria-invalid={emailHint?true:undefined} aria-describedby={emailHint?"lumora-auth-email-hint":undefined}
+            value={name} onFocus={()=>setEmailTouched(false)} onBlur={()=>setEmailTouched(true)}
+            onChange={e=>{setName(e.target.value);setErr("");setLinkMessage("");}}
             onKeyDown={e=>e.key==="Enter"&&go()} maxLength={254}/>
+          {emailHint&&<p id="lumora-auth-email-hint" className="lumora-auth-field-note" role="status">{emailHint}</p>}
           {(!isLinkFlow||!providerLinked("password"))&&<input className="lumora-auth-input" placeholder={isLinkFlow?"Create a password":"Password"}
             aria-label="Password" type="password" autoComplete={isLinkFlow||emailSignup?"new-password":"current-password"}
             disabled={providerLinked("password")}
-            value={pass} onChange={e=>{setPass(e.target.value);setErr("");setLinkMessage("");}}
+            aria-invalid={passwordHint?true:undefined} aria-describedby={passwordHint?"lumora-auth-password-hint":undefined}
+            value={pass} onFocus={()=>setPasswordTouched(false)} onBlur={()=>setPasswordTouched(true)}
+            onChange={e=>{setPass(e.target.value);setErr("");setLinkMessage("");}}
             onKeyDown={e=>e.key==="Enter"&&go()} maxLength={50}/>}
+          {passwordHint&&<p id="lumora-auth-password-hint" className="lumora-auth-field-note" role="status">{passwordHint}</p>}
         </div>
 
         {/* Recovery questions require the optional callable-functions backend. */}
@@ -8896,7 +8951,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
             : loading?emailSignup?"Creating…":"Checking…":emailSignup?"Create email account":"Continue with email"}
         </button>
         {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
-          onClick={()=>{setEmailSignup(current=>!current);setErr("");setShowRecovery(false);}} disabled={loading}>
+          onClick={()=>{setEmailSignup(current=>!current);setEmailTouched(false);setPasswordTouched(false);setErr("");setShowRecovery(false);}} disabled={loading}>
           {emailSignup?"I already have an account":"New with email? Create an account"}
         </button>}
         {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
@@ -9614,6 +9669,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [friendNetworkAttempt,setFriendNetworkAttempt]=useState(0);
   const [decorations,setDecorations]=useState(()=>lsGet(LS_DECOR,[]));   // owned decoration ids
   const [tasks,setTasks]=useState([]);
+  const [plannerDay,setPlannerDay]=useState(()=>localTaskDate());
   const [tasksLoading,setTasksLoading]=useState(false);
   const [tasksError,setTasksError]=useState("");
   const [selectedTaskId,setSelectedTaskId]=useState(()=>lsRaw(LS_SELECTED_TASK,""));
@@ -9685,7 +9741,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
   useEffect(()=>setShowFeedback(false),[user]);
-  const [privacyFromMenu,setPrivacyFromMenu]=useState(false);
+  const [accountReturnFocus,setAccountReturnFocus]=useState(null);
+  useEffect(()=>{
+    if(showMenu&&accountReturnFocus)setAccountReturnFocus(null);
+  },[showMenu,accountReturnFocus]);
+  const returnToAccountMenu=id=>{
+    setMenuAccountExpanded(true);
+    setAccountReturnFocus(id);
+    setShowMenu(true);
+  };
   const [needsOnboardingAge,setNeedsOnboardingAge]=useState(false);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
   const [accountFromMenu,setAccountFromMenu]=useState(false);
@@ -10019,6 +10083,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const loginStageImage=getCharacterProgressionImage(loginSkin,durationStageIndex);
   const selectedTask=tasks.find(task=>task.id===selectedTaskId&&!task.completed)||null;
 
+  const dueSoon=useMemo(()=>getDueSoonTasks(tasks,plannerDay),[tasks,plannerDay]);
+
   const cacheTasks=useCallback((next,userKey=user)=>{
     setTasks(previous=>{
       const resolved=typeof next==="function"?next(previous):next;
@@ -10031,6 +10097,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(!user||!prefsReady)return;
     let midnightTimer;
     const rollover=()=>{
+      setPlannerDay(localTaskDate());
       cacheTasks(previous=>{
         const next=previous.map(task=>{
           const resolved=resolveTaskOccurrence(task);
@@ -10846,7 +10913,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setBadges([]);setHistory(null);setTodaySecs(0);setStreak(0);
     setPresence([]);setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:false,error:""});setOtherTabActive(false);setLoading(false);setTab("timer");
     setShortEndRequested(false);setShowComplete(null);setShowShop(false);setShowBackgroundShop(false);setShowBadges(false);
-    setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setPrivacyFromMenu(false);setShowAdmin(false);setProfileSelection(null);setShowMenu(false);
+    setShowSessions(false);setShowAccount(false);setShowPrivacyData(false);setAccountReturnFocus(null);setShowAdmin(false);setProfileSelection(null);setShowMenu(false);
     setShowSoundSettings(false);setShowNotificationSettings(false);setShowFeedback(false);setShowCharacterEditor(false);setCharacterAvatar(DEFAULT_CHARACTER);soundEffects.stop();setBoardOpenedUser(null);
   };
 
@@ -11435,13 +11502,17 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      {user && onboardingReplayRef.current && (
-        <div style={{position:"sticky",top:0,zIndex:10,display:"flex",justifyContent:"center",background:"#fff",padding:"max(8px,env(safe-area-inset-top)) 16px 8px"}}>
-          <div style={{width:"100%",maxWidth:472,display:"flex",justifyContent:"flex-end"}}>
-            <button type="button" onClick={handleExitOnboarding} style={{minHeight:44,padding:"8px 14px",border:"1px solid #D9C7DE",borderRadius:12,background:"#fff",color:"#5B1B6B",fontSize:14,fontWeight:750,cursor:"pointer"}}>Exit onboarding</button>
-          </div>
+      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)}>
+        {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
+          style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
+          Exit onboarding
+        </button>}
+        <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
+          aria-valuemin={0} aria-valuemax={8} aria-valuenow={onboardingStep}
+          aria-valuetext={`Step ${onboardingStep} of 8`}>
+          <span style={{"--lm-step-progress":onboardingStep/8}}/>
         </div>
-      )}
+      </div>
       <div className="lumora-onboarding-stage">
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
@@ -11581,7 +11652,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         admin={isAdmin?{ user, coins, setCoins:adminSetCoins, grantAllSkins:adminUnlockAll }:null}
         onClose={()=>{setShowAccount(false);setAccountFromMenu(false);}}
         onBack={accountFromMenu?()=>{setShowAccount(false);setAccountFromMenu(false);setShowMenu(true);}:null}/>}
-      {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED} onClose={()=>setShowFeedback(false)}/>}
+      {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED}
+        onClose={()=>setShowFeedback(false)}
+        onBack={()=>{setShowFeedback(false);returnToAccountMenu("lumora-menu-feedback");}}/>}
       {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
@@ -11590,8 +11663,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(saved)setPrivacyPrefs({sharePresence});
           else {setPrivacyPrefs({sharePresence:previous});showToast("Couldn’t save your privacy setting. Try again.",true);}
         }}
-        onClose={()=>{setShowPrivacyData(false);setPrivacyFromMenu(false);}}
-        onBack={privacyFromMenu?()=>{setShowPrivacyData(false);setPrivacyFromMenu(false);setShowMenu(true);}:null}/>}
+        onClose={()=>setShowPrivacyData(false)}
+        onBack={()=>{setShowPrivacyData(false);returnToAccountMenu("lumora-menu-privacy");}}/>}
       {showAdmin&&isAdmin&&<AdminPanel admin={{ user }}
         selfTools={{coins,setCoins:adminSetCoins,unlockAll:adminUnlockAll}}
         animationMode={animationMode} onAnimationModeChange={changeAnimationMode}
@@ -11643,7 +11716,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               </button>}
               <button
                 className="sg-main-menu-button"
-                onClick={()=>{setMenuAccountExpanded(false);setShowMenu(true);}}
+                onClick={()=>{setMenuAccountExpanded(false);setAccountReturnFocus(null);setShowMenu(true);}}
                 style={S.menuBtn}
                 title={notificationCounts.total?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:"Menu"}
                 aria-label={notificationCounts.total
@@ -11661,6 +11734,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           {showMenu&&(
             <HeaderMenu
               initialAccountOpen={menuAccountExpanded}
+              accountReturnFocus={accountReturnFocus}
               user={user} avatar={characterAvatar} skinId={activeSkin} coins={walletCoins} streak={streak}
               badgeCount={badges.length}
               plannerNotificationCount={notificationCounts.planner}
@@ -11681,10 +11755,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
               onProfile={()=>{setShowMenu(false);openStudyProfile(user);}}
               onAccount={()=>{setMenuAccountExpanded(true);setShowMenu(false);setAccountFromMenu(true);setShowAccount(true);}}
-              onPrivacyData={()=>{setShowMenu(false);setPrivacyFromMenu(true);setShowPrivacyData(true);}}
+              onPrivacyData={()=>{setAccountReturnFocus(null);setShowMenu(false);setShowPrivacyData(true);}}
               onNotifications={nativeNotificationsAvailable?()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowNotificationSettings(true);}:undefined}
               onSoundSettings={()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowSoundSettings(true);}} onCharacterEditor={()=>{setShowMenu(false);setShowCharacterEditor(true);}}
-              onFeedback={()=>{setShowMenu(false);setShowFeedback(true);}}
+              onFeedback={()=>{setAccountReturnFocus(null);setShowMenu(false);setShowFeedback(true);}}
               onReplayOnboarding={handleReplayOnboarding}
               isAdmin={isAdmin}
               canAddTestCoins={canAddTestCoins}
@@ -11713,6 +11787,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   onRemoveSubject={item=>setSubjectDialog({page:"edit",subject:item,confirmRemove:true})}
                   onWeeklyTargets={()=>setSubjectDialog({page:"targets"})}/>
                 {timerStyle==="pomodoro"&&<PomodoroSettings pomodoro={pomodoro} onChange={setPomodoroConfig}/>}
+                {dueSoon.length>0&&<section className="lm-due-soon" aria-labelledby="lm-due-soon-title">
+                  <header>
+                    <h2 id="lm-due-soon-title">Due soon</h2>
+                    <button type="button" className="lm-picker-tool" onClick={()=>setTab("planner")}>View Planner</button>
+                  </header>
+                  <ul>{dueSoon.map(task=><li key={task.id}>
+                    <span>{task.title}</span>
+                    <time dateTime={task.dueDate} data-overdue={task.dueDate<plannerDay}>
+                      {task.dueDate<plannerDay?"Overdue":task.dueDate===plannerDay?"Today":formatAssessmentDate(task.dueDate,true)}
+                    </time>
+                  </li>)}</ul>
+                </section>}
 
               </div>
 

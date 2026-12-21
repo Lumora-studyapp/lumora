@@ -5,6 +5,7 @@ import './premium.css';
 
 export default function PremiumPanel({billing,onClose,canGoBack=false}) {
   const [selected,setSelected] = useState('yearly');
+  const [purchasing,setPurchasing] = useState(false);
   const activePlan = billing.plans.find(plan=>plan.id===selected) || billing.plans[0];
   const web = billing.config?.platform === 'web';
   const ios = billing.config?.platform === 'ios';
@@ -17,8 +18,14 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
   }
   const expiry = billing.server?.premium?.expiresAt;
   const test = billing.testing;
-  return <div className="lumora-premium-overlay" onClick={()=>{if(!billing.working)onClose();}}>
-    <SlideOut className="lumora-premium-sheet" aria-labelledby="lumora-premium-title"
+  const loadingPlans = billing.loading && !billing.plans.length && (!billing.config || billing.nativeStore);
+  const buy = async () => {
+    setPurchasing(true);
+    try { await billing.buy(activePlan.id); }
+    finally { setPurchasing(false); }
+  };
+  return <div className="lumora-premium-overlay sg-overlay-anim" onClick={()=>{if(!billing.working)onClose();}}>
+    <SlideOut className="lumora-premium-sheet sg-sheet-anim" aria-labelledby="lumora-premium-title"
       onDismiss={onClose} dismissDisabled={billing.working}>
       <header className="lumora-premium-header lumora-sheet-header">
         <span>Subscriptions</span>
@@ -34,24 +41,30 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
         <ul className="lumora-premium-benefits">
           <li>No ads</li><li>Create and join unlimited study groups</li><li>Host up to 100 members per group</li>
         </ul>
-        {billing.premium ? <div className="lumora-premium-active" role="status">
+        {billing.premium ? <div className="lumora-premium-active sg-view-anim" role="status">
           <strong>Premium is active</strong>
           {expiry>0&&<span>{billing.server.premium.renewing?'Current period ends':'Access until'} {new Date(expiry).toLocaleDateString()}</span>}
         </div> : <>
           {test&&<p className="lumora-premium-test">Test environment</p>}
-          <div className="lumora-premium-plans" role="group" aria-label="Subscription plans">
+          {loadingPlans ? <div className="lumora-premium-plans" aria-hidden="true">
+            {[0,1].map(row=><div className="lumora-premium-plan lumora-premium-placeholder" key={row}>
+              <span><i/><i/></span><i/>
+            </div>)}
+          </div> : <div className="lumora-premium-plans" role="group" aria-label="Subscription plans">
             {billing.plans.map(plan=><button key={plan.id} type="button" className={'lumora-premium-plan'+(activePlan?.id===plan.id?' is-selected':'')}
               aria-pressed={activePlan?.id===plan.id} onClick={()=>setSelected(plan.id)} disabled={billing.working}>
               <span><strong>{plan.name}</strong><small>Renews every {plan.period}</small></span>
               <span className="lumora-premium-price">{plan.pkg.product.priceString}<small>/{plan.period}</small></span>
             </button>)}
-          </div>
-          {billing.loading?<p className="lumora-premium-note">Checking subscription plans…</p>:
+          </div>}
+          {billing.loading?<p className="lumora-premium-note" role="status">Checking subscription plans…</p>:
             web?<p className="lumora-premium-note">Subscribe in the Lumora iOS or Android app. Your verified premium access is available here too.</p>:
             !billing.nativeStore?<p className="lumora-premium-note">Subscriptions are currently unavailable in this build.</p>:
             billing.plans.length===0?<p className="lumora-premium-note">Plans are temporarily unavailable. Please try again.</p>:null}
-          {activePlan&&<button className="lumora-premium-primary" type="button" disabled={!billing.purchasesAvailable||billing.working} onClick={()=>billing.buy(activePlan.id)}>
-            Continue with {activePlan.name.toLowerCase()} · {activePlan.pkg.product.priceString}
+          {(activePlan||loadingPlans)&&<button className="lumora-premium-primary" type="button"
+            disabled={!activePlan||!billing.purchasesAvailable||billing.working||purchasing} onClick={buy}>
+            {purchasing ? <span className="lumora-premium-pending"><i aria-hidden="true"/>Contacting store…</span>
+              : activePlan ? `Continue with ${activePlan.name.toLowerCase()} · ${activePlan.pkg.product.priceString}` : 'Continue'}
           </button>}
           {activePlan&&<p className="lumora-premium-note">Payment is charged to your store account. The subscription renews automatically unless cancelled at least 24 hours before the current period ends. Manage or cancel in your store settings.</p>}
         </>}
@@ -64,7 +77,9 @@ export default function PremiumPanel({billing,onClose,canGoBack=false}) {
         </div>
         {billing.adsAvailable&&<RewardOffer billing={billing}/>}
         {billing.adsPrivacyAvailable&&<AdPrivacyLinks billing={billing}/>}
-        {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}
+        <div role="status" className={billing.working&&!purchasing?"lumora-premium-note":"lumora-premium-sr"}>
+          {purchasing?"Contacting store…":billing.working?"Please wait…":""}
+        </div>
         {billing.message&&<p role="status" className="lumora-premium-message">{billing.message}</p>}
         <div className="lumora-premium-legal"><a href="https://lumora-one.vercel.app/privacy" target="_blank" rel="noreferrer">Privacy policy</a><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></div>
       </div>

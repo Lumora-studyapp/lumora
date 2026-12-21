@@ -21,6 +21,14 @@ function dateNumber(key) {
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0,10) === key ? timestamp : NaN;
 }
 
+export function getDueSoonTasks(tasks, today) {
+  const windowEnd = dateNumber(today) + 7 * 86400000;
+  return tasks
+    .filter(task => !task.completed && dateNumber(task.dueDate) <= windowEnd)
+    .sort((first, second) => first.dueDate.localeCompare(second.dueDate))
+    .slice(0, 3);
+}
+
 function occurrenceAt(anchor, recurrence, today) {
   const start = dateNumber(anchor), end = dateNumber(today);
   if (end < start) return anchor;

@@ -9,12 +9,12 @@ const styles={
   button:{minHeight:44,padding:'10px 16px',border:0,borderRadius:11,background:'var(--lm-primary,var(--sg-theme-accent,#63317D))',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer'},
 };
 
-export default function FeedbackPanel({onClose,enabled=false,submit=sendFeedback}){
+export default function FeedbackPanel({onClose,onBack,enabled=false,submit=sendFeedback}){
   const [category,setCategory]=useState('improvement'),[message,setMessage]=useState('');
   const [busy,setBusy]=useState(false),[received,setReceived]=useState(false),[error,setError]=useState('');
-  const request=useRef(null),alive=useRef(true),sending=useRef(false),close=useRef(null),first=useRef(null);
+  const request=useRef(null),alive=useRef(true),sending=useRef(false),close=useRef(null),first=useRef(null),back=useRef(null);
   useEffect(()=>{
-    alive.current=true;const previous=document.activeElement;first.current?.focus();
+    alive.current=true;const previous=document.activeElement;(back.current || first.current)?.focus();
     return()=>{alive.current=false;if(previous?.isConnected)previous.focus();};
   },[]);
   useEffect(()=>{if(received)close.current?.focus();},[received]);
@@ -31,7 +31,7 @@ export default function FeedbackPanel({onClose,enabled=false,submit=sendFeedback
     finally{sending.current=false;if(alive.current)setBusy(false);}
   };
   const keyboard=event=>{
-    if(event.key==='Escape'){event.stopPropagation();onClose();}
+    if(event.key==='Escape'){event.stopPropagation();(onBack || onClose)();}
     if(event.key==='Tab'){
       const controls=[...event.currentTarget.querySelectorAll('button,select,textarea')].filter(el=>!el.disabled);
       const first=controls[0],last=controls.at(-1);
@@ -40,12 +40,13 @@ export default function FeedbackPanel({onClose,enabled=false,submit=sendFeedback
     }
   };
   return <div style={styles.overlay} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" style={styles.panel} onKeyDown={keyboard}>
+    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="sg-pop-anim" style={styles.panel} onKeyDown={keyboard}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
+        {onBack&&<button className="lm-picker-tool lm-feedback-back" type="button" ref={back} aria-label="Back to Account" onClick={onBack}>←</button>}
         <h2 id="feedback-title" style={{fontSize:20,margin:0}}>Suggest an improvement</h2>
         <DialogCloseButton ref={close} onClick={onClose} aria-label="Close feedback"/>
       </div>
-      {received?<><p role="status">Thanks—your feedback has been received.</p><button style={styles.button} onClick={onClose}>Done</button></>:
+      {received?<><p className="sg-view-anim" role="status">Thanks—your feedback has been received.</p><button style={styles.button} onClick={onBack || onClose}>Done</button></>:
         <form onSubmit={send}>
           <p style={{fontSize:13,lineHeight:1.5}}>Share an idea or report a problem. Only Lumora admins can read your feedback.</p>
           {!enabled&&<p id="feedback-availability" role="status" style={{fontSize:13,lineHeight:1.5,padding:12,borderRadius:10,background:'var(--sg-theme-accent-wash,#EEE4F4)'}}>Feedback submissions aren’t open yet. You can explore the form, but messages can’t be sent or saved yet.</p>}

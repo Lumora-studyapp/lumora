@@ -121,7 +121,7 @@ async function run() {
     await button('Add subject').click();
     await page.getByLabel('Name',{exact:true}).fill('Chemistry');
     await page.getByRole('dialog').getByRole('button',{name:'Add subject',exact:true}).click();
-    await button('Edit Chemistry').waitFor();
+    await button('Options for Chemistry').click();
     await button('Edit Chemistry').click();
     await page.getByLabel('Name',{exact:true}).fill('Biology');
     await button('Save changes').click();
@@ -130,7 +130,7 @@ async function run() {
     await button('Keep subject').click();
     await button('Remove Biology').click();
     await page.getByRole('dialog').getByRole('button',{name:'Remove subject',exact:true}).click();
-    await button('Remove Biology').waitFor({state:'detached'});
+    await button('Options for Biology').waitFor({state:'detached'});
     await page.keyboard.press('Escape');
     check('subject add, edit, delete cancellation and confirmed deletion',await subjectControl.getAttribute('aria-expanded')==='false');
     await page.locator('.lumora-toast').waitFor({state:'hidden',timeout:6000});
@@ -206,6 +206,11 @@ async function run() {
     await button('Add').click();
     const task = page.locator('.sg-task-row').filter({ has: page.getByRole('button', {name: /Mark QA task/}) });
     await task.waitFor();
+    await menu(/Focus/);
+    const deadlines = page.getByRole('region', {name:'Due soon'});
+    await deadlines.getByText('QA task', {exact:true}).waitFor();
+    assert.equal(await deadlines.locator('time').textContent(), 'Today');
+    await deadlines.getByRole('button', {name:'View Planner'}).click();
     await button('Edit QA task').click();
     await page.getByLabel('Edit task recurrence').click();
     await page.getByRole('option', { name: /Not recurring/ }).click();
@@ -650,11 +655,14 @@ async function run() {
     const privacyBounds = await privacy.boundingBox();
     check('privacy sheet reserves the top safe area', privacyBounds.y >= 62);
     await privacy.getByRole('button',{name:'Back'}).click();
+    await page.waitForFunction(()=>document.activeElement?.id==='lumora-menu-privacy');
     await button(/Suggest an improvement/).click();
     const feedback = page.getByRole('dialog', {name:'Suggest an improvement'});
     const feedbackBounds = await feedback.boundingBox();
     check('feedback panel fits within simulated safe area', feedbackBounds.y >= 62 && feedbackBounds.y + feedbackBounds.height <= 840);
-    await button('Close feedback').click();
+    await button('Back to Account').click();
+    await page.waitForFunction(()=>document.activeElement?.id==='lumora-menu-feedback');
+    await button('Close menu').click();
     if (process.argv.includes('--large-list')) {
       const now = Date.now();
       const database = 'projects/demo-lumora-preview/databases/(default)';
