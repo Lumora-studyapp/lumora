@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeTaskRecurrence, getDueSoonTasks } from './taskRecurrence.js';
+import { normalizeTaskRecurrence, getDueSoonTasks, hasOverdueTasks } from './taskRecurrence.js';
 
 test('Focus deadlines include overdue and the seven-day boundary, with at most three tasks', () => {
   const today = '2026-12-29';
@@ -94,4 +94,16 @@ test('stale schedule changes and completions cannot affect a later occurrence',(
     {completed:true,expectedOccurrence:original.occurrenceDate},tomorrow),/next occurrence/);
   assert.equal(applyTaskOccurrencePatch(reopened,
     {completed:true,expectedOccurrence:reopened.occurrenceDate},tomorrow).completed,true);
+});
+
+test('Planner overdue dot depends on an incomplete, valid due date before the local day', () => {
+  const tasks = [
+    {dueDate:'2027-01-01', completed:true},
+    {dueDate:'2027-01-02', completed:false},
+    {dueDate:'', completed:false},
+    {dueDate:'2026-02-30', completed:false},
+  ];
+  assert.equal(hasOverdueTasks(tasks,'2027-01-02'),false);
+  assert.equal(hasOverdueTasks(tasks,'2027-01-03'),true);
+  assert.equal(hasOverdueTasks(tasks.map(task=>({...task,completed:true})),'2027-01-03'),false);
 });

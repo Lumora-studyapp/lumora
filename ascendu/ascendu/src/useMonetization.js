@@ -107,7 +107,8 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     };
     const start = async () => {
       config = await loadMonetizationConfig().catch(() => null);
-      if (!current() || !config) return;
+      if (!current()) return;
+      if (!config) { safeSet(uid, {loading:false}); return; }
       safeSet(uid, {config});
       await refresh(true);
       if (current() && config.apiKey) {

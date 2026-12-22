@@ -14,8 +14,17 @@ export default function StatsPage({user,initialHistory,...props}) {
     setError('');
     return onSnapshot(doc(db,'history',user),snap=>{setHistory(snap.data()?.sessions||[]);setError('');},()=>setError('Your latest study history could not be loaded. Retry to refresh these totals.'));
   },[user,retry]);
-  return <>{error&&<div role="alert" className="sg-stats-error">{error}<button onClick={()=>setRetry(n=>n+1)}>Retry</button></div>}
-    {history===null||history===undefined?<p role="status">Loading your progress…</p>:<StatsDashboard {...props} user={user} history={history}/>}</>;
+  if(history==null) return <div className="sg-stats-dashboard">
+    <header className="sg-stats-page-heading"><h1>Your progress</h1></header>
+    <section className="sg-stats-card sg-stats-hero lm-stats-pending">
+      {error ? <div role="alert">{error}<br/><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>
+        : <><p role="status">Loading your progress…</p><div className="lm-stats-skeleton" aria-hidden="true"><i/><i/><i/></div></>}
+    </section>
+  </div>;
+  return <>
+    {error&&<div role="alert" className="sg-stats-error">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>}
+    <StatsDashboard {...props} user={user} history={history}/>
+  </>;
 }
 
 export function StatsDashboard({user,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,now=Date.now()}) {
@@ -37,12 +46,12 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
   const subjectName=id=>subjects.find(s=>s.id===id)?.label||'Archived subject';
   return <div className="sg-stats-dashboard">
     <header className="sg-stats-page-heading"><h1>Your progress</h1></header>
-    <div className="sg-stats-segments sg-stats-tabs" role="group" aria-label="Stats section">
+    <div className="sg-stats-segments sg-stats-tabs lm-segmented" role="group" aria-label="Stats section">
       <button aria-pressed={view==='overview'} onClick={()=>setView('overview')}>My progress</button><button aria-pressed={view==='together'} onClick={()=>setView('together')}>Together</button>
     </div>
     {view==='together'?<WeeklyChallenges user={user} friends={friends} weekKey={week.key} myWeekSecs={weekSummary.secs} service={challengeService}/>:<>
       <section className="sg-stats-card sg-stats-hero">
-        <div className="sg-stats-segments" role="group" aria-label="Study period">{['day','week','month'].map(p=><button key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==='day'?'Today':p==='week'?'This week':'This month'}</button>)}</div>
+        <div className="sg-stats-segments lm-segmented" role="group" aria-label="Study period">{['day','week','month'].map(p=><button key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==='day'?'Today':p==='week'?'This week':'This month'}</button>)}</div>
         <div className="sg-stats-total">{shortTime(summary.secs)}</div><div className="sg-stats-caption">Focused time · {period==='week'?'Monday 4 am reset':period==='day'?'Melbourne calendar day':'Melbourne calendar month'}</div>
         {change!==null?<p>{Math.abs(change)}% {change>=0?"more":"less"} focus than the same elapsed time last {period}.</p>:!sessions.length&&<p>Your saved sessions will appear here.</p>}
         <div className="sg-stats-mini-grid"><div><strong>{summary.count}</strong><span>Sessions</span></div><div><strong>{shortTime(summary.average)}</strong><span>Average session</span></div><div><strong>{shortTime(records.total)}</strong><span>Recorded total</span></div></div>
@@ -51,15 +60,15 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
       <section className="sg-stats-card sg-stats-next">
 
         <h2>{next?`${shortTime(Math.ceil((next.max*3600-records.total)/60)*60)} to your ${next.max}-hour milestone`:'Every milestone completed'}</h2>
-        <p>{next?`${next.name} · ${Math.round(progress)}% through this stage. Every focused session brings it closer.`:'Look at how far you’ve come. Keep learning at your own pace.'}</p>
+        {next&&<p>{next.name} · {Math.round(progress)}% through this stage.</p>}
         <progress value={progress} max="100" aria-label="Progress through your current milestone stage"/>
-        <details><summary>{completed.length} milestones completed</summary><div className="sg-stats-milestones">{completed.length?completed.map((stage,index)=><div key={stage.max}><strong>✓ {stage.max} hours · {stage.name}</strong><p>{['You built the habit, one session at a time.','Those small efforts have become something lasting.','Your curiosity keeps taking you further.'][index%3]}</p></div>):<p>Your first milestone is ahead. Small beginnings count.</p>}</div></details>
+        <details><summary>{completed.length} milestones completed</summary><div className="sg-stats-milestones">{completed.length?completed.map(stage=><div key={stage.max}><strong>✓ {stage.max} hours · {stage.name}</strong></div>):<p>No completed milestones yet.</p>}</div></details>
       </section>
       <section className="sg-stats-card"><h2>Suggested study sessions</h2>
         {suggestions.map(suggestion=><article className="sg-stats-suggestion" key={suggestion.title}><h3>{suggestion.title}</h3><p>{suggestion.body}</p><button disabled={!onPlan||!suggestion.subjectId} onClick={()=>onPlan(suggestion)}>Set up {suggestion.minutes} min</button></article>)}
       </section>
       <StudyBarChart history={sessions} subjects={subjects} now={now}/>
-      <section className="sg-stats-card"><div className="sg-stats-heading"><h2>Your focus calendar</h2><span className="sg-stats-caption">Tap a day</span></div>
+      <section className="sg-stats-card"><h2>Your focus calendar</h2>
         <div className="sg-stats-calendar-nav"><button aria-label="Previous month" onClick={()=>{setMonthOffset(n=>n-1);setSelected(null);}}>‹</button><strong>{formatStudyDate(calendar.start,{month:'long',year:'numeric'})}</strong><button aria-label="Next month" disabled={monthOffset===0} onClick={()=>{setMonthOffset(n=>n+1);setSelected(null);}}>›</button></div>
         <div className="sg-stats-calendar"><div className="sg-stats-weekdays" aria-hidden="true">{['M','T','W','T','F','S','S'].map((label,index)=><span key={index}>{label}</span>)}</div>
           <div className="sg-stats-days">{Array.from({length:calendar.leading},(_,i)=><span key={`blank${i}`}/>)}{calendar.days.map(cell=><button key={cell.key} disabled={cell.future} data-level={cell.secs?Math.min(4,Math.ceil(cell.secs/calendar.max*4)):0} aria-pressed={day?.key===cell.key} aria-label={`${formatStudyDate(cell.date,{day:'numeric',month:'long'})}: ${shortTime(cell.secs)}${cell.future?', future date':''}`} onClick={()=>setSelected(cell.key)}>{cell.day}</button>)}</div>

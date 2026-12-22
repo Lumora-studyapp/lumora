@@ -1,4 +1,5 @@
 import SlideOut from "./SlideOut.jsx";
+import { AuthScene, PasswordField } from "./AuthScene.jsx";
 import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
 import MenuIcon from "./MenuIcon.jsx";
 import UI_POLISH_CSS from "./uiPolish.css?raw";
@@ -10,6 +11,7 @@ import "./studySetup.css";
 import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { useMonetization } from "./useMonetization.js";
+import { customerHasPremium } from "./monetizationBilling.js";
 import PremiumPanel, {CoinRewardsPanel} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
@@ -44,7 +46,7 @@ import StatsPage from "./StatsDashboard.jsx";
 import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize} from "./statsModel.js";
 import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
 import {canSaveSession, MAX_SESSION_SECONDS, STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
-import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch,localTaskDate,getDueSoonTasks} from "./taskRecurrence.js";
+import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch,localTaskDate,getDueSoonTasks,hasOverdueTasks} from "./taskRecurrence.js";
 import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
@@ -183,24 +185,23 @@ export const APP_CSS = `
   background: #fff;
   padding: max(4px, env(safe-area-inset-top)) 16px 4px;
 }
+.lm-onboarding-top[data-account="true"] { background: transparent; }
 .lm-onboarding-top[data-replay="false"] { margin-bottom: calc(-8px - max(4px, env(safe-area-inset-top))); }
 .lm-onboarding-progress {
+  display: flex;
+  gap: 5px;
   width: min(100%, 410px);
   height: 4px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: #e8dee9;
 }
 .lm-onboarding-progress > span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: #7a3b8c;
-  transform: scaleX(var(--lm-step-progress));
-  transform-origin: left center;
+  flex: 1 1 0;
+  border-radius: 4px;
+  background: #e1e6dc;
 }
+.lm-onboarding-progress > span[data-complete="true"] { background: #486650; }
+.lm-onboarding-top[data-account="true"] .lm-onboarding-progress > span[data-complete="true"] { background: #f0ce94; }
 @media (prefers-reduced-motion: no-preference) {
-  .lm-onboarding-top[data-motion="on"] .lm-onboarding-progress > span { transition: transform 200ms var(--lm-arrival); }
+  .lm-onboarding-top[data-motion="on"] .lm-onboarding-progress > span { transition: background-color 170ms ease-out; }
   .lumora-onboarding-slide[data-motion="on"][data-first-visit="true"] .lm-onboarding-options > button {
     animation: lm-onboarding-option-in 150ms var(--lm-arrival) var(--lm-option-delay, 0ms) both;
   }
@@ -927,7 +928,7 @@ export const APP_CSS = `
 
 @media (prefers-reduced-motion: no-preference) {
   .sg-tap-card { transition: transform var(--lm-response), background-color var(--lm-response); }
-  .sg-tap-card:active { transform: scale(.98); }
+  .sg-tap-card:not(.lm-menu-row):active { transform: scale(.98); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sg-view-anim,.sg-sheet-anim,.sg-pop-anim,.sg-overlay-anim { animation: none !important; }
@@ -2290,13 +2291,34 @@ const directAuthError = error => {
   return `Couldn't sign in: ${code||error?.message||"unknown Firebase error"}`;
 };
 
+const lastSignInMethodKey = "lumora_last_sign_in_method";
+let pendingSignInMethod = null;
+let completedSignInUid = null;
+
+// Auth and profile hydration can finish in either order. Remember a method
+// only when both have succeeded for the same account on this device.
+function rememberSignInMethod(method, uid) {
+  if (!uid || auth.currentUser?.uid !== uid) return;
+  pendingSignInMethod = {method, uid};
+  if (completedSignInUid === uid) completeSignInMethod(uid);
+}
+
+function completeSignInMethod(uid) {
+  completedSignInUid = uid;
+  if (pendingSignInMethod?.uid === uid) {
+    lsSetR(lastSignInMethodKey, pendingSignInMethod.method);
+    pendingSignInMethod = null;
+  }
+}
+
 async function authenticateEmailDirect(email,password){
   const normalizedEmail=String(email||"").trim().toLowerCase();
   if(!normalizedEmail||normalizedEmail.length>254||!hasEmailAddressFormat(normalizedEmail)){
     return {ok:false,error:"Enter a valid email address."};
   }
   try{
-    await signInWithEmailAndPassword(auth,normalizedEmail,password);
+    const {user}=await signInWithEmailAndPassword(auth,normalizedEmail,password);
+    rememberSignInMethod("email",user.uid);
   }catch(error){
     const code=String(error?.code||"");
     return {ok:false,error:emailCredentialError(code) || directAuthError(error)};
@@ -2335,11 +2357,12 @@ async function fbCreateEmailAccount(email,password){
     return {ok:false,error:"Enter a valid email address."};
   }
   try{
-    await createUserWithEmailAndPassword(auth,normalizedEmail,password);
+    const {user}=await createUserWithEmailAndPassword(auth,normalizedEmail,password);
+    rememberSignInMethod("email",user.uid);
     return {ok:true};
   }catch(error){
     if(String(error?.code||"").includes("email-already-in-use")){
-      return {ok:false,error:"An account with this email already exists. Choose ‘I already have an account’ to sign in."};
+      return {ok:false,error:"An account with this email already exists. Choose ‘Sign in’ to use it."};
     }
     return {ok:false,error:directAuthError(error)};
   }
@@ -2366,8 +2389,12 @@ async function fbSignInWithSocialProvider(kind) {
     // when browsers partition the Firebase redirect helper's storage.
     if(isIOSWebView){
       const credential=kind==="google"?await getIOSGoogleCredential():(await getIOSAppleSignIn()).credential;
-      await signInWithCredential(auth,credential);
-    }else await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+      const {user}=await signInWithCredential(auth,credential);
+      rememberSignInMethod(kind,user.uid);
+    }else{
+      const {user}=await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+      rememberSignInMethod(kind,user.uid);
+    }
     return {ok:true};
   }catch(error){
     localStorage.removeItem("lumora_social_redirect_pending");
@@ -2387,6 +2414,8 @@ function fbGetSocialRedirectResult(){
         // been restored (and on ordinary reloads). That is not an auth error;
         // onAuthStateChanged is responsible for routing the restored user.
         if(!credential)return {ok:true,noRedirect:true};
+        if(credential.providerId==="apple.com")rememberSignInMethod("apple",credential.user.uid);
+        if(credential.providerId==="google.com")rememberSignInMethod("google",credential.user.uid);
         return {ok:true};
       })
       .catch(error=>{
@@ -2487,7 +2516,8 @@ async function fbResetPassword(username, answer, newPassword) {
     });
     const result=response.data||{};
     if(!result.ok||!result.customToken)return {ok:false,error:result.error||"Recovery isn't available for this account"};
-    await signInWithCustomToken(auth,result.customToken);
+    const {user}=await signInWithCustomToken(auth,result.customToken);
+    rememberSignInMethod("email",user.uid);
     return {ok:true};
   } catch(error) {
     return {ok:false,error:callableError(error,"Something went wrong, try again")};
@@ -6741,12 +6771,12 @@ function AccountPanel({ user, admin, onClose, onBack }) {
             {/* Change password is available only after password sign-in is linked. */}
             {hasPasswordProvider && <div style={ap.section}>
               <div style={ap.secTitle}>Change password</div>
-              <input style={ap.input} type="password" placeholder="Current password"
-                value={curPw} onChange={e=>setCurPw(e.target.value)} autoComplete="current-password"/>
-              <input style={ap.input} type="password" placeholder="New password"
-                value={newPw} onChange={e=>setNewPw(e.target.value)} autoComplete="new-password"/>
-              <input style={ap.input} type="password" placeholder="Confirm new password"
-                value={confPw} onChange={e=>setConfPw(e.target.value)} autoComplete="new-password"/>
+              <PasswordField label="Current password" value={curPw} onChange={e=>{setCurPw(e.target.value);setPwMsg(null);}}
+                disabled={pwBusy} autoComplete="current-password"/>
+              <PasswordField label="New password" value={newPw} onChange={e=>{setNewPw(e.target.value);setPwMsg(null);}}
+                disabled={pwBusy} autoComplete="new-password" minimum={6}/>
+              <PasswordField label="Confirm new password" value={confPw} onChange={e=>{setConfPw(e.target.value);setPwMsg(null);}}
+                disabled={pwBusy} autoComplete="new-password"/>
               {pwMsg && <div style={{...ap.msg,color:pwMsg.type==="ok"?"var(--sg-theme-accent-strong,#2D6A4F)":"#D9534F"}}>{pwMsg.text}</div>}
               <button style={{...ap.saveBtn,opacity:pwBusy?0.6:1}} disabled={pwBusy} onClick={changePassword}>
                 {pwBusy?"Saving…":"Update password"}
@@ -7269,7 +7299,7 @@ const pd={
   header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
 };
-export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerNotificationCount, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerOverdue, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
   useLayoutEffect(()=>{
     if(accountReturnFocus)document.getElementById(accountReturnFocus)?.focus();
@@ -7286,7 +7316,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
   const viewItems = [
     { id:"timer", icon:"focus", label:"Focus", sub:"Timer and study session" },
     { id:"leaderboard", icon:"board", label:"Board", sub:"Rankings and groups", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
-    { id:"planner", icon:"planner", label:"Planner", sub:"Tasks and deadlines", notificationCount:plannerNotificationCount, notificationLabel:"planner notifications" },
+    { id:"planner", icon:"planner", label:"Planner", sub:"Tasks and deadlines" },
     { id:"stats", icon:"stats", label:"Stats", sub:"Progress and history" },
   ];
   const customisationItems = [
@@ -7350,6 +7380,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
                 <span style={{...hm.itemLabel,...(isActive?hm.viewLabelActive:{})}}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
               </span>
+              {it.id==="planner"&&plannerOverdue&&<span className="lm-overdue-dot" role="img" aria-label="Overdue tasks"/>}
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
@@ -7369,6 +7400,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
               {it.notificationCount>0&&<span className="sg-notification-count" aria-label={`${it.notificationCount} ${it.notificationLabel}`}>
                 {it.notificationCount>9?"9+":it.notificationCount}
               </span>}
+              {it.label==="Customisation"&&<span className="lm-menu-expand" aria-hidden="true"/>}
             </button>
             {it.label==="Customisation"&&customisationOpen&&<div id="sg-customisation-options" className="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
             </Fragment>
@@ -7384,6 +7416,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
                 <span style={hm.itemLabel}>{it.label}</span>
                 <span style={hm.itemSub}>{it.sub}</span>
               </span>
+              {it.label==="Account"&&<span className="lm-menu-expand" aria-hidden="true"/>}
             </button>
             {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
             </Fragment>
@@ -7833,13 +7866,12 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   };
   const add=async event=>{
     event.preventDefault();
-    const submitted={...draft};
-    setDraft({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
-    setAdding(false);
-    setExpanded(true);
-    setTaskView("upcoming");
-    const result=await run("add",()=>onCreate(submitted));
-    if(!result?.ok){setDraft(submitted);setAdding(true);}
+    if(busy||!cleanTaskTitle(draft.title))return;
+    const result=await run("add",()=>onCreate(draft));
+    if(result?.ok){
+      cancelAdd();
+      setTaskView("upcoming");
+    }
   };
   const cancelAdd=()=>{
     setDraft({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
@@ -7888,9 +7920,9 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     </button>
     {!expanded&&selected&&<div style={taskStyles.selectedSummary} title={selected.title}>Next · {selected.title}</div>}
     {expanded&&<div id="study-task-list" style={taskStyles.body}>
-      {(error||localError)&&<div role="status" style={taskStyles.error}>{localError||error}</div>}
+      {(error||(!adding&&localError))&&<div role="status" style={taskStyles.error}>{(!adding&&localError)||error}</div>}
       <div style={taskStyles.toolbar}>
-        <button type="button" className="lm-planner-add" style={taskStyles.addButton} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
+        <button type="button" className="lm-planner-add" style={taskStyles.addButton} disabled={busy==="add"} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
         <div style={taskStyles.filterWrap} data-task-filter>
           <button type="button" className="lm-planner-filter" style={taskStyles.filterButton} onClick={()=>setFilterOpen(open=>!open)}
             aria-expanded={filterOpen} aria-haspopup="listbox">
@@ -7907,7 +7939,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
       </div>
       {!adding&&viewTabs}
       {adding&&<form onSubmit={add} style={taskStyles.form}>
-        <div className="sg-task-edit">
+        <fieldset className="sg-task-edit lm-task-fields" aria-label="New task details" disabled={busy==="add"}>
           <input value={draft.title} maxLength={180} autoFocus placeholder="What do you need to study?"
             aria-label="Task title" onChange={event=>setDraft({...draft,title:event.target.value})}/>
           <TaskDropdown value={draft.subject} label="Task subject" placeholder="No subject" placeholderIcon="◇"
@@ -7919,9 +7951,10 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           <TaskDropdown className="sg-task-recurrence" value={draft.recurrence} label="Task recurrence" placeholder="Not recurring" placeholderIcon="⊘" emptyLabel="Not recurring" emptyIcon="⊘"
             options={TASK_RECURRENCE_OPTIONS.map((option,index)=>({...option,icon:["☀","▦","◷"][index]}))}
             onChange={recurrence=>setDraft({...draft,recurrence})}/>
-        </div>
+        </fieldset>
+        {localError&&<p role="alert" style={taskStyles.error}>{localError}</p>}
         <div className="sg-task-actions">
-          <button type="button" style={taskStyles.secondary} onClick={cancelAdd}>Cancel</button>
+          <button type="button" style={taskStyles.secondary} disabled={busy==="add"} onClick={cancelAdd}>Cancel</button>
           <button type="submit" style={taskStyles.primary} disabled={!!busy||!cleanTaskTitle(draft.title)}>
             {busy==="add"?"Saving…":"Add"}
           </button>
@@ -8209,6 +8242,10 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
 
   return (
     <div ref={rootRef} className="sg-assessment-card" style={{...eb.card,borderColor:nearest?`${urgency}55`:"#DDE6DA"}}>
+      <header className="lm-assessment-heading">
+        <h2>Assessments</h2>
+        <button type="button" className="lm-planner-add" style={eb.addBtn} onClick={onAdd}>Add assessment</button>
+      </header>
       <div style={eb.summaryWrap}>
         <button type="button" className="sg-assessment-summary" style={{...eb.summary,padding:"10px 12px",background:nearest?`${urgency}0C`:"#F9FBF8","--sg-assessment-fill":nearest?`${urgency}0C`:"#F9FBF8"}}
           onClick={()=>setOpen(v=>!v)} aria-expanded={open} aria-controls={panelId}>
@@ -8228,7 +8265,7 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
       </div>
 
       <div id={panelId} className={`sg-assessment-panel${open?" sg-assessment-panel--open":""}`}
-        aria-hidden={!open}>
+        aria-hidden={!open} inert={open?undefined:""}>
         <div className="sg-assessment-panel-inner">
           <div style={eb.panel}>
             <div style={eb.weekHeader}>
@@ -8300,7 +8337,6 @@ function ExamBanner({ exams, subjects, loading=false, error="", onEdit, onAdd, o
                 disabled={upcoming.length<=5&&!viewAll}>
                 {viewAll?"Show next 5":"View all"}
               </button>
-              <button type="button" className="lm-planner-add" style={eb.addBtn} onClick={onAdd}>Add assessment</button>
             </div>
           </div>
         </div>
@@ -8528,7 +8564,7 @@ function OnboardingStudyHours({ onNext, onBack, initialValue="" }) {
         <div style={S.onboardingQuestionCopy}>
           <span style={S.onboardingEyebrow}>YOUR STUDY GOAL</span>
           <h1 id="onboarding-hours-title" style={S.onboardingQuestionTitle}>
-            How many hours do you aim to study?
+            How many hours do you aim to study each week?
           </h1>
         </div>
 
@@ -8614,39 +8650,50 @@ function OnboardingStudyGoals({ onNext, onBack, initialValue=[] }) {
   );
 }
 
-function OnboardingFinish({ answers, character, onEdit, onNext, onBack, isReplay=false }) {
+function OnboardingFinish({ answers, onEdit, onNext, onBack, isReplay=false }) {
+  const weeklyHours=STUDY_HOUR_OPTIONS.includes(answers.studyHours) ? Number.parseInt(answers.studyHours,10) : null;
+  const reviewRows=[
+    [2,"Education",answers.educationStage],
+    [3,"How you found Lumora",answers.referralSource],
+    [4,"Study hours",answers.studyHours],
+    [5,"Goals",answers.studyGoals.join(", ")],
+  ];
+
   return (
-    <main className="setup-finish" style={S.onboardingWelcome}>
-      <section className="setup-finish-content" aria-labelledby="onboarding-finish-title">
-        <div style={S.onboardingWelcomeCopy}>
-          <h1 id="onboarding-finish-title" style={S.onboardingQuestionTitle}>Your study setup</h1>
-          <p style={{...S.onboardingBody,marginTop:6}}>{isReplay
-            ? "Review your setup before continuing."
-            : "Create an account to save your progress."}</p>
-        </div>
+    <main className="setup-finish" aria-labelledby="onboarding-finish-title">
+      <picture className="lm-plan-art" aria-hidden="true">
+        <source media="(min-width: 600px)" srcSet="/backgrounds/study-corner.webp"/>
+        <img src="/backgrounds/study-corner-mobile.webp" alt=""/>
+      </picture>
+      <div className="lm-plan-content">
+        <h1 id="onboarding-finish-title">Your study plan</h1>
+        {weeklyHours!==null&&<>
+          <p className="lm-plan-projection">
+            At {weeklyHours} hours a week, that’s <strong>{weeklyHours*4} hours in four weeks.</strong>
+          </p>
+          <ol className="lm-plan-weeks" aria-label="Example four-week study plan">
+            {[1,2,3,4].map(week=><li key={week} style={{"--week-index":week-1}}>
+              <span className="lm-plan-week-line" aria-hidden="true"/><span>Week {week}</span>
+            </li>)}
+          </ol>
+          <p className="lm-plan-example">An example based on your weekly goal.</p>
+        </>}
+        <details className="setup-preferences">
+          <summary>Review setup</summary>
+          <div className="setup-answer"><strong>Character</strong><button type="button" aria-label="Edit character" onClick={()=>onEdit(6)}>Edit</button></div>
+          {reviewRows.map(([step,label,value])=><div className="setup-answer" key={step}>
+            <div><strong>{label}</strong><br/>{value||"Skipped"}</div>
+            <button type="button" aria-label={`Edit ${label}`} onClick={()=>onEdit(step)}>Edit</button>
+          </div>)}
+        </details>
 
-        <div className="setup-character">
-          <CharacterFullBody value={character} style={{height:"100%",width:"100%"}}/>
-        </div>
-        <button className="setup-edit-character" type="button" onClick={()=>onEdit(6)}>Edit character</button>
-
-        <section className="setup-review setup-preferences" aria-label="Selected options">
-          <details><summary>Study preferences</summary>
-            {[[2,"Education",answers.educationStage],[3,"How you found Lumora",answers.referralSource],
-              [4,"Study hours",answers.studyHours],[5,"Goals",answers.studyGoals.join(", ")]].map(([step,label,value])=>
-                <div className="setup-answer" key={step}><div><strong>{label}</strong><br/>{value||"Skipped"}</div>
-                  <button type="button" aria-label={`Edit ${label}`} onClick={()=>onEdit(step)}>Edit</button></div>)}
-          </details>
-        </section>
-
-        <div className="setup-finish-actions">
-          <OnboardingBackButton onBack={onBack}/>
+        <footer className="setup-finish-actions">
+          <button type="button" aria-label="Go back" onClick={onBack}><span aria-hidden="true">←</span> Back</button>
           <button type="button" className="setup-continue" onClick={onNext}>
-            <span>{isReplay?"Review sign-in":"Continue to sign up"}</span>
-
+            {isReplay?"Review sign-in":"Continue to account setup"} <span aria-hidden="true">→</span>
           </button>
-        </div>
-      </section>
+        </footer>
+      </div>
     </main>
   );
 }
@@ -8664,22 +8711,14 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const isLinkFlow=flow==="link";
   const [name,setName]=useState(()=>isLinkFlow?auth.currentUser?.email||"":"");
   const [pass,setPass]=useState("");
+  const [submitted,setSubmitted]=useState(false);
+  const [emailError,setEmailError]=useState("");
   const [err,setErr]=useState(initialError);
   const [loading,setLoading]=useState(false);
   const [busyProvider,setBusyProvider]=useState("");
   const [linkMessage,setLinkMessage]=useState("");
   const [linkedProviders,setLinkedProviders]=useState(()=>auth.currentUser?.providerData?.map(provider=>provider.providerId)||[]);
-  // Optional recovery setup (used only when creating a new account)
-  const [showRecovery,setShowRecovery]=useState(false);
-  const [recQ,setRecQ]=useState(RECOVERY_QUESTIONS[0]);
-  const [recA,setRecA]=useState("");
-  // Forgot-password flow
-  const [mode,setMode]=useState("login");
-  const appleEntry=useRef(null);
-  const appleHeading=useRef(null);
-  useEffect(()=>{
-    if(mode==="apple")appleHeading.current?.focus({preventScroll:true});
-  },[mode]);
+  const [mode,setMode]=useState("methods");
   const [fpStep,setFpStep]=useState(1);   // 1=enter username, 2=answer+newpass
   const [fpQuestion,setFpQuestion]=useState("");
   const [fpAnswer,setFpAnswer]=useState("");
@@ -8688,11 +8727,29 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [socialUsername,setSocialUsername]=useState("");
   const [emailSignup,setEmailSignup]=useState(initialSignup);
   const [emailTouched,setEmailTouched]=useState(false);
-  const [passwordTouched,setPasswordTouched]=useState(false);
   const providerLinked=providerId=>isLinkFlow&&isAuthProviderLinked(linkedProviders.map(id=>({providerId:id})),providerId);
-  const creatingCredentials=(isLinkFlow||emailSignup)&&!providerLinked("password")&&!loading&&!err;
-  const emailHint=creatingCredentials&&emailTouched&&name.trim()&&!hasEmailAddressFormat(name.trim())?"Enter a valid email address.":"";
-  const passwordHint=creatingCredentials&&passwordTouched&&pass&&pass.length<6?"Use at least 6 characters.":"";
+  const emailHint=isLinkFlow&&emailTouched&&name.trim()&&!hasEmailAddressFormat(name.trim())?"Enter a valid email address.":"";
+  const lastMethod=lsRaw(lastSignInMethodKey,"");
+  const alert=err&&<p className="lm-auth-alert" role="alert">{err}</p>;
+  const legal=<nav className="lm-auth-legal" aria-label="Account information">
+    <a href={privacyPath()}>Privacy policy</a><DeleteAccountLink/>
+  </nav>;
+
+  const moveTo=(next,{signup=emailSignup,clearName=false}={})=>{
+    setMode(next);
+    setEmailSignup(signup);
+    if(clearName)setName("");
+    setPass("");setSubmitted(false);setErr("");setEmailError("");setEmailTouched(false);
+  };
+  const continueWithEmail=event=>{
+    event.preventDefault();
+    const email=name.trim();
+    if(!hasEmailAddressFormat(email)){
+      setEmailError(email?"Enter a valid email address.":"Enter your email address.");
+      return;
+    }
+    moveTo("password");
+  };
 
   // Firebase's redirect result and its auth-state notification can resolve in
   // either order. If the notification finishes second, this screen is already
@@ -8710,8 +8767,10 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   },[initialError]);
 
   const go=async()=>{
+    if(loading)return;
+    setSubmitted(true);
     if(isLinkFlow){
-      if(providerLinked("password"))return;
+      if(providerLinked("password")||pass.length<6)return;
       setLoading(true);setErr("");setLinkMessage("");
       const result=await fbLinkEmailProvider(name,pass);
       setLoading(false);
@@ -8728,12 +8787,10 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     if(!t){setErr(emailSignup?"Enter an email address":"Enter a username or email");return;}
     if(!emailLogin&&t.length>20){setErr("Username can be at most 20 characters");return;}
     if(emailLogin&&t.length>254){setErr("Email address is too long");return;}
+    if(emailSignup&&pass.length<6)return;
     if(!pass){setErr("Enter a password");return;}
-    if(pass.length<6){setErr("Password must be at least 6 characters");return;}
-    if(showRecovery && recA.trim() && recA.trim().length<2){setErr("Recovery answer is too short");return;}
-    setLoading(true); setErr("");
-    const recovery = (showRecovery && recA.trim()) ? { question:recQ, answer:recA } : null;
-    if(emailSignup&&!emailLogin){setLoading(false);setErr("Enter an email address to create an email account.");return;}
+    if(!emailSignup&&pass.length<6){setErr("Password must be at least 6 characters");return;}
+    setLoading(true);setErr("");
     const result = emailSignup
       ? await fbCreateEmailAccount(t,pass)
       : await fbSavePassword(t, pass);
@@ -8744,7 +8801,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   // Step 1 of forgot: look up the user's recovery question
   const fpLookup=async()=>{
-    if(isLinkFlow)return;
+    if(isLinkFlow||loading)return;
     const t=name.trim();
     if(!t){setErr("Enter your username or email address");return;}
     setLoading(true); setErr("");
@@ -8762,9 +8819,10 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   // Step 2 of forgot: verify answer + set new password
   const fpReset=async()=>{
-    if(isLinkFlow)return;
+    if(isLinkFlow||loading)return;
+    setSubmitted(true);
     if(!fpAnswer.trim()){setErr("Enter your answer");return;}
-    if(!fpNewPass||fpNewPass.length<6){setErr("New password must be at least 6 characters");return;}
+    if(fpNewPass.length<6)return;
     setLoading(true); setErr("");
     const res=await fbResetPassword(name.trim(), fpAnswer, fpNewPass);
     setLoading(false);
@@ -8773,9 +8831,10 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     onLogin(name.trim(), fpNewPass);
   };
 
-  const backToLogin=()=>{ setMode("login");setFpStep(1);setErr("");setFpAnswer("");setFpNewPass("");setFpQuestion(""); };
+  const backToLogin=()=>{moveTo("email");setFpStep(1);setFpAnswer("");setFpNewPass("");setFpQuestion("");};
 
   const socialSignIn=async kind=>{
+    if(loading)return;
     if(isLinkFlow){
       const providerId=kind==="google"?"google.com":"apple.com";
       if(providerLinked(providerId))return;
@@ -8802,7 +8861,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     const result=await fbClaimSocialUsername(socialUser,socialUsername);
     setLoading(false);
     if(!result.ok){setErr(result.error);return;}
-    onLogin(result.username,"");
+    onLogin(result.username,"",socialUser.uid);
   };
 
   const cancelSocialSignIn=async()=>{
@@ -8810,90 +8869,117 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     setSocialUser(null);setSocialUsername("");setErr("");
   };
 
-  if(socialUser){
-    return (
-      <div style={S.loginWrap}>
-        <div style={S.loginCard}>
+  const scene={signup:emailSignup,logo:LUMORA_LOGO_IMAGE,busy:loading,footer:legal};
+  const submit=action=>event=>{event.preventDefault();action();};
 
-          <h1 style={S.loginTitle}>Choose your username</h1>
-          <p style={S.loginSub}>Use a nickname that does not reveal your real name, school, or contact details.</p>
-          <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Username" autoCapitalize="none"
-            value={socialUsername} onChange={e=>{setSocialUsername(e.target.value);setErr("");}}
-            onKeyDown={e=>e.key==="Enter"&&finishSocialSignIn()} maxLength={20} autoFocus/>
-          {err&&<p style={S.errText}>{err}</p>}
-          <button style={{...S.primaryBtn,opacity:loading?0.6:1}} onClick={finishSocialSignIn} disabled={loading}>
-            {loading?"Saving...":"Continue to Lumora"}
-          </button>
-          <button style={S.linkBtn} onClick={cancelSocialSignIn} disabled={loading}>Use a different sign-in method</button>
-          <DeleteAccountLink style={{...S.linkBtn,display:"block",textAlign:"center"}}/>
-        </div>
-      </div>
-    );
+  if(socialUser){
+    return <AuthScene {...scene} signup title="Choose your username">
+      <p className="lm-auth-help">Use a nickname that does not reveal your real name, school, or contact details.</p>
+      <form className="lm-auth-form" onSubmit={submit(finishSocialSignIn)}>
+        <label className="lm-credential-field">Username
+          <input name="username" placeholder="Username" autoComplete="username" autoCapitalize="none"
+            disabled={loading} value={socialUsername} onChange={e=>{setSocialUsername(e.target.value);setErr("");}} maxLength={20}/>
+        </label>
+        {alert}
+        <button className="lm-auth-option is-primary" disabled={loading}>{loading?"Saving…":"Continue to Lumora"}</button>
+        <button className="lm-auth-text-action" type="button" onClick={cancelSocialSignIn} disabled={loading}>Use a different sign-in method</button>
+      </form>
+    </AuthScene>;
   }
 
   if(mode==="forgot"){
-    return (
-      <div style={S.loginWrap}>
-        <div style={S.loginCard}>
-
-          <h1 style={S.loginTitle}>Reset password</h1>
-          {fpStep===1 ? (
-            <>
-              <p style={S.loginSub}>Enter your account email to receive a reset link. Username-only accounts need their recovery question.</p>
-              <input style={{...S.input,...(err?S.inputErr:{})}} placeholder="Email address or username"
-                value={name} onChange={e=>{setName(e.target.value);setErr("");}}
-                onKeyDown={e=>e.key==="Enter"&&fpLookup()} maxLength={254} autoCapitalize="none" autoFocus/>
-              {err&&<p style={S.errText}>{err}</p>}
-              <button style={{...S.primaryBtn,opacity:loading?0.6:1}} onClick={fpLookup} disabled={loading}>
-                {loading?"Sending...":isEmailLogin(name.trim())?"Send reset email":"Continue"}
-              </button>
-            </>
-          ) : fpStep===3 ? (
-            <p role="status" style={S.loginSub}>If an account uses that email, Firebase has sent a password-reset link. Check your inbox and spam folder.</p>
-          ) : (
-            <>
-              <p style={S.loginSub}>{fpQuestion}</p>
-              <input style={{...S.input,...(err&&!fpAnswer?S.inputErr:{})}} placeholder="Your answer"
-                value={fpAnswer} onChange={e=>{setFpAnswer(e.target.value);setErr("");}} maxLength={60} autoFocus/>
-              <input style={{...S.input,...(err&&fpAnswer?S.inputErr:{})}} placeholder="New password" type="password"
-                value={fpNewPass} onChange={e=>{setFpNewPass(e.target.value);setErr("");}}
-                onKeyDown={e=>e.key==="Enter"&&fpReset()} maxLength={50}/>
-              {err&&<p style={S.errText}>{err}</p>}
-              <button style={{...S.primaryBtn,opacity:loading?0.6:1}} onClick={fpReset} disabled={loading}>
-                {loading?"Resetting...":"Reset & log in"}
-              </button>
-            </>
-          )}
-          <button style={S.linkBtn} onClick={backToLogin}>Back to login</button>
-        </div>
-      </div>
-    );
+    return <AuthScene {...scene} title="Reset password" onBack={backToLogin}>
+      {fpStep===3 ? <p role="status" className="lm-auth-help">If an account uses that email, Firebase has sent a password-reset link. Check your inbox and spam folder.</p>
+        : <form className="lm-auth-form" onSubmit={submit(fpStep===1?fpLookup:fpReset)}>
+          {fpStep===1 ? <>
+            <p className="lm-auth-help">Enter your account email to receive a reset link. Username-only accounts need their recovery question.</p>
+            <label className="lm-credential-field">Email address or username
+              <input name="username" autoComplete="username" value={name} disabled={loading}
+                onChange={e=>{setName(e.target.value);setErr("");}} maxLength={254} autoCapitalize="none"/>
+            </label>
+          </> : <>
+            <label className="lm-credential-field">{fpQuestion}
+              <input placeholder="Your answer" value={fpAnswer} disabled={loading}
+                onChange={e=>{setFpAnswer(e.target.value);setErr("");}} maxLength={60}/>
+            </label>
+            <PasswordField label="New password" autoComplete="new-password" minimum={6} submitted={submitted}
+              value={fpNewPass} disabled={loading} maxLength={50} onChange={e=>{setFpNewPass(e.target.value);setErr("");}}/>
+          </>}
+          {alert}
+          <button className="lm-auth-option is-primary" disabled={loading}>
+            {fpStep===2?(loading?"Resetting…":"Reset & log in"):(loading?"Sending…":isEmailLogin(name)?"Send reset email":"Continue")}
+          </button>
+        </form>}
+    </AuthScene>;
   }
 
   if(mode==="apple"){
-    const goBack=()=>{
-      setMode("login");setErr("");
-      requestAnimationFrame(()=>appleEntry.current?.focus({preventScroll:true}));
-    };
-    return <main className="lumora-auth-stage lumora-apple-stage">
-      <section className="lumora-auth-panel lumora-apple-panel" aria-labelledby="lumora-apple-title">
-        <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
-        <h1 id="lumora-apple-title" className="lumora-auth-title" ref={appleHeading} tabIndex={-1}>Continue with Apple</h1>
-        <p className="lumora-apple-copy">Use your Apple Account to sign in. Apple may offer to share your email or keep it private with Hide My Email.</p>
-        <p className="lumora-apple-copy"><strong>Already have a Lumora account?</strong> Use your usual sign-in method first, then link Apple in Account settings to keep your progress together.</p>
-        {err&&<p className="lumora-auth-message is-error" role="alert">{err}</p>}
-        {APPLE_SIGN_IN_ENABLED
-          ? <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
-              aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
-              <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
-            </button>
-          : <p className="lumora-apple-status" role="status">Apple sign-in is unavailable in this build. You can continue with email or Google.</p>}
-        <button type="button" className="lumora-auth-footer-link lumora-apple-back" disabled={loading} onClick={goBack}>Back to sign-in</button>
-        <nav className="launch-legal" aria-label="Account information">
-          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><DeleteAccountLink/>
-        </nav>
-      </section>
-    </main>;
+    return <AuthScene {...scene} title={emailSignup?"Sign up with Apple":"Continue with Apple"} onBack={()=>moveTo("methods")}>
+      <p className="lm-auth-help">If you already use Lumora with another method, sign in that way first. You can link Apple in Account settings.</p>
+      {alert}
+      <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
+        aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
+        <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
+      </button>
+    </AuthScene>;
+  }
+
+  if(!isLinkFlow){
+    const title=mode==="password"?"Create a password":mode==="email"&&emailSignup?"Enter your email":emailSignup?"Create your Lumora account":"Sign in to Lumora";
+    const verb=emailSignup?"Sign up":"Continue";
+    const switchIntent=()=>moveTo("methods",{signup:!emailSignup,clearName:true});
+    const badge=method=>!emailSignup&&lastMethod===method&&<span className="lm-auth-last-used">Last used</span>;
+    return <AuthScene {...scene} title={title}
+      onBack={mode==="methods"?onBack:()=>moveTo(mode==="password"?"email":"methods")}>
+      {mode==="methods" ? <>
+        <div className="lm-auth-options">
+          {APPLE_SIGN_IN_ENABLED&&<button type="button" className="lm-auth-option" onClick={()=>moveTo("apple")} disabled={loading}>
+            <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/>{verb} with Apple{badge("apple")}
+          </button>}
+          <button type="button" className="lm-auth-option" onClick={()=>socialSignIn("google")} disabled={loading} aria-busy={busyProvider==="google"}>
+            <span className="lumora-provider-icon lm-auth-google" aria-hidden="true">G</span>
+            {busyProvider==="google"?"Connecting to Google…":`${verb} with Google`}{badge("google")}
+          </button>
+          <button type="button" className="lm-auth-option is-email" onClick={()=>moveTo("email")} disabled={loading}>
+            Continue with email{badge("email")}
+          </button>
+          {alert}
+        </div>
+        <p className="lm-auth-switch">{emailSignup?"Already have an account?":"New to Lumora?"}
+          <button className="lm-auth-text-action" type="button" disabled={loading} onClick={switchIntent}>
+            {emailSignup?"Sign in":"Create an account"}
+          </button>
+        </p>
+      </> : <form className={`lm-auth-form${mode==="password"?" is-password":""}`} noValidate
+        onSubmit={emailSignup&&mode==="email"?continueWithEmail:submit(go)}>
+        {mode==="password" ? <>
+          <div className="lm-auth-email-review">
+            <span>{name.trim()}</span>
+            <button className="lm-auth-text-action" type="button" disabled={loading} onClick={()=>moveTo("email")} aria-label="Edit email address">Edit</button>
+          </div>
+          {/* Gives password managers the account identifier on this separate step. */}
+          <input className="lm-auth-autofill-name" aria-hidden="true" tabIndex={-1} name="username"
+            type="email" autoComplete="username" value={name.trim()} readOnly/>
+        </> : <label className="lm-credential-field">{emailSignup?"Email address":"Username or email"}
+          <input type={emailSignup?"email":"text"} name={emailSignup?"email":"username"}
+            autoComplete={emailSignup?"email":"username"} autoCapitalize="none" disabled={loading}
+            value={name} maxLength={254} aria-invalid={!!emailError||undefined}
+            aria-describedby={emailError?"lm-auth-email-error":undefined}
+            onChange={e=>{setName(e.target.value);setErr("");setEmailError("");}}/>
+        </label>}
+        {emailError&&<p id="lm-auth-email-error" className="lm-auth-alert" role="alert">{emailError}</p>}
+        {(!emailSignup||mode==="password")&&<PasswordField name="password"
+          autoComplete={emailSignup?"new-password":"current-password"} minimum={emailSignup?6:undefined} submitted={submitted}
+          disabled={loading} value={pass} maxLength={50} onChange={e=>{setPass(e.target.value);setErr("");}}/>}
+        {!emailSignup&&<button type="button" className="lm-auth-text-action" disabled={loading} onClick={()=>moveTo("forgot")}>Forgot password?</button>}
+        <div className="lm-auth-submit-note">{alert}</div>
+        <button className="lm-auth-option is-primary" disabled={loading} aria-busy={loading}>
+          {emailSignup?mode==="email"?"Continue":loading?"Creating account…":"Create account":loading?"Signing in…":"Sign in"}
+        </button>
+        {emailSignup&&mode==="password"&&<button className="lm-auth-text-action lm-auth-form-switch" type="button" disabled={loading}
+          onClick={()=>moveTo("email",{signup:false})}>Sign in instead</button>}
+      </form>}
+    </AuthScene>;
   }
 
   return (
@@ -8902,69 +8988,33 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       <section className="lumora-auth-panel" aria-labelledby="lumora-auth-title">
         {onBack&&<button type="button" className="lumora-auth-back" onClick={onBack} aria-label="Back to the previous onboarding slide">←</button>}
         <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
-        <p className="lumora-auth-eyebrow">{isLinkFlow?"MORE WAYS TO SIGN IN":emailSignup?"ONE LAST STEP":"WELCOME BACK"}</p>
-        <h1 id="lumora-auth-title" className="lumora-auth-title">{isLinkFlow?"Link your account":emailSignup?"Create your account":"Sign in to Lumora"}</h1>
-        {isLinkFlow
-          ? <p className="lumora-auth-link-notice">You’re signed in. Methods marked as linked are ready; choose an unlinked method below.</p>
-          : <p className="lumora-auth-subtitle">{emailSignup?"Save your progress and start learning.":"Continue your focus journey."}</p>}
-
+        <h1 id="lumora-auth-title" className="lumora-auth-title">Link your account</h1>
+        <p className="lumora-auth-link-notice">Choose an unlinked sign-in method to add it to your account.</p>
         <div className="lumora-auth-fields">
-          <input className="lumora-auth-input" type={isLinkFlow||emailSignup?"email":"text"}
-            placeholder={isLinkFlow||emailSignup?"Email address":"Username or email"}
-            aria-label={isLinkFlow||emailSignup?"Email address":"Username or email"}
-            autoCapitalize="none" autoComplete={isLinkFlow||emailSignup?"email":"username"}
-            disabled={providerLinked("password")}
+          <input className="lumora-auth-input" type="email"
+            placeholder="Email address" aria-label="Email address" autoCapitalize="none" autoComplete="email"
+            disabled={loading||providerLinked("password")}
             aria-invalid={emailHint?true:undefined} aria-describedby={emailHint?"lumora-auth-email-hint":undefined}
             value={name} onFocus={()=>setEmailTouched(false)} onBlur={()=>setEmailTouched(true)}
             onChange={e=>{setName(e.target.value);setErr("");setLinkMessage("");}}
             onKeyDown={e=>e.key==="Enter"&&go()} maxLength={254}/>
           {emailHint&&<p id="lumora-auth-email-hint" className="lumora-auth-field-note" role="status">{emailHint}</p>}
-          {(!isLinkFlow||!providerLinked("password"))&&<input className="lumora-auth-input" placeholder={isLinkFlow?"Create a password":"Password"}
-            aria-label="Password" type="password" autoComplete={isLinkFlow||emailSignup?"new-password":"current-password"}
-            disabled={providerLinked("password")}
-            aria-invalid={passwordHint?true:undefined} aria-describedby={passwordHint?"lumora-auth-password-hint":undefined}
-            value={pass} onFocus={()=>setPasswordTouched(false)} onBlur={()=>setPasswordTouched(true)}
+          {!providerLinked("password")&&<PasswordField label="Create a password" name="password" autoComplete="new-password"
+            minimum={6} submitted={submitted} disabled={loading} value={pass} maxLength={50}
             onChange={e=>{setPass(e.target.value);setErr("");setLinkMessage("");}}
-            onKeyDown={e=>e.key==="Enter"&&go()} maxLength={50}/>}
-          {passwordHint&&<p id="lumora-auth-password-hint" className="lumora-auth-field-note" role="status">{passwordHint}</p>}
+            onKeyDown={e=>e.key==="Enter"&&go()}/>}
         </div>
-
-        {/* Recovery questions require the optional callable-functions backend. */}
-        {AUTH_FUNCTIONS_ENABLED&&!isLinkFlow&&emailSignup&&(showRecovery ? (
-          <div style={S.recBox}>
-            <p style={S.recHint}>Set a recovery question so you can reset your password later:</p>
-            <select style={S.recSelect} value={recQ} onChange={e=>setRecQ(e.target.value)}>
-              {RECOVERY_QUESTIONS.map(q=><option key={q} value={q}>{q}</option>)}
-            </select>
-            <input style={S.input} placeholder="Your answer" value={recA}
-              onChange={e=>{setRecA(e.target.value);setErr("");}} maxLength={60}/>
-          </div>
-        ) : (
-          <button type="button" className="lumora-auth-footer-link" onClick={()=>setShowRecovery(true)}>Set a recovery question</button>
-        ))}
-
         {err&&<p className="lumora-auth-message is-error" role="alert">{err}</p>}
         {linkMessage&&<p className="lumora-auth-message" role="status">{linkMessage}</p>}
         <button type="button" className="lumora-auth-action" onClick={go} disabled={loading||providerLinked("password")}>
-          {isLinkFlow
-            ? providerLinked("password")?"Email sign-in linked":loading?"Linking email…":"Link email account"
-            : loading?emailSignup?"Creating…":"Checking…":emailSignup?"Create email account":"Continue with email"}
+          {providerLinked("password")?"Email sign-in linked":loading?"Linking email…":"Link email account"}
         </button>
-        {!isLinkFlow&&<button type="button" className="lumora-auth-footer-link"
-          onClick={()=>{setEmailSignup(current=>!current);setEmailTouched(false);setPasswordTouched(false);setErr("");setShowRecovery(false);}} disabled={loading}>
-          {emailSignup?"I already have an account":"New with email? Create an account"}
-        </button>}
-        {!isLinkFlow&&!emailSignup&&<button type="button" className="lumora-auth-footer-link"
-          onClick={()=>{setMode("forgot");setErr("");}}>Reset password</button>}
-        <div className="lumora-auth-divider">{isLinkFlow?"or link with":"or continue with"}</div>
+        <div className="lumora-auth-divider">or link with</div>
         <button type="button" className="lumora-auth-provider" onClick={()=>socialSignIn("google")}
           disabled={loading||providerLinked("google.com")}>
-          <span className="lumora-provider-icon" aria-hidden="true">G</span><span>{isLinkFlow
-            ? providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"
-            : "Continue with Google"}</span>
+          <span className="lumora-provider-icon" aria-hidden="true">G</span>
+          <span>{providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"}</span>
         </button>
-        {!isLinkFlow&&<button type="button" className="lumora-auth-provider" ref={appleEntry}
-          onClick={()=>{setMode("apple");setErr("");}} disabled={loading}><span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>Continue with Apple</span></button>}
         {isLinkFlow&&APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple"
           onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
           <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>{providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}</span>
@@ -9311,7 +9361,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
 function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium}){
   const [section,setSection]=useState("groups");
   return <><CommunityAccess>{account=><>
-    <div style={S.toggleRow}>
+    <div className="lm-segmented" role="group" aria-label="Board view" style={S.toggleRow}>
       <button type="button" style={{...S.toggleBtn,...(section==="groups"?S.toggleBtnActive:{})}}
         aria-pressed={section==="groups"} onClick={()=>setSection("groups")}>Groups</button>
       <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
@@ -9620,6 +9670,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [coins,setCoins]=useState(()=>lsGet(LS_COINS,0));
   const walletCoins=coins;
   const [showPremium,setShowPremium]=useState(false);
+  const [newProfileOfferUid,setNewProfileOfferUid]=useState(null);
   const [showCoinRewards,setShowCoinRewards]=useState(false);
   const coinOrigin=useRef(null);
   const premiumOrigin=useRef(null);
@@ -9801,6 +9852,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const unsubscribe=onAuthStateChanged(auth,async firebaseUser=>{
       const revision=++authRevision;
       if(!active)return;
+      if(completedSignInUid!==firebaseUser?.uid)completedSignInUid=null;
+      if(pendingSignInMethod&&pendingSignInMethod.uid!==firebaseUser?.uid)pendingSignInMethod=null;
       setSignOutRequest(request=>request?.uid===firebaseUser?.uid?request:null);
       notifications.clearForAccount(firebaseUser?.uid, !firebaseUser);
       scopeStudyTimer(firebaseUser?.uid || "");
@@ -9811,6 +9864,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         // getRedirectResult restores it. Keep the loading gate closed so the
         // login/onboarding screens cannot flash or win that race.
         if(!isIOSWebView&&localStorage.getItem("lumora_social_redirect_pending"))return;
+        setNewProfileOfferUid(null);
         setUser(null);setRedirectSocialUser(null);setNeedsOnboardingAge(false);setAccountHydrationError("");setAuthReady(true);return;
       }
       setAuthReady(false);
@@ -9826,6 +9880,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);setNeedsOnboardingAge(true);setAccountHydrationError("");return;
         }
         if(account.username){
+          completeSignInMethod(firebaseUser.uid);
           const canonical=canonUsername(account.username);
           verifiedStudy.current={uid:firebaseUser.uid,username:canonical};
           lsSetR(LS_USER,canonical);setUser(canonical);
@@ -9872,7 +9927,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const pageBackground=accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
+    const pageBackground=needsOnboardingAge?"#163329":accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme", "light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
@@ -10829,8 +10884,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // person capitalized it this particular time (autocapitalize on phone
   // keyboards is the classic trigger). Without this single choke point,
   // "Daisy" and "daisy" silently become two different people to Firestore.
-  const handleLogin=(u,p)=>{
+  const handleLogin=(u,p,newProfileUid)=>{
+    const uid=auth.currentUser?.uid;
+    if(newProfileUid&&newProfileUid!==uid)return;
     const uname=canonUsername(u);
+    if(newProfileUid){
+      verifiedStudy.current={uid,username:uname};
+      setNewProfileOfferUid(uid);
+    }
+    if(uid)completeSignInMethod(uid);
     if(isIOSWebView&&auth.currentUser)setAuthHydrationAttempt(attempt=>attempt+1);
     setAccountHydrationError("");setStudioData(null);setWardrobe([]);
     if(onboardingStep>0&&!onboardingReplayRef.current)onboardingAnswersPendingRef.current=true;
@@ -11186,6 +11248,32 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[user,offlineStudy]);
 
+  const currentOfferUid=verifiedMonetizationIdentity()?.uid;
+  useEffect(()=>{
+    if(!newProfileOfferUid||!prefsReady||!currentOfferUid||onboardingStep)return;
+    if(currentOfferUid!==newProfileOfferUid||tab!=="timer"||running||paused||showMenu||showPremium){
+      setNewProfileOfferUid(null);
+      return;
+    }
+
+    const offerKey=`lumora-onboarding-offer-seen:${currentOfferUid}`;
+    if(lsRaw(offerKey,"")||document.hidden){
+      setNewProfileOfferUid(null);
+      return;
+    }
+    if(monetization.loading){
+      const timeout=setTimeout(()=>setNewProfileOfferUid(null),5000);
+      return()=>clearTimeout(timeout);
+    }
+    setNewProfileOfferUid(null);
+    if(!monetization.nativeStore||!monetization.purchasesAvailable||monetization.premium||
+      !monetization.plans.length||customerHasPremium(monetization.customerInfo))return;
+    lsSetR(offerKey,"1");
+    premiumOrigin.current="onboarding";
+    setShowPremium(true);
+  },[newProfileOfferUid,prefsReady,currentOfferUid,onboardingStep,tab,running,paused,showMenu,showPremium,
+    monetization.loading,monetization.nativeStore,monetization.purchasesAvailable,monetization.premium,monetization.plans.length,monetization.customerInfo]);
+
   useEffect(()=>{
     if(!user||!prefsReady||!onboardingAnswersPendingRef.current)return;
     let current=true;
@@ -11261,12 +11349,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [todaySecs, setTodaySecs] = useState(0);
   const [history, setHistory] = useState(null);   // full session history (for targets + badges)
   const [streak, setStreak] = useState(0);        // current consecutive-day study streak
-  const [notificationDayKey,setNotificationDayKey]=useState(()=>assessmentDateKey(new Date()));
+  const [notificationDayKey,setNotificationDayKey]=useState(()=>localTaskDate());
   useEffect(()=>{
+    const refreshDay=()=>setNotificationDayKey(localTaskDate());
     const now=new Date();
-    const nextMidnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,2);
-    const timer=setTimeout(()=>setNotificationDayKey(assessmentDateKey(new Date())),Math.max(1000,nextMidnight.getTime()-now.getTime()));
-    return()=>clearTimeout(timer);
+    const nextMidnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+    const timer=setTimeout(refreshDay,Math.max(1,nextMidnight.getTime()-now.getTime()));
+    document.addEventListener("visibilitychange",refreshDay);
+    window.addEventListener("focus",refreshDay);
+    return()=>{
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange",refreshDay);
+      window.removeEventListener("focus",refreshDay);
+    };
   },[notificationDayKey]);
 
   // Compute the current daily streak from history (counts back from today/yesterday)
@@ -11315,22 +11410,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setStreak(currentStudyStreak(history,now));
   },[history,studyDayKey]);
 
+  const plannerOverdue=prefsReady&&hasOverdueTasks(tasks,notificationDayKey);
   const notificationCounts=useMemo(()=>{
-    if(!prefsReady||tasksLoading||!Array.isArray(history))return {tasks:0,exams:0,rewards:0,planner:0,achievements:0,friendRequests:0,total:0};
-    const today=assessmentDayNumber(assessmentDateKey(new Date()));
-    const openTasks=tasks.filter(task=>task&&!task.completed).length;
-    const upcomingExams=exams.filter(exam=>{
-      const examDay=assessmentDayNumber(exam?.date);
-      return exam&&!exam.completed&&Number.isFinite(examDay)&&examDay>=today;
-    }).length;
-    const totalHours=history.reduce((sum,session)=>sum+(Number(session.secs)||0),0)/3600;
-    const unclaimedRewards=MILESTONE_STAGES.filter((stage,index)=>
+    if(!prefsReady)return {achievements:0,friendRequests:0,total:0};
+    const totalHours=(history||[]).reduce((sum,session)=>sum+(Number(session.secs)||0),0)/3600;
+    const achievements=MILESTONE_STAGES.filter((stage,index)=>
       totalHours>=stage.max&&!claimedMilestoneRewards.includes(index)
     ).length;
-    const planner=openTasks+upcomingExams;
     const friendRequests=friendNetwork.incoming.length;
-    return {tasks:openTasks,exams:upcomingExams,rewards:unclaimedRewards,planner,achievements:unclaimedRewards,friendRequests,total:planner+unclaimedRewards+friendRequests};
-  },[prefsReady,tasksLoading,tasks,exams,history,claimedMilestoneRewards,friendNetwork.incoming,notificationDayKey]);
+    return {achievements,friendRequests,total:achievements+friendRequests};
+  },[prefsReady,history,claimedMilestoneRewards,friendNetwork.incoming]);
+  const menuLabel=["Menu",plannerOverdue?"Overdue tasks":null,notificationCounts.total
+    ?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:null].filter(Boolean).join(", ");
 
   // This-week focus seconds per subject (for weekly targets)
   const weekSubjSecs=useMemo(()=>{
@@ -11495,14 +11586,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     {showSessions&&<MySessionsPanel user={user} history={[]} queueRows={queueRows} subjects={subjects} onClose={()=>setShowSessions(false)}/>}
     <p role="status">{toast}</p>{nativeNotificationsAvailable&&<button type="button" onClick={()=>setShowNotificationSettings(true)}>Notifications</button>}<button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
   if(needsOnboardingAge)return <><OnboardingAgeStep onVerified={()=>{setNeedsOnboardingAge(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
-    onSignOut={requestAuthSignOut}/>{signOutConfirmation}</>;
+    onSignOut={requestAuthSignOut} motionDisabled={onboardingMotionDisabled}/>{signOutConfirmation}</>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   if(onboardingStep)return (
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)}>
+      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)} data-account={onboardingStep===8&&!user}>
         {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
@@ -11510,7 +11601,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
           aria-valuemin={0} aria-valuemax={8} aria-valuenow={onboardingStep}
           aria-valuetext={`Step ${onboardingStep} of 8`}>
-          <span style={{"--lm-step-progress":onboardingStep/8}}/>
+          {Array.from({length:8},(_,index)=><span key={index} data-complete={index<onboardingStep}/>)}
         </div>
       </div>
       <div className="lumora-onboarding-stage">
@@ -11540,7 +11631,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         : onboardingStep===6
         ? <CharacterEditor initialValue={characterAvatar} onBack={()=>navigateOnboarding(5)} onSave={async value=>{const next=normalizeCharacter(value);if(user)await saveCharacterAvatar(next);if(!onboardingMotion.isCurrentStep(6,user))return;setCharacterAvatar(next);setActiveSkin(`lumora-scholar-${next.model}`);lsSetR(LS_SKIN,`lumora-scholar-${next.model}`);if(!user)lsSet("lumora_character_avatar_draft",next);if(onboardingReplayRef.current){navigateOnboarding(7);return;}navigateOnboarding(7);}}/>
         : onboardingStep===7
-        ? <OnboardingFinish answers={onboardingAnswers} character={characterAvatar} onEdit={step=>{editingSetupStep.current=step;onboardingMotion.navigate(step);}} isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(6)} onNext={()=>navigateOnboarding(8)}/>
+        ? <OnboardingFinish answers={onboardingAnswers} onEdit={step=>{editingSetupStep.current=step;onboardingMotion.navigate(step);}} isReplay={onboardingReplayRef.current} onBack={()=>navigateOnboarding(6)} onNext={()=>navigateOnboarding(8)}/>
         : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(7)}
             onDone={async()=>{
               if(onboardingReplayRef.current)await fbSavePrefs(user,{onboardingAnswers});
@@ -11562,16 +11653,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!user&&accountHydrationError)return (
     <div className="sg-shell lumora-auth-shell" style={appBackgroundStyle}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <main className="lumora-auth-stage">
-        <section className="lumora-auth-panel" role="alert" aria-labelledby="account-check-title">
-          <div className="lumora-auth-brand"><ImageAsset src={LUMORA_LOGO_IMAGE} alt="" fetchPriority="high"/><span>Lumora</span></div>
-          <h1 id="account-check-title" className="lumora-auth-title">Account check paused</h1>
-          <p className="lumora-auth-message is-error">{accountHydrationError}</p>
-          <button type="button" className="lumora-auth-action" onClick={()=>{setAuthReady(false);setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
-          <button type="button" className="lumora-auth-footer-link" onClick={requestAuthSignOut}>Sign out</button>
-          {signOutConfirmation}
-        </section>
-      </main>
+      <AuthScene title="Account check paused" logo={LUMORA_LOGO_IMAGE}>
+        <div className="lm-auth-form">
+          <p className="lm-auth-alert" role="alert">{accountHydrationError}</p>
+          <button type="button" className="lm-auth-option is-primary" onClick={()=>{setAuthReady(false);setAccountHydrationError("");setAuthHydrationAttempt(attempt=>attempt+1);}}>Try again</button>
+          <button type="button" className="lm-auth-text-action" onClick={requestAuthSignOut}>Sign out</button>
+        </div>
+      </AuthScene>
+      {signOutConfirmation}
     </div>
   );
 
@@ -11592,13 +11681,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
-      {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} canGoBack={Boolean(premiumOrigin.current)} onClose={()=>{
+      {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onboarding={premiumOrigin.current==="onboarding"}
+        canGoBack={Boolean(premiumOrigin.current&&premiumOrigin.current!=="onboarding")} onClose={()=>{
         const origin=premiumOrigin.current;
         premiumOrigin.current=null;
         setShowPremium(false);
         if(origin==="shop")setShowShop(true);
-        if(origin==="menu"){setMenuAccountExpanded(true);setShowMenu(true);}
-        if(origin)requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
+        if(origin==="menu")returnToAccountMenu("lumora-menu-subscriptions");
+        if(origin==="shop")requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
       }}/>}
       {showCoinRewards&&!running&&!paused&&<CoinRewardsPanel billing={monetization} coins={walletCoins} onClose={()=>{
         const origin=coinOrigin.current;
@@ -11718,12 +11808,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 className="sg-main-menu-button"
                 onClick={()=>{setMenuAccountExpanded(false);setAccountReturnFocus(null);setShowMenu(true);}}
                 style={S.menuBtn}
-                title={notificationCounts.total?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:"Menu"}
-                aria-label={notificationCounts.total
-                  ? `Menu, ${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`
-                  : "Menu"}
+                title={menuLabel}
+                aria-label={menuLabel}
               >
                 <span className="lumora-study-menu-icon" aria-hidden="true"/>
+                {plannerOverdue&&<span className="lm-overdue-dot lm-header-overdue" aria-hidden="true"/>}
                 {notificationCounts.total>0&&<span className="sg-notification-count" aria-hidden="true">
                   {notificationCounts.total>9?"9+":notificationCounts.total}
                 </span>}
@@ -11737,7 +11826,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               accountReturnFocus={accountReturnFocus}
               user={user} avatar={characterAvatar} skinId={activeSkin} coins={walletCoins} streak={streak}
               badgeCount={badges.length}
-              plannerNotificationCount={notificationCounts.planner}
+              plannerOverdue={plannerOverdue}
               achievementsNotificationCount={notificationCounts.achievements}
               friendRequestsNotificationCount={notificationCounts.friendRequests}
               activeView={tab}
@@ -11854,6 +11943,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <div className="lumora-timer-value" style={S.timerDisplay}>
                   {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
                 </div>
+                {selectedTask&&<div id="lm-focus-next-task" className="lm-focus-next-task" title={selectedTask.title}>Next task · {selectedTask.title}</div>}
                 {otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)
                   ? <div className="lumora-timer-description" id="lumora-study-status" role="status">
                     {otherTabActive?"A session is running in another tab.":"Session saving is unavailable in this build."}
@@ -11874,7 +11964,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
               <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
                 onClick={startSession} disabled={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)}
-                aria-describedby={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)?"lumora-study-status":undefined}>
+                aria-describedby={otherTabActive||(!isIOSWebView&&!LAUNCH_SERVICES_ENABLED)?"lumora-study-status":selectedTask?"lm-focus-next-task":undefined}>
                 <span className="timer-state" key={timerStyle}>{timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}</span>
               </button>
               {timerStyle!=="pomodoro"&&<small style={{display:"block",textAlign:"center",fontSize:12,color:"var(--sg-theme-muted,#686069)"}}>Sessions save automatically at six hours.</small>}
@@ -11894,11 +11984,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {tab==="planner"&&(
             <div style={S.boardView} className="sg-view-anim lumora-planner-view" key="view-planner">
-              <div className="lumora-planner-heading">
-                <span>STUDY PLANNER</span>
-                <h2>Plan what comes next</h2>
-                <p>Keep assessments and study tasks together, then return to Focus when you're ready.</p>
-              </div>
+              <header className="lumora-planner-heading"><h1>Planner</h1></header>
               <ExamBanner exams={exams} subjects={subjects} loading={!prefsReady} error={assessmentError}
                 onEdit={index=>{setEditingAssessmentIndex(index);setShowExamModal(true);}}
                 onAdd={()=>{setEditingAssessmentIndex(null);setShowExamModal(true);}}

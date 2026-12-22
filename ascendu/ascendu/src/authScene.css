@@ -1,0 +1,190 @@
+.lm-auth-scene {
+  --lm-auth-ink: #fff8ee;
+  --lm-auth-muted: #e6ded1;
+  --lm-auth-ground: #12151e;
+  --lm-auth-accent: #c2dfd1;
+  --lm-auth-image: url('/backgrounds/midnight-study-mobile.webp');
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--lm-auth-ground);
+  color: var(--lm-auth-ink);
+}
+
+.lm-auth-scene[data-intent='signup'] {
+  --lm-auth-ground: #201910;
+  --lm-auth-accent: #f5cd9b;
+  --lm-auth-image: url('/backgrounds/study-corner-mobile.webp');
+}
+
+.lm-auth-scene::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 100%;
+  max-height: 100dvh;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, transparent 25%, color-mix(in srgb, var(--lm-auth-ground) 72%, transparent) 58%, var(--lm-auth-ground) 91%), var(--lm-auth-image);
+  background-size: cover;
+  background-position: center top;
+}
+
+@media (min-width: 700px) {
+  .lm-auth-scene { --lm-auth-image: url('/backgrounds/midnight-study.jpg'); }
+  .lm-auth-scene[data-intent='signup'] { --lm-auth-image: url('/backgrounds/study-corner.webp'); }
+  .lm-auth-scene::before { background-position: center 46%; }
+}
+
+.lm-auth-content {
+  width: min(100%, 360px);
+  min-width: 0;
+  align-self: center;
+  margin-block-start: auto;
+  padding-top: clamp(52px, 31svh, 330px);
+}
+.lm-auth-content h1 {
+  color: inherit;
+  font-size: clamp(26px, 6.5vw, 34px);
+  font-weight: 780;
+  line-height: 1.12;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+  margin: 10px 0 16px;
+}
+.lm-auth-content h1:focus { outline: none; }
+.lm-auth-mark { display: block; border-radius: 11px; }
+.lm-auth-back {
+  align-self: flex-start;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 100%;
+  border: 1px solid rgb(255 255 255 / .38);
+  background: rgb(20 20 20 / .72);
+  color: #fff;
+  font-size: 22px;
+  cursor: pointer;
+}
+.lm-auth-options,.lm-auth-form { display: grid; gap: 10px; }
+.lm-auth-option {
+  position: relative;
+  min-height: 50px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 680;
+  background: #fffaf2;
+  color: #201e1a;
+  cursor: pointer;
+}
+.lm-auth-option img { object-fit: contain; }
+.lm-auth-google { color: #1862c9; font-weight: 850; }
+.lm-auth-option.is-email {
+  border-color: rgb(255 255 255 / .28);
+  background: #292b30;
+  color: #fff;
+}
+.lm-auth-option.is-primary { background: var(--lm-auth-accent); color: #171e1a; }
+.lm-auth-option:disabled { opacity: .72; cursor: default; }
+.lm-auth-last-used {
+  position: absolute;
+  inset: -8px 10px auto auto;
+  border-radius: 12px;
+  padding: 2px 7px;
+  background: #35322b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.lm-auth-text-action,.lm-auth-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.lm-auth-switch { text-align: center; margin: 8px 0 0; color: var(--lm-auth-muted); font-size: 14px; }
+.lm-auth-switch .lm-auth-text-action { text-decoration: none; margin-inline-start: .45em; color: var(--lm-auth-ink); }
+.lm-auth-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; color: var(--lm-auth-muted); }
+.lm-auth-legal a { font-size: 12px; text-decoration: none; }
+.lm-auth-alert { margin: 0; color: #ffd0c5; font-size: 14px; line-height: 1.45; }
+.lm-auth-form .lm-auth-text-action { justify-self: start; }
+.lm-auth-form .lm-auth-form-switch { justify-self: center; text-decoration: none; }
+.lm-auth-email-review { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--lm-auth-muted); font-size: 14px; }
+.lm-auth-email-review span { overflow-wrap: anywhere; }
+.lm-auth-scene :is(button,a,input):focus-visible { outline: 2px solid #ffdb94; outline-offset: 3px; }
+
+.lm-credential-field { display: grid; gap: 5px; min-width: 0; margin-block: 2px; }
+.lm-credential-field label { font-size: 13px; font-weight: 650; }
+.lm-credential-field input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #79786d;
+  background: #fffdf8;
+  color: #201e1a;
+  font: inherit;
+  font-size: 16px;
+}
+.lm-credential-field input[aria-invalid='true'] { border-color: #b04138; }
+.lm-password-input { position: relative; }
+.lm-password-input input { padding-inline-end: 72px; }
+.lm-password-input button {
+  position: absolute;
+  inset: 2px 3px 2px auto;
+  min-width: 66px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #344637;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lm-password-input button:focus-visible { outline: 2px solid #385b49; outline-offset: -2px; }
+.lm-password-requirement { min-height: 1.4em; margin: 0; font-size: 13px; line-height: 1.4; }
+.lm-password-requirement[data-met='true'] { color: var(--sg-theme-accent-strong, #276044); }
+.lm-password-requirement[data-invalid='true'] { color: var(--lm-danger, #a43531); }
+.lm-auth-scene .lm-password-requirement[data-met='true'] { color: #c3ecd0; }
+.lm-auth-scene .lm-password-requirement[data-invalid='true'] { color: #ffd0c5; }
+.lm-auth-form.is-password .lm-password-input {
+  border-radius: 15px;
+  padding: 3px;
+  background: repeating-linear-gradient(90deg, #f7d8ad 0 3px, #c79863 3px 5px);
+}
+
+@media (max-height: 590px) {
+  .lm-auth-content { padding-top: clamp(12px, 15svh, 88px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled='true']) .lm-auth-option { transition: filter 120ms ease-out; }
+}
+
+.lm-auth-help { font-size: 14px; line-height: 1.45; color: var(--lm-auth-muted); margin: 0 0 12px; }
+.lm-auth-autofill-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.lm-auth-submit-note { min-height: 1lh; }
+.lm-auth-option:enabled:active { filter: brightness(.9); }

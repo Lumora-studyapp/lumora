@@ -82,8 +82,13 @@ export default function StudyProfile({
           </div>
           <DialogCloseButton aria-label="Close profile" onClick={onClose}/>
         </header>
-        <div className="sg-profile-content">
-          {loading&&<p role="status">Loading study stats…</p>}
+        <div className="sg-profile-content" data-owner={owner}>
+          {loading&&<>
+            <p role="status">Loading study stats…</p>
+            <div className="sg-profile-stats lm-profile-skeleton" aria-hidden="true">
+              {Array.from({length:owner?4:2},(_,index)=><div key={index}><i/><i/></div>)}
+            </div>
+          </>}
           {error&&<div role="alert">
             <p>Study stats could not be loaded.</p>
             <button type="button" className="sg-profile-retry" onClick={()=>setAttempt(value=>value+1)}>Try again</button>

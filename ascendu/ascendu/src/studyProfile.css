@@ -78,3 +78,15 @@
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+
+.sg-profile-content { min-height: 138px; box-sizing: border-box; }
+.sg-profile-content[data-owner='true'] { min-height: 220px; }
+.lm-profile-skeleton i {
+  display: block;
+  width: 65%;
+  height: 10px;
+  margin-block: 5px;
+  border-radius: 5px;
+  background: var(--sg-theme-border, #e4d7eb);
+}
+.lm-profile-skeleton i:last-child { width: 40%; height: 14px; }

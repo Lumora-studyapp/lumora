@@ -22,3 +22,15 @@
 
 .sg-stats-legend i[data-level="1"]{background:color-mix(in srgb,var(--stats-accent) 16%,var(--sg-theme-neutral,#fff))}.sg-stats-legend i[data-level="2"]{background:color-mix(in srgb,var(--stats-accent) 30%,var(--sg-theme-neutral,#fff))}.sg-stats-legend i[data-level="3"]{background:color-mix(in srgb,var(--stats-accent) 65%,var(--sg-theme-neutral,#fff))}.sg-stats-legend i[data-level="4"]{background:var(--stats-accent)}
 .sg-stats-card h2,.sg-stats-card h3,.sg-stats-card p{overflow-wrap:anywhere}
+
+.sg-stats-dashboard .lm-stats-pending { min-height: 198px; box-sizing: border-box; }
+.lm-stats-skeleton { display: grid; gap: 10px; margin-top: 16px; }
+.lm-stats-skeleton i {
+  display: block;
+  height: 11px;
+  width: 65%;
+  border-radius: 6px;
+  background: var(--sg-theme-border, #e4d7eb);
+}
+.lm-stats-skeleton i:nth-child(2) { width: 35%; height: 34px; }
+.lm-stats-skeleton i:last-child { width: 95%; }

@@ -14,7 +14,7 @@ const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.mem
 const pairId = (a, b) => [a, b].sort().join("__");
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-const { isAgeEligible, isAdultForAdvertising } = require("./accountEligibility.cjs");
+const { isAgeEligible, eligibilityForAgeInput } = require("./accountEligibility.cjs");
 
 function blockRef(db, owner, target) {
   return db.collection("launch_blocks").doc(owner).collection("blocked").doc(target);
@@ -105,14 +105,15 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
     confirmLaunchAge: onCall(async request => {
       const uid = request.auth?.uid;
       if (!uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
-      if (!isAgeEligible(request.data?.birthDate)) throw new HttpsError("failed-precondition", "This account cannot continue. You can still request account deletion or contact support.");
+      const eligibility = eligibilityForAgeInput(request.data);
+      if (!eligibility.eligible) throw new HttpsError("failed-precondition", "This account cannot continue. You can still request account deletion or contact support.");
       await db.runTransaction(async tx => {
         await assertAccountActive(db, uid, tx);
         const ref = accounts.doc(uid);
         const previous = await tx.get(ref);
         if (previous.get('eligible') === true) return;
         tx.set(ref, { eligible: true, ...(typeof previous.get('adsAdultEligible') === 'boolean' ? {} : {
-          adsAdultEligible:isAdultForAdvertising(request.data.birthDate), adsAgeCheckedAt:Date.now(),
+          adsAdultEligible:eligibility.adsAdultEligible, adsAgeCheckedAt:Date.now(),
         }) }, { merge: true });
       });
       return { ok: true };

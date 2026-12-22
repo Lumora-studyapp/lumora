@@ -653,3 +653,70 @@ html[data-animation-disabled="true"] .lm-disclosure-reveal { transition: none !i
     transform: scale(.98);
   }
 }
+
+.sg-shell .lumora-planner-heading h1 {
+  margin: 0;
+  font-size: 25px;
+  line-height: 1.2;
+}
+.lumora-timer-copy { min-width: 0; max-width: 100%; }
+.lm-focus-next-task {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 13px;
+  color: var(--lm-muted);
+}
+.sg-shell .sg-task-dropdown-option { min-height: 48px; }
+.sg-shell .sg-task-dropdown-option[aria-selected="true"] { font-weight: inherit; }
+.lm-menu-row .lm-menu-expand {
+  width: 8px;
+  height: 8px;
+  margin-inline: 4px;
+  border-right: 2px solid var(--lm-muted);
+  border-bottom: 2px solid var(--lm-muted);
+  transform: rotate(45deg) translateY(-2px);
+}
+.lm-menu-row[aria-expanded="true"] .lm-menu-expand { transform: rotate(225deg) translateY(-2px); }
+.sg-shell .lm-segmented > button { min-height: 48px; position: relative; }
+.sg-shell .lm-segmented > button[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  inset: auto calc(50% - 10px) 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sg-main-menu-sheet .lm-menu-row:hover { background: var(--lm-selected); }
+}
+.sg-main-menu-sheet .lm-menu-row:active { background: var(--lm-selected); }
+
+.lm-task-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.lm-assessment-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+}
+.lm-assessment-heading h2 { margin: 0; font-size: 15px; color: var(--lm-text); }
+
+.lm-overdue-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #c43d3b;
+}
+[data-theme="dark"] .lm-overdue-dot { background: #ff807a; }
+.lm-header-overdue {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  box-shadow: 0 0 0 2px var(--lm-surface);
+}

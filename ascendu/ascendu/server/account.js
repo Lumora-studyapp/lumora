@@ -1,4 +1,4 @@
-import { isAgeEligible, isAdultForAdvertising } from '../functions/accountEligibility.cjs';
+import { eligibilityForAgeInput } from '../functions/accountEligibility.cjs';
 
 export class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -8,7 +8,8 @@ export async function resolveAccount(db, identity, input) {
   const { uid, email } = identity;
   const action = input?.action;
   if (!['status', 'confirmAge', 'claimUsername'].includes(action)) throw new AccountError(400, 'Unknown account action.');
-  if (action === 'confirmAge' && !isAgeEligible(input.birthDate)) throw new AccountError(422, 'This account cannot continue. Contact Lumora support for help.');
+  const eligibility = action === 'confirmAge' ? eligibilityForAgeInput(input) : null;
+  if (eligibility && !eligibility.eligible) throw new AccountError(422, 'This account cannot continue. Contact Lumora support for help.');
   const requested = typeof input.username === 'string' ? input.username.trim().normalize('NFC').toLowerCase() : '';
   if (action === 'claimUsername' && (!/^[a-z0-9_]{2,20}$/.test(requested) || /(?:fuck|shit|bitch|nigg|cunt)/.test(requested))) {
     throw new AccountError(400, 'Choose a username with 2–20 letters, numbers, or underscores.');
@@ -21,7 +22,7 @@ export async function resolveAccount(db, identity, input) {
     if (action === 'confirmAge') {
       if (state.get('eligible') === true) return { ok: true };
       tx.set(account, { eligible: true, ...(typeof state.get('adsAdultEligible') === 'boolean' ? {} : {
-        adsAdultEligible: isAdultForAdvertising(input.birthDate), adsAgeCheckedAt: Date.now(),
+        adsAdultEligible: eligibility.adsAdultEligible, adsAgeCheckedAt: Date.now(),
       }) }, { merge: true });
       return { ok: true };
     }

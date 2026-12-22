@@ -79,6 +79,39 @@ export function createSoundEffects(getContext=()=>{
       return true;
     }catch{stop();return false;}
   };
-  return {configure,unlock,play,stop};
+  let lastTick = -Infinity;
+  const tick = () => {
+    if (!preferences.enabled || !preferences.volume) return;
+    unlock();
+    if (!master || context.state !== 'running') return;
+    const now = context.currentTime;
+    if (now - lastTick < .06 || activeClip || activeUntil > now) return;
+    lastTick = now;
+    try {
+      const oscillator = context.createOscillator();
+      const envelope = context.createGain();
+      oscillator.frequency.setValueAtTime(510, now);
+      oscillator.frequency.exponentialRampToValueAtTime(250, now + .025);
+      envelope.gain.setValueAtTime(.0001, now);
+      envelope.gain.exponentialRampToValueAtTime(.075, now + .004);
+      envelope.gain.exponentialRampToValueAtTime(.0001, now + .035);
+      oscillator.connect(envelope);
+      envelope.connect(master);
+      nodes.add(oscillator);
+      oscillator.onended = () => { nodes.delete(oscillator); oscillator.disconnect(); envelope.disconnect(); };
+      oscillator.start(now);
+      oscillator.stop(now + .038);
+    } catch { /* A device without available audio can still use the ruler. */ }
+  };
+
+  const close = () => {
+    stop();
+    if (context && context.state !== 'closed') context.close()?.catch(()=>{});
+    context = null;
+    master = null;
+    activeUntil = 0;
+    lastTick = -Infinity;
+  };
+  return {configure,unlock,play,stop,tick,close};
 }
 export const soundEffects=createSoundEffects();

@@ -174,6 +174,27 @@ test('onboarding age is saved once and older or missing results never enable ads
   assert.equal('birthDate' in account, false);
 });
 
+test('whole-number age checks preserve the eligibility thresholds and store only results', async () => {
+  const db = fakeDb({});
+  const verify = (uid, input) => resolveAccount(db, {uid}, {action:'confirmAge', ...input});
+  for (const invalid of [{age:12}, {age:17.5}, {age:'18'}, {age:null}, {age:-1}, {age:126}, {age:18,birthDate:'2000-01-01'}]) {
+    await assert.rejects(verify('invalid', invalid), error => error.status === 422);
+  }
+  assert.equal(db.records.has('launch_accounts/invalid'), false);
+
+  for (const age of [13, 17, 18]) {
+    const uid = 'age-' + age;
+    await verify(uid, {age});
+    const record = db.records.get('launch_accounts/' + uid);
+    assert.equal(record.eligible, true);
+    assert.equal(record.adsAdultEligible, age >= 18);
+    assert.equal('age' in record, false);
+    assert.equal('birthDate' in record, false);
+    await verify(uid, {age:25});
+    assert.equal(db.records.get('launch_accounts/' + uid).adsAdultEligible, age >= 18);
+  }
+});
+
 test('the signed dashboard verification claim can confirm setup without accessing a wallet',async()=>{
   const env={LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
   const event={claimId:'lumora-ssv-verification',transactionId:'dashboard-probe',timestamp:day,rewardCoins:50,adUnit:'1234567890'};

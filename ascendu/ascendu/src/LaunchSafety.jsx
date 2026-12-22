@@ -1,5 +1,7 @@
 import { accountRequest } from "./accountApi.js";
-import { useEffect, useState } from "react";
+import AgeRuler from "./AgeRuler.jsx";
+import { createSoundEffects } from "./soundEffects.js";
+import { useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "./firebase.js";
@@ -11,13 +13,6 @@ export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revisi
 export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
-export function eligibleBirthDate(value, now = new Date()) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return false;
-  const date = new Date(value + "T00:00:00Z");
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
-  return value >= "1900-01-01" && value <= String(now.getUTCFullYear() - 13).padStart(4, "0") + now.toISOString().slice(4, 10);
-}
-
 export async function launchCall(name, data = {}) {
   try {
     if (!LAUNCH_SERVICES_ENABLED) return {ok:false,error:"This feature is temporarily unavailable."};
@@ -28,47 +23,61 @@ export async function launchCall(name, data = {}) {
   }
 }
 
-function AgeField({ value, onChange }) {
-  return <label className="launch-age-field">
-    Date of birth
-    <input type="date" autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
-    <small>Lumora uses this to check eligibility and saves only the result.</small>
-  </label>;
-}
-
-export function OnboardingAgeStep({ onVerified, onSignOut }) {
-  const [birthDate, setBirthDate] = useState("");
+export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
+  const [age, setAge] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [sounds] = useState(createSoundEffects);
+  const submitting = useRef(false);
+  useEffect(() => () => sounds.close(), [sounds]);
 
   async function submit(event) {
     event.preventDefault();
-    if (!eligibleBirthDate(birthDate)) {
-      setBirthDate("");
-      setError("This account cannot continue. You can still request account deletion or contact support.");
-      return;
-    }
+    if (age === null || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
-    const result = await accountRequest(auth.currentUser, "confirmAge", { birthDate }).catch(error => ({ok:false,error:error.message}));
-    setBirthDate("");
-    if (result.ok) onVerified();
-    else setError(result.error);
-    setBusy(false);
+    const owner = auth.currentUser;
+    try {
+      await accountRequest(owner, "confirmAge", {age});
+      if (auth.currentUser?.uid === owner?.uid) onVerified();
+    } catch (failure) {
+      if (auth.currentUser?.uid === owner?.uid) setError(failure.message);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   }
 
-  return <main className="launch-page launch-age-page"><form className="launch-card launch-age-card" onSubmit={submit}>
-    <h1>Set up your Lumora account</h1>
-    <AgeField value={birthDate} onChange={setBirthDate} />
-    {error && <p role="alert">{error}</p>}
-    <button type="submit" className="launch-age-continue" disabled={!birthDate || busy}>{busy ? "Checking…" : "Continue"}</button>
-    <nav className="launch-legal" aria-label="Account options">
-      <a href={privacyPath()}>Privacy policy</a>
-      <a href={deletionPath()}>Delete account</a>
-      <a href="mailto:lumora.studyapp@gmail.com">Support</a>
-    </nav>
-    <button type="button" className="launch-age-signout" onClick={onSignOut}>Sign out</button>
-  </form></main>;
+  return <main className="lm-age-screen" data-motion={motionDisabled?"off":"on"}>
+    <form className="lm-age-form" onSubmit={submit} aria-labelledby="lumora-age-title">
+      <header>
+        <h1 id="lumora-age-title">How old are you?</h1>
+        <p>Lumora uses your age to check eligibility and saves only the results.</p>
+      </header>
+      <AgeRuler age={age} disabled={busy} onChange={next=>{setAge(next);setError("");}}
+        onStart={()=>{if(!muted)sounds.unlock();}} onTick={()=>{if(!muted)sounds.tick();}}/>
+      <div className="lm-age-note">{error
+        ? <p role="alert">{error}</p>
+        : age===null&&<p>Drag the scale to select your age.</p>}
+      </div>
+      <footer>
+        <button type="submit" className="lm-age-continue" disabled={age===null||busy} aria-busy={busy}>
+          {busy?"Checking…":"Continue"}
+        </button>
+        <div className="lm-age-actions">
+          <button type="button" aria-pressed={!muted} onClick={()=>{sounds.stop();setMuted(value=>!value);}}>Sound {muted?"off":"on"}</button>
+          <button type="button" disabled={busy} onClick={onSignOut}>Sign out</button>
+        </div>
+        <nav className="lm-age-actions" aria-label="Account options">
+          <a href={privacyPath()}>Privacy policy</a>
+          <a href={deletionPath()}>Delete account</a>
+          <a href="mailto:lumora.studyapp@gmail.com">Support</a>
+        </nav>
+      </footer>
+    </form>
+  </main>;
 }
 
 export function CommunityRules() {

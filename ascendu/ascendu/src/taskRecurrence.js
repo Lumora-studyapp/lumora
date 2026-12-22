@@ -21,6 +21,11 @@ function dateNumber(key) {
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0,10) === key ? timestamp : NaN;
 }
 
+export function hasOverdueTasks(tasks, today = localTaskDate()) {
+  const day = dateNumber(today);
+  return tasks.some(task => task && !task.completed && dateNumber(task.dueDate) < day);
+}
+
 export function getDueSoonTasks(tasks, today) {
   const windowEnd = dateNumber(today) + 7 * 86400000;
   return tasks

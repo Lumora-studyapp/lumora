@@ -10,4 +10,18 @@ function isAdultForAdvertising(value, now = new Date()) {
   return isAgeEligible(value, now) && value <= String(now.getUTCFullYear() - 18) + now.toISOString().slice(4, 10);
 }
 
-module.exports = { isAgeEligible, isAdultForAdvertising };
+function eligibilityForAgeInput(input, now = new Date()) {
+  if (Object.prototype.hasOwnProperty.call(input || {}, "age")) {
+    const { age } = input;
+    const valid = !Object.prototype.hasOwnProperty.call(input, "birthDate") &&
+      Number.isInteger(age) && age >= 0 && age <= 125;
+    return { eligible: valid && age >= 13, adsAdultEligible: valid && age >= 18 };
+  }
+  const birthDate = input?.birthDate;
+  return {
+    eligible: isAgeEligible(birthDate, now),
+    adsAdultEligible: isAdultForAdvertising(birthDate, now),
+  };
+}
+
+module.exports = { isAgeEligible, isAdultForAdvertising, eligibilityForAgeInput };
