@@ -1,5 +1,5 @@
 import SlideOut from "./SlideOut.jsx";
-import { AuthScene, PasswordField } from "./AuthScene.jsx";
+import { AuthMethodIcon, AuthScene, PasswordField } from "./AuthScene.jsx";
 import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
 import MenuIcon from "./MenuIcon.jsx";
 import UI_POLISH_CSS from "./uiPolish.css?raw";
@@ -6789,18 +6789,18 @@ function AccountPanel({ user, admin, onClose, onBack }) {
                 Pair more ways to sign in without creating a separate Lumora profile.
               </div>
               <div style={ap.linkedMethods} aria-label="Currently linked sign-in methods">
-                {providerLinked("google.com")&&<span style={ap.linkedMethod}>G&nbsp; Google ✓</span>}
-                {providerLinked("apple.com")&&<span style={ap.linkedMethod}>&nbsp; Apple ✓</span>}
-                {hasPasswordProvider&&<span style={ap.linkedMethod}>✉&nbsp; Email ✓</span>}
+                {providerLinked("google.com")&&<span style={ap.linkedMethod}><AuthMethodIcon method="google"/>Google ✓</span>}
+                {providerLinked("apple.com")&&<span style={ap.linkedMethod}><AuthMethodIcon method="apple"/>Apple ✓</span>}
+                {hasPasswordProvider&&<span style={ap.linkedMethod}><AuthMethodIcon method="email"/>Email ✓</span>}
               </div>
               {linkMsg && <div style={{...ap.msg,color:linkMsg.type==="ok"?"var(--sg-theme-accent-strong,#2D6A4F)":"#D9534F"}}>{linkMsg.text}</div>}
               {!providerLinked("google.com")&&<button style={{...ap.providerBtn,opacity:linkBusy?0.6:1}}
                 disabled={!!linkBusy} onClick={()=>linkSocial("google")}>
-                <span style={ap.providerIcon}>G</span><span>{linkBusy==="google"?"Linking Google…":"Link Google account"}</span>
+                <AuthMethodIcon method="google"/><span>{linkBusy==="google"?"Linking Google…":"Link Google account"}</span>
               </button>}
               {APPLE_SIGN_IN_ENABLED&&!providerLinked("apple.com")&&<button style={{...ap.providerBtn,...ap.appleProviderBtn,opacity:linkBusy?0.6:1}}
                 disabled={!!linkBusy} onClick={()=>linkSocial("apple")}>
-                <span style={ap.providerIcon}></span><span>{linkBusy==="apple"?"Linking Apple…":"Link Apple account"}</span>
+                <AuthMethodIcon method="apple"/><span>{linkBusy==="apple"?"Linking Apple…":"Link Apple account"}</span>
               </button>}
               {!hasPasswordProvider&&<div style={ap.emailLinkBox}>
                 <div style={ap.emailLinkTitle}>Add email and password</div>
@@ -6884,10 +6884,9 @@ const ap = {
   msg:{fontSize:12.5,fontWeight:600,margin:"2px 2px 10px"},
   saveBtn:{display:"block",width:"100%",padding:"12px 0",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",cursor:"pointer",marginTop:3},
   linkedMethods:{display:"flex",flexWrap:"wrap",gap:7,marginBottom:11},
-  linkedMethod:{display:"inline-flex",alignItems:"center",padding:"6px 9px",borderRadius:999,background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:11,fontWeight:750},
+  linkedMethod:{display:"inline-flex",alignItems:"center",gap:5,padding:"6px 9px",borderRadius:999,background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:11,fontWeight:750},
   providerBtn:{display:"flex",alignItems:"center",justifyContent:"center",gap:9,width:"100%",padding:"11px 12px",marginTop:8,border:"1.5px solid var(--sg-theme-border,#DDE5DB)",borderRadius:12,background:"var(--sg-theme-panel-solid,#fff)",color:"var(--sg-theme-text,#26362D)",fontSize:13.5,fontWeight:700,cursor:"pointer"},
   appleProviderBtn:{background:"#1F2421",borderColor:"#1F2421",color:"#fff"},
-  providerIcon:{display:"inline-grid",placeItems:"center",width:20,fontSize:16,fontWeight:800,lineHeight:1},
   emailLinkBox:{marginTop:10,paddingTop:12,borderTop:"1px solid var(--sg-theme-border,#E0E8DC)"},
   emailLinkTitle:{fontSize:12.5,fontWeight:750,color:"var(--sg-theme-text,#33463A)",marginBottom:9},
   allLinked:{padding:"10px 12px",borderRadius:11,background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:12,fontWeight:700,textAlign:"center"},
@@ -7902,7 +7901,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
     const result=await run(task.id,()=>onDelete(task.id));
     if(result?.ok){setDeleting(null);setEditing(null);}
   };
-  const viewTabs=<div style={taskStyles.viewTabs} role="group" aria-label="Task date view">
+  const viewTabs=<div className="lm-segmented" style={taskStyles.viewTabs} role="group" aria-label="Task date view">
     {[["today","Today"],["upcoming","Upcoming"],["completed","Completed"]].map(([id,label])=>
       <button key={id} type="button" aria-pressed={taskView===id} style={{...taskStyles.viewTab,...(taskView===id?taskStyles.viewTabActive:{})}}
         onClick={()=>{setTaskView(id);setEditing(null);setDeleting(null);}}>{label}</button>)}
@@ -8046,9 +8045,9 @@ const taskStyles={
   filterMenu:{position:"absolute",zIndex:12,top:"calc(100% + 5px)",right:0,width:170,maxHeight:210,overflowY:"auto",padding:5,border:"1px solid var(--sg-theme-border,#DDE5DA)",borderRadius:12,background:"var(--sg-theme-panel-solid,#fff)",boxShadow:"0 8px 22px var(--sg-theme-shadow,rgba(25,45,31,.14))"},
   filterOption:{display:"block",width:"100%",border:0,borderRadius:8,background:"transparent",color:"var(--sg-theme-text,#34453B)",padding:"8px 9px",fontSize:11.5,fontWeight:650,textAlign:"left",cursor:"pointer"},
   filterOptionActive:{background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)"},
-  viewTabs:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:0,overflow:"hidden",border:"1px solid var(--sg-theme-border,#DDE5DA)",borderRadius:10,margin:"0 0 8px",background:"transparent"},
-  viewTab:{minHeight:32,border:0,borderRadius:9,background:"transparent",color:"var(--sg-theme-muted,#788177)",fontSize:11,fontWeight:700,cursor:"pointer"},
-  viewTabActive:{background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)"},
+  viewTabs:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",margin:"0 0 8px"},
+  viewTab:{border:0,background:"transparent",color:"var(--lm-muted)",fontSize:12,fontWeight:650,cursor:"pointer"},
+  viewTabActive:{color:"var(--lm-accent-text)"},
   form:{padding:"2px 0 9px",borderBottom:"1px solid #EDF1EB"},
   primary:{background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff"},
   secondary:{background:"#EEF2ED",color:"#69756C"},
@@ -8915,12 +8914,17 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   if(mode==="apple"){
     return <AuthScene {...scene} title={emailSignup?"Sign up with Apple":"Continue with Apple"} onBack={()=>moveTo("methods")}>
-      <p className="lm-auth-help">If you already use Lumora with another method, sign in that way first. You can link Apple in Account settings.</p>
-      {alert}
-      <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
-        aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
-        <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
-      </button>
+      {APPLE_SIGN_IN_ENABLED ? <>
+        <p className="lm-auth-help">If you already use Lumora with another method, sign in that way first. You can link Apple in Account settings.</p>
+        {alert}
+        <button type="button" className="lumora-apple-button" onClick={()=>socialSignIn("apple")} disabled={loading}
+          aria-label={loading?"Connecting to Apple":"Continue with Apple"} aria-busy={loading}>
+          <img src="/auth/continue-with-apple.png" width="240" height="44" alt=""/>
+        </button>
+      </> : <>
+        <p className="lm-auth-help" role="status">Apple sign-in requires a signed iPhone build. In this preview, you can use Google or email.</p>
+        <button type="button" className="lm-auth-option is-email" onClick={()=>moveTo("methods")}>Choose another method</button>
+      </>}
     </AuthScene>;
   }
 
@@ -8933,15 +8937,15 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
       onBack={mode==="methods"?onBack:()=>moveTo(mode==="password"?"email":"methods")}>
       {mode==="methods" ? <>
         <div className="lm-auth-options">
-          {APPLE_SIGN_IN_ENABLED&&<button type="button" className="lm-auth-option" onClick={()=>moveTo("apple")} disabled={loading}>
-            <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/>{verb} with Apple{badge("apple")}
+          {(isIOSWebView||APPLE_SIGN_IN_ENABLED)&&<button type="button" className="lm-auth-option" onClick={()=>moveTo("apple")} disabled={loading}>
+            <AuthMethodIcon method="apple"/>{verb} with Apple{badge("apple")}
           </button>}
           <button type="button" className="lm-auth-option" onClick={()=>socialSignIn("google")} disabled={loading} aria-busy={busyProvider==="google"}>
-            <span className="lumora-provider-icon lm-auth-google" aria-hidden="true">G</span>
+            <AuthMethodIcon method="google"/>
             {busyProvider==="google"?"Connecting to Google…":`${verb} with Google`}{badge("google")}
           </button>
           <button type="button" className="lm-auth-option is-email" onClick={()=>moveTo("email")} disabled={loading}>
-            Continue with email{badge("email")}
+            <AuthMethodIcon method="email"/>Continue with email{badge("email")}
           </button>
           {alert}
         </div>
@@ -9012,12 +9016,12 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         <div className="lumora-auth-divider">or link with</div>
         <button type="button" className="lumora-auth-provider" onClick={()=>socialSignIn("google")}
           disabled={loading||providerLinked("google.com")}>
-          <span className="lumora-provider-icon" aria-hidden="true">G</span>
+          <AuthMethodIcon method="google"/>
           <span>{providerLinked("google.com")?"Google linked":busyProvider==="google"?"Linking Google…":"Link Google account"}</span>
         </button>
         {isLinkFlow&&APPLE_SIGN_IN_ENABLED&&<button type="button" className="lumora-auth-provider is-apple"
           onClick={()=>socialSignIn("apple")} disabled={loading||providerLinked("apple.com")}>
-          <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/><span>{providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}</span>
+          <AuthMethodIcon method="apple"/><span>{providerLinked("apple.com")?"Apple linked":busyProvider==="apple"?"Linking Apple…":"Link Apple account"}</span>
         </button>}
         {isLinkFlow&&onDone&&<button type="button" className="lumora-auth-footer-link is-auth-primary-link"
           onClick={onDone} disabled={loading}>Done — continue to Lumora</button>}
@@ -9331,7 +9335,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
             : <button type="button" disabled={busy} onClick={()=>change("leave")}>Leave group</button>}
         </div>
       </details>
-      <div style={S.toggleRow}>
+      <div className="lm-segmented" role="group" aria-label="Leaderboard period" style={S.toggleRow}>
         {[["weekly","This week"],["allTime","All time"],["past","Past weeks"]].map(([id,title])=>
           <button type="button" key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}} aria-pressed={view===id}
             onClick={()=>{setView(id);if(id==="past")setWeekOffset(1);}}>{title}</button>)}
@@ -10138,7 +10142,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const loginStageImage=getCharacterProgressionImage(loginSkin,durationStageIndex);
   const selectedTask=tasks.find(task=>task.id===selectedTaskId&&!task.completed)||null;
 
-  const dueSoon=useMemo(()=>getDueSoonTasks(tasks,plannerDay),[tasks,plannerDay]);
+  const focusDeadline=useMemo(()=>getDueSoonTasks(tasks,plannerDay)[0],[tasks,plannerDay]);
+  const focusDeadlineDays=focusDeadline ? assessmentDayNumber(focusDeadline.dueDate)-assessmentDayNumber(plannerDay) : null;
 
   const cacheTasks=useCallback((next,userKey=user)=>{
     setTasks(previous=>{
@@ -11876,19 +11881,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   onRemoveSubject={item=>setSubjectDialog({page:"edit",subject:item,confirmRemove:true})}
                   onWeeklyTargets={()=>setSubjectDialog({page:"targets"})}/>
                 {timerStyle==="pomodoro"&&<PomodoroSettings pomodoro={pomodoro} onChange={setPomodoroConfig}/>}
-                {dueSoon.length>0&&<section className="lm-due-soon" aria-labelledby="lm-due-soon-title">
-                  <header>
-                    <h2 id="lm-due-soon-title">Due soon</h2>
-                    <button type="button" className="lm-picker-tool" onClick={()=>setTab("planner")}>View Planner</button>
-                  </header>
-                  <ul>{dueSoon.map(task=><li key={task.id}>
-                    <span>{task.title}</span>
-                    <time dateTime={task.dueDate} data-overdue={task.dueDate<plannerDay}>
-                      {task.dueDate<plannerDay?"Overdue":task.dueDate===plannerDay?"Today":formatAssessmentDate(task.dueDate,true)}
-                    </time>
-                  </li>)}</ul>
-                </section>}
-
               </div>
 
               {/* ── Focus center: tree preview, today total, timer, duration, plant ── */}
@@ -11907,6 +11899,21 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                     )}
                   </div>
                 </div>
+
+                {focusDeadline&&<button type="button" className="lm-focus-deadline" onClick={()=>setTab("planner")}
+                  aria-label={`Open Planner: ${focusDeadline.title}, ${focusDeadlineDays<0?"overdue":`due ${formatAssessmentDate(focusDeadline.dueDate)}`}`}>
+                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <rect x="3" y="4.75" width="14" height="12.25" rx="2"/>
+                    <path d="M6.5 3v3.5m7-3.5v3.5M3 8.75h14"/>
+                  </svg>
+                  <span>{focusDeadline.title}</span>
+                  <time dateTime={focusDeadline.dueDate} data-overdue={focusDeadlineDays<0}>
+                    {focusDeadlineDays<0?"Overdue":focusDeadlineDays===0?"Due today":focusDeadlineDays===1?"Tomorrow":formatAssessmentDate(focusDeadline.dueDate,true)}
+                  </time>
+                  <svg className="lm-focus-deadline-arrow" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m4.5 2.5 3.5 3.5-3.5 3.5"/>
+                  </svg>
+                </button>}
 
                 {/* A calm, static learner stage keeps the focus tab distinct from StudyGrove. */}
                 <div className="lumora-learner-stage">
@@ -12080,7 +12087,7 @@ const S = {
   weekNavCenter:{minWidth:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.1},
   weekNavLabel:{fontSize:13.5,fontWeight:750,color:"#263C2E",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"},
   weekNavRange:{fontSize:9.5,fontWeight:600,color:"#879289",marginTop:3},
-  toggleRow:{display:"flex",gap:3,marginBottom:14,background:"var(--sg-theme-control-track,#EAF0E8)",borderRadius:12,padding:3},
+  toggleRow:{display:"flex",gap:3,marginBottom:14},
   toggleBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:9,fontSize:13,fontWeight:600,color:"var(--sg-theme-muted,#8A968A)",cursor:"pointer",transition:"all 0.2s"},
   toggleBtnActive:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:700,boxShadow:"0 1px 4px rgba(0,0,0,0.10)"},
   boardRow:{display:"flex",alignItems:"center",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,padding:"12px 14px",marginBottom:8,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},

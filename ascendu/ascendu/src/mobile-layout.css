@@ -172,6 +172,7 @@ body { margin: 0; }
   display: inline-grid;
   place-items: center;
   flex: 0 0 16px;
+  width: 16px;
   height: 16px;
   line-height: 1;
 }

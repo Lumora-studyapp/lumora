@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {resolveAccount} from '../server/account.js';
 import {selectMonetizationConfig, revenueCatId} from './monetizationConfig.js';
-import {customerHasPremium, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
+import {customerHasPremium, matchingStorePlan, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
 import {reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 import {adultForAds, billingCustomerId, creditVerifiedReward, readRevenueCatPremium, resolveMonetization, subscriptionAccess, verifyAdMobCallback} from '../server/monetization.js';
 
@@ -59,6 +59,22 @@ test('only monthly and annual store packages show localized store prices',()=>{
   assert.equal(customerHasPremium({entitlements:{active:{lumora_premium:{isActive:true,verification:'VERIFIED'}}}}),true);
   assert.equal(purchaseMessage({code:'1'}, {PURCHASE_CANCELLED_ERROR:'1',PAYMENT_PENDING_ERROR:'20'}),'Purchase cancelled.');
   assert.match(purchaseMessage({code:'20'}, {PURCHASE_CANCELLED_ERROR:'1',PAYMENT_PENDING_ERROR:'20'}),/pending/);
+});
+
+test('checkout requires the same RevenueCat offering, package, product and price displayed to the user',()=>{
+  const offering = {identifier:'default', monthly:{
+    identifier:'$rc_monthly', product:{identifier:'monthly_us', priceString:'$9.99', price:9.99, currencyCode:'USD'},
+  }};
+  const [displayed] = plansFromOffering(offering);
+  const current = structuredClone(offering);
+  assert.equal(matchingStorePlan(displayed,plansFromOffering(current)[0]),true);
+  assert.equal(matchingStorePlan(displayed,plansFromOffering({identifier:'default'})[0]),false);
+  assert.equal(matchingStorePlan(displayed,plansFromOffering({...current,identifier:'different'})[0]),false);
+  current.monthly.product.price = 10.99;
+  current.monthly.product.priceString = '$10.99';
+  assert.equal(matchingStorePlan(displayed,plansFromOffering(current)[0]),false);
+  current.monthly.product = {...offering.monthly.product, identifier:'monthly_replacement'};
+  assert.equal(matchingStorePlan(displayed,plansFromOffering(current)[0]),false);
 });
 
 test('RevenueCat authoritative access respects cancellation, expiry, refunds and the exact entitlement',()=>{

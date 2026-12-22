@@ -1,6 +1,15 @@
 import {useEffect, useId, useRef, useState} from 'react';
 import './authScene.css';
 
+export function AuthMethodIcon({method}) {
+  if (method === 'google') return <img className="lumora-provider-icon" src="/auth/google-mark.svg" alt="" width="16" height="16"/>;
+  if (method === 'apple') return <span className="lumora-provider-icon lumora-provider-apple" aria-hidden="true"/>;
+  return <svg className="lumora-provider-icon" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <rect x="2.75" y="4.25" width="14.5" height="11.5" rx="2"/>
+    <path d="m3.25 6 6.75 5 6.75-5" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+}
+
 export function AuthScene({signup = false, title, logo, onBack, busy, children, footer}) {
   const heading = useRef(null);
   const titleId = useId();

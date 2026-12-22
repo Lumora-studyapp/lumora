@@ -90,7 +90,6 @@
   cursor: pointer;
 }
 .lm-auth-option img { object-fit: contain; }
-.lm-auth-google { color: #1862c9; font-weight: 850; }
 .lm-auth-option.is-email {
   border-color: rgb(255 255 255 / .28);
   background: #292b30;

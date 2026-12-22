@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
 import {loadMonetizationConfig, BONUS_COINS} from './monetizationConfig.js';
-import {billingOperation, customerHasPremium, logoutBilling, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
+import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
 import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, refreshAdConsent, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 
 const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], working:false, loading:true, message:''});
@@ -77,7 +77,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
         const offering = (await Purchases.getOfferings()).current;
         safeSet(owner, {plans:plansFromOffering(offering)});
       }
-    }).catch(() => { if (loadPlans) safeSet(owner, {message:'Subscription plans are currently unavailable. Try again.'}); });
+    }).catch(() => { if (loadPlans) safeSet(owner, {plans:[]}); });
   }
 
   useEffect(() => {
@@ -133,13 +133,13 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       window.removeEventListener('online', onVisible); if (removeListener) void removeListener().catch(() => {}); };
   }, [uid]);
 
-  async function storeAction(action, planId) {
+  async function storeAction(action, displayedPlan) {
     const config = stateRef.current.uid === uid ? stateRef.current.config : null;
     if (!config?.apiKey || working.current || !active(uid) || !canShow(uid) || adsBusy()) return;
     working.current = true;
     safeSet(uid, {working:true, message:''});
     try {
-      const isPurchase = action === 'purchase' || action === 'paywall';
+      const isPurchase = action === 'purchase';
       const status = await verifyStatus(uid, config);
       if (isPurchase && config.mode === 'production' && (!config.productionPurchases || !status?.purchasesEnabled || !status.premium)) {
         safeSet(uid, {message:'Purchases are currently unavailable.'}); return;
@@ -155,9 +155,15 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
         if (!canShow(uid)) return;
         try {
           if (action === 'purchase') {
-            const latest = (await Purchases.getOfferings()).current;
-            const plan = plansFromOffering(latest).find(item => item.id === planId);
-            if (!plan) throw new Error('Subscription plan unavailable.');
+            const plans = plansFromOffering((await Purchases.getOfferings()).current);
+            const plan = plans.find(item => item.id === displayedPlan?.id);
+            safeSet(uid, {plans});
+            if (!matchingStorePlan(displayedPlan, plan)) {
+              message = plan
+                ? 'The store updated this plan. Review the current price before continuing.'
+                : 'That plan is no longer available. Check the available plans.';
+              return;
+            }
             if (!canShow(uid)) return;
             const result = await Purchases.purchasePackage({aPackage:plan.pkg});
             safeSet(uid, {customerInfo:result.customerInfo});
@@ -170,12 +176,6 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
             const {RevenueCatUI} = await import('@revenuecat/purchases-capacitor-ui');
             if (!canShow(uid)) return;
             await RevenueCatUI.presentCustomerCenter();
-          } else if (action === 'paywall') {
-            const offering = (await Purchases.getOfferings()).current;
-            if (!offering || !canShow(uid)) return;
-            const {RevenueCatUI} = await import('@revenuecat/purchases-capacitor-ui');
-            const result = await RevenueCatUI.presentPaywall({offering});
-            message = result?.result === 'CANCELLED' ? 'Purchase cancelled.' : '';
           }
         } catch (error) { message = purchaseMessage(error, PURCHASES_ERROR_CODE); }
         const info = await Purchases.getCustomerInfo().catch(() => null);
@@ -248,7 +248,11 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     adsAvailable:Boolean(view.config?.ads && eligibleForAds(view.server, view.customerInfo)),
     adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && view.server?.adult === true),
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
-    refresh:async () => { if (view.config && active(uid)) await Promise.allSettled([verifyStatus(uid,view.config),refreshNative(uid,view.config,true)]); },
-    buy:planId=>storeAction('purchase',planId), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
-    paywall:()=>storeAction('paywall'), showReward, privacyOptions};
+    refresh:async () => {
+      if (!view.config || !active(uid)) return;
+      safeSet(uid, {message:''});
+      await Promise.allSettled([verifyStatus(uid,view.config),refreshNative(uid,view.config,true)]);
+    },
+    buy:plan=>storeAction('purchase',plan), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
+    showReward, privacyOptions};
 }

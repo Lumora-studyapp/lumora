@@ -6,42 +6,52 @@
   align-items: center;
   justify-content: center;
   padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
-  background: rgb(35 20 51 / 52%);
+  background: rgb(22 27 24 / 54%);
   box-sizing: border-box;
 }
 .lumora-premium-sheet {
-  --lumora-premium-gutter: clamp(18px, 5vw, 26px);
+  --premium-gutter: clamp(16px, 5vw, 24px);
+  --premium-ink: var(--lm-text, #26372c);
+  --premium-muted: var(--lm-muted, #4e6254);
+  --premium-fill: var(--lm-panel, #fffdf9);
+  --premium-accent: var(--lm-accent-text, #28573c);
+  --premium-rule: color-mix(in srgb, var(--premium-ink) 17%, var(--premium-fill));
   width: min(100%, 440px);
   max-height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
   box-sizing: border-box;
-  border: 1px solid var(--sg-theme-border, #e6dbf0);
-  border-radius: 26px;
-  background: var(--sg-theme-neutral, #faf7fc);
-  color: var(--sg-theme-text, #38274b);
-  box-shadow: 0 24px 72px #2f1a484d;
-  font: inherit;
+  border-radius: 24px;
+  background: var(--premium-fill);
+  color: var(--premium-ink);
+  box-shadow: 0 20px 60px rgb(20 26 22 / 22%);
   text-align: left;
 }
-.lumora-premium-header {
-  display: flex;
+.lumora-premium-sheet > .lumora-premium-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(52px,1fr) auto minmax(52px,1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px var(--lumora-premium-gutter);
-  border-bottom: 1px solid var(--sg-theme-border, #e6dbf0);
-  background: var(--sg-theme-neutral, #faf7fc);
-  font-weight: 750;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 var(--premium-gutter);
+  border: 0;
+  border-radius: 0 !important;
+  background: var(--premium-fill) !important;
+  color: var(--premium-muted);
+  font-size: 13px;
+  font-weight: 650;
 }
-.lumora-premium-body { padding: 18px var(--lumora-premium-gutter) 22px; }
+.lumora-premium-header > span { grid-column: 2; grid-row: 1; }
+.lumora-premium-header .lumora-premium-back { grid-column: 1; grid-row: 1; justify-self: start; }
+.lumora-premium-header .lumora-dialog-close { grid-column: 3; grid-row: 1; }
 .lumora-premium-art {
   display: block;
-  width: 100%;
-  height: clamp(120px, 24svh, 200px);
-  overflow: hidden;
-  border-radius: 16px;
-  margin-bottom: 16px;
+  height: clamp(96px, 19svh, 168px);
+  margin-inline: calc(-1 * var(--premium-gutter));
   background: #deded0;
 }
 .lumora-premium-art img {
@@ -51,151 +61,150 @@
   object-fit: cover;
   object-position: center 43%;
 }
-.lumora-premium-sheet h2 { margin: 0; font-size: 24px; letter-spacing: -.5px; }
-.lumora-premium-intro { line-height: 1.45; margin: 4px 0 0; color: var(--sg-theme-muted, #635470); font-size: 13px; }
-.lumora-premium-benefits { display: grid; gap: 6px; margin: 14px 0 16px; padding-left: 20px; font-size: 14px; }
-.lumora-premium-benefits li::marker { color: var(--sg-theme-accent-strong, #63317d); }
-.lumora-premium-plans { display: grid; gap: 8px; }
+.lumora-premium-body { padding: 0 var(--premium-gutter) 14px; }
+.lumora-premium-body > .lumora-premium-hero { padding-top: 14px; }
+.lumora-premium-hero h2 {
+  margin: 0;
+  font-size: clamp(27px, 7vw, 34px);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+}
+.lumora-premium-intro { line-height: 1.45; margin: 7px 0 0; color: var(--premium-muted); font-size: 14px; }
+.lumora-premium-plans { margin-top: 16px; border-block: 1px solid var(--premium-rule); }
 .lumora-premium-plan {
   display: grid;
-  grid-template-columns: minmax(0,1fr) auto 20px;
+  grid-template-columns: minmax(0,1fr) minmax(0,auto) 16px;
   align-items: center;
   text-align: left;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 11px 13px;
-  border: 2px solid var(--sg-theme-border, #e6dbf0);
-  color: inherit;
-  background: var(--sg-theme-panel-solid, #fff);
-  border-radius: 14px;
-  font: inherit;
-  cursor: pointer;
-}
-.lumora-premium-plan.is-selected {
-  border-color: var(--sg-theme-accent, #8666b7);
-  background: var(--sg-theme-accent-wash, #f0e8f8);
-}
-.lumora-premium-plan strong,.lumora-premium-plan small { display: block; }
-.lumora-premium-plan small { font-size: 12px; margin-top: 3px; }
-.lumora-premium-price { font-weight: 750; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.lumora-premium-primary {
-  width: 100%;
-  min-height: 44px;
-  margin-top: 12px;
-  padding: 9px 12px;
+  min-height: 52px;
+  padding: 8px 3px;
   border: 0;
-  border-radius: 13px;
-  background: var(--sg-theme-accent-strong, #69469a);
-  color: #fff;
+  color: inherit;
+  background: transparent;
   font: inherit;
   font-size: 14px;
-  font-weight: 750;
+  cursor: pointer;
+}
+.lumora-premium-plan + .lumora-premium-plan { border-top: 1px solid var(--premium-rule); }
+.lumora-premium-price {
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.lumora-premium-price small { font-size: 12px; color: var(--premium-muted); font-weight: 500; }
+.lumora-premium-plan-check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--premium-muted);
+  border-radius: 50%;
+  color: var(--premium-fill);
+  font-size: 11px;
+}
+.lumora-premium-plan.is-selected .lumora-premium-plan-check { background: var(--premium-accent); border-color: var(--premium-accent); }
+.lumora-premium-primary {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--premium-ink);
+  color: var(--premium-fill);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
   cursor: pointer;
 }
 .lumora-premium-sheet button:disabled { opacity: .55; cursor: default; }
-.lumora-premium-note,.lumora-premium-test { margin: 9px 0; color: var(--sg-theme-muted, #635470); font-size: 12px; line-height: 1.5; }
-.lumora-premium-test { font-weight: 700; }
-.lumora-premium-active { display: grid; gap: 5px; padding: 14px; border-radius: 14px; background: #9dd1b834; border: 1px solid #82bf9d; }
-.lumora-premium-active span { font-size: 13px; }
-.lumora-premium-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
-.lumora-premium-links button,.lumora-premium-text,.lumora-premium-reward button,.lumora-premium-back {
+.lumora-premium-note { margin: 8px 0; color: var(--premium-muted); font-size: 12px; line-height: 1.5; }
+.lumora-premium-active {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 0;
+  border-block: 1px solid var(--premium-rule);
+  font-size: 14px;
+}
+.lumora-premium-active-mark { color: var(--premium-accent); font-size: 18px; }
+.lumora-premium-active p { margin: 3px 0 0; color: var(--premium-muted); font-size: 13px; }
+.lumora-premium-links,.lumora-premium-legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 16px;
+  border-top: 1px solid var(--premium-rule);
+}
+.lumora-premium-links { margin-top: 8px; }
+.lumora-premium-links button,.lumora-premium-text,.lumora-premium-back,.lumora-premium-manage,.lumora-premium-skip,.lumora-premium-legal a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 6px 10px;
+  padding: 4px 0;
   box-sizing: border-box;
-  border: 1px solid var(--sg-theme-border, #e6dbf0);
-  border-radius: 11px;
-  color: var(--sg-theme-accent-strong, #63317d);
-  background: var(--sg-theme-panel-solid, #fff);
+  border: 0;
+  color: var(--premium-muted);
+  background: transparent;
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 550;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
-.lumora-premium-reward { border: 1px solid var(--sg-theme-border, #e6dbf0); border-radius: 14px; padding: 12px; }
+.lumora-premium-manage,.lumora-premium-skip { width: 100%; color: var(--premium-accent); }
+.lumora-premium-manage { justify-content: space-between; }
 .lumora-premium-reward h3 { font-size: 15px; margin: 0 0 6px; }
-.lumora-premium-reward p { font-size: 13px; line-height: 1.4; margin: 0 0 8px; }
-.lumora-premium-reward button { margin: 0 6px 4px 0; }
-.lumora-premium-reward .lumora-premium-primary { margin: 0; border: 0; color: #fff; background: var(--sg-theme-accent-strong, #69469a); }
-.lumora-coin-rewards { display: grid; gap: 12px; margin-top: 18px; }
-.lumora-premium-message { font-size: 13px; background: var(--sg-theme-accent-wash, #f0e8f8); padding: 10px; border-radius: 10px; }
-.lumora-premium-legal { display: flex; flex-wrap: wrap; gap: 4px 16px; border-top: 1px solid var(--sg-theme-border, #e6dbf0); font-size: 12px; }
-.lumora-premium-legal a { display: flex; align-items: center; min-height: 44px; color: inherit; }
-.lumora-shop-premium { display:flex; justify-content:space-between; align-items:center; width:100%; gap:10px; padding:12px 14px; color:inherit; font:inherit; font-weight:700; font-size:13px; cursor:pointer; border:1px solid #bba8d788; background:var(--sg-theme-panel-solid,#f9f3ff); border-radius:13px; text-align:left; margin:6px 0 12px; }
-.lumora-shop-premium small { font-weight:500; color:var(--sg-theme-muted,#80718c); }
-@media (max-width: 480px) {
-  .lumora-premium-overlay { align-items: flex-end; padding-inline: 0; padding-bottom: 0; }
-  .lumora-premium-sheet { border-radius: 24px 24px 0 0; border-bottom: 0; }
-  .lumora-premium-body { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
-}
-
-.lumora-premium-placeholder { min-height: 65px; cursor: default; }
-.lumora-premium-placeholder span { display: grid; gap: 5px; }
-.lumora-premium-placeholder i { display: block; width: 54px; height: 10px; border-radius: 5px; background: var(--lm-selected, #f0e8f8); }
-.lumora-premium-placeholder span > i:first-child { width: 86px; height: 13px; }
-.lumora-premium-placeholder span > i:last-child { width: 108px; }
+.lumora-premium-reward p { font-size: 13px; line-height: 1.5; margin: 0; color: var(--premium-muted); }
+.lumora-coin-rewards { margin-top: 18px; }
+.lumora-coin-rewards > .lumora-premium-text { display: flex; margin-inline: auto; }
+.lumora-premium-message { color: var(--premium-ink); font-size: 13px; line-height: 1.45; }
+.lumora-premium-legal a { font-size: 12px; font-weight: 500; }
+.lumora-premium-sheet :is(button,a):focus-visible { outline: 2px solid var(--premium-accent); outline-offset: 2px; }
+.lumora-premium-sheet :is(button,a):active { filter: brightness(.88); }
+.lumora-premium-placeholder { cursor: default; }
+.lumora-premium-placeholder i { width: 54px; height: 10px; border-radius: 5px; background: var(--premium-rule); }
+.lumora-premium-placeholder i:first-child { width: 86px; height: 12px; }
+.lumora-premium-placeholder i:nth-child(2) { justify-self: end; }
 .lumora-premium-pending { display: inline-flex; align-items: center; gap: 8px; }
 .lumora-premium-pending > i { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
 .lumora-premium-primary:has(.lumora-premium-pending) { opacity: 1; }
+.lumora-shop-premium {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  gap: 12px;
+  margin: 6px 0 12px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--lm-border, #dce1d9);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.lumora-shop-premium small { font-weight: 500; color: var(--lm-muted, #56635a); }
+@media (max-width: 480px) {
+  .lumora-premium-overlay { align-items: flex-end; padding-inline: 0; padding-bottom: 0; }
+  .lumora-premium-sheet { border-radius: 22px 22px 0 0; }
+  .lumora-premium-body { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}
 @media (prefers-reduced-motion: no-preference) {
-  .lumora-premium-plan { transition: border-color var(--lm-response), background-color var(--lm-response); }
-  .lumora-premium-plan:enabled:active { filter: brightness(.95); }
+  :root:not([data-animation-disabled="true"]) .lumora-premium-sheet :is(.lumora-premium-plan-check, button, a) {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, filter 140ms ease-out;
+  }
   :root:not([data-animation-disabled="true"]) .lumora-premium-pending > i { animation: lumora-premium-spin 700ms linear infinite; }
   @keyframes lumora-premium-spin { to { transform: rotate(1turn); } }
 }
-
-.lumora-premium-plan { min-height: 65px; }
-.lumora-premium-plan-status { min-height: 18px; }
-.lumora-premium-plan-status .lumora-premium-note { margin: 0; }
-
-.lumora-premium-sheet {
-  --premium-fg: var(--lm-text, #26372c);
-  --premium-muted: var(--lm-muted, #4e6254);
-  --premium-fill: var(--lm-panel, #fffdf9);
-  --premium-accent: var(--lm-primary, #28573c);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: var(--premium-fg);
-}
-.lumora-premium-sheet .lumora-premium-intro,
-.lumora-premium-sheet .lumora-premium-note { color: var(--premium-muted); }
-.lumora-premium-plan { background: var(--premium-fill); border-color: var(--lm-border, #d6ded5); }
-.lumora-premium-plan.is-selected {
-  border-color: var(--lm-accent-text, #28573c);
-  background: var(--lm-selected, #e7eee6);
-}
-.lumora-premium-plan-check {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--lm-border, #a9baac);
-  border-radius: 50%;
-  font-size: 12px;
-}
-.lumora-premium-plan.is-selected .lumora-premium-plan-check {
-  background: var(--premium-accent);
-  border-color: var(--premium-accent);
-  color: white;
-}
-.lumora-premium-sheet .lumora-premium-primary { background: var(--premium-accent); min-height: 50px; }
-.lumora-premium-feedback:empty { display: none; }
-.lumora-premium-legal { justify-content: center; row-gap: 0; }
-.lumora-premium-legal a { text-decoration: none; }
-.lumora-premium-skip {
-  width: 100%;
-  min-height: 48px;
-  padding: 8px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--premium-fg);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.lumora-premium-sheet :is(button,a):focus-visible { outline: 2px solid var(--lm-accent-text, #28573c); outline-offset: 2px; }

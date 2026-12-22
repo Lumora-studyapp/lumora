@@ -44,8 +44,17 @@ export function plansFromOffering(offering) {
   const packages = offering?.availablePackages || [];
   return [
     {id:'monthly', name:'Monthly', period:'month', pkg:offering?.monthly || packages.find(item => item.packageType === 'MONTHLY')},
-    {id:'yearly', name:'Annual', period:'year', pkg:offering?.annual || packages.find(item => item.packageType === 'ANNUAL')},
-  ].filter(plan => plan.pkg?.product?.priceString);
+    {id:'yearly', name:'Yearly', period:'year', pkg:offering?.annual || packages.find(item => item.packageType === 'ANNUAL')},
+  ].filter(plan => plan.pkg?.product?.priceString).map(plan => ({...plan, offeringId:offering.identifier}));
+}
+
+export function matchingStorePlan(displayed, latest) {
+  return Boolean(displayed && latest && displayed.id === latest.id &&
+    displayed.offeringId === latest.offeringId && displayed.pkg.identifier === latest.pkg.identifier &&
+    displayed.pkg.product.identifier === latest.pkg.product.identifier &&
+    displayed.pkg.product.priceString === latest.pkg.product.priceString &&
+    displayed.pkg.product.currencyCode === latest.pkg.product.currencyCode &&
+    displayed.pkg.product.price === latest.pkg.product.price);
 }
 
 export function purchaseMessage(error, codes) {

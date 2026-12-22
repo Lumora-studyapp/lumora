@@ -395,22 +395,35 @@
   cursor: pointer;
 }
 
-.lm-due-soon {
-  margin-top: 6px;
-  padding: 0 12px 7px;
-  border-radius: 12px;
-  background: var(--lm-surface);
+.lm-focus-deadline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  width: min(100%, 310px);
+  min-height: 44px;
+  margin: 3px 0 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--lm-text) 18%, transparent);
+  padding: 4px 4px;
+  background: transparent;
   color: var(--lm-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
   text-align: left;
+  cursor: pointer;
 }
-.lm-due-soon header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.lm-due-soon h2 { margin: 0; font-size: 13px; }
-.lm-due-soon .lm-picker-tool { flex: 0 0 auto; padding: 0 5px; font-size: 12px; }
-.lm-due-soon ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.lm-due-soon li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 8px; font-size: 12px; }
-.lm-due-soon li span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.lm-due-soon time { color: var(--lm-muted); font-size: 11px; }
-.lm-due-soon time[data-overdue="true"] { color: var(--lm-danger); }
+.lm-focus-deadline span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lm-focus-deadline svg { color: var(--lm-accent-text); }
+.lm-focus-deadline time { color: var(--lm-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.lm-focus-deadline time[data-overdue="true"] { color: var(--lm-danger); }
+.lm-focus-deadline:active { background: color-mix(in srgb, var(--lm-text) 8%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled="true"]) .lm-focus-deadline-arrow { transition: transform 140ms ease-out; }
+  :root:not([data-animation-disabled="true"]) .lm-focus-deadline:active .lm-focus-deadline-arrow { transform: translateX(2px); }
+}
 
 .lm-pomodoro-options { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 5px; }
 .lm-pomodoro-options > label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
@@ -426,7 +439,7 @@
 .sg-shell .lm-planner-add {
   min-height: 44px !important;
   border-color: transparent !important;
-  background: var(--lm-selected) !important;
+  background: transparent !important;
   color: var(--lm-accent-text) !important;
 }
 .sg-shell .lm-planner-filter {
@@ -443,6 +456,7 @@
 .sg-shell .sg-task-calendar-weekdays span { font-size: 11px; }
 .sg-shell .sg-task-calendar-day { font-size: 12px; }
 .sg-shell .sg-task-calendar-footer button,.sg-shell .sg-task-actions button { min-height: 44px; }
+.sg-shell .sg-task-actions button:not(:last-child) { background: transparent !important; }
 .sg-shell .sg-task-date-button,.sg-shell .sg-task-edit :is(input,select) { min-height: 44px; font-size: 14px; }
 .sg-shell .sg-task-card :is(.sg-task-calendar,.sg-task-edit input,.sg-task-edit select) { box-shadow: none !important; }
 .sg-shell[data-background] .sg-task-check[data-overdue="true"] { color: var(--lm-danger); box-shadow: none !important; }
@@ -470,8 +484,6 @@
 .sg-shell .sg-shop-category-tab { min-height: 44px; font-size: 12px; }
 .sg-shell .sg-shop-category-tab--active {
   color: var(--lm-accent-text);
-  background: var(--lm-selected);
-  box-shadow: none;
 }
 .sg-shell .lumora-sound-panel {
   background: var(--lm-panel);
@@ -514,11 +526,15 @@
   color: var(--lm-muted);
   opacity: 1;
 }
-.sg-shell .sg-stats-dashboard .sg-stats-segments button { background: transparent; color: var(--lm-muted); }
+.sg-shell .sg-stats-dashboard .sg-stats-segments {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--lm-border);
+}
+.sg-shell .sg-stats-dashboard .sg-stats-segments button { color: var(--lm-muted); }
 .sg-shell .sg-stats-dashboard .sg-stats-segments button[aria-pressed="true"] {
-  background: var(--lm-panel);
   color: var(--lm-accent-text);
-  box-shadow: var(--lm-shadow);
 }
 .sg-shell .sg-stats-dashboard .sg-stats-days button { min-height: 34px; padding: 3px; }
 .sg-shell .sg-stats-records span,.sg-shell .sg-stats-records small { font-size: 12px; }
@@ -680,15 +696,33 @@ html[data-animation-disabled="true"] .lm-disclosure-reveal { transition: none !i
   transform: rotate(45deg) translateY(-2px);
 }
 .lm-menu-row[aria-expanded="true"] .lm-menu-expand { transform: rotate(225deg) translateY(-2px); }
-.sg-shell .lm-segmented > button { min-height: 48px; position: relative; }
-.sg-shell .lm-segmented > button[aria-pressed="true"]::after {
+.sg-shell :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs) {
+  border-bottom: 1px solid var(--lm-border);
+}
+.sg-shell :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs) > button {
+  min-height: 44px;
+  position: relative;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.sg-shell :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs) > button::after {
   content: '';
   position: absolute;
   inset: auto calc(50% - 10px) 4px;
   height: 2px;
   border-radius: 2px;
   background: currentColor;
+  transform: scaleX(0);
   pointer-events: none;
+}
+.sg-shell :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs) > button:is([aria-pressed="true"], [aria-selected="true"])::after {
+  transform: scaleX(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled="true"]) .sg-shell :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs) > button::after {
+    transition: transform 150ms var(--lm-ease);
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .sg-main-menu-sheet .lm-menu-row:hover { background: var(--lm-selected); }
