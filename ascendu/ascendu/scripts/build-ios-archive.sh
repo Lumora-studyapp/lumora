@@ -8,9 +8,9 @@ mkdir -p "$out_dir/ipa"
 team="$(node scripts/check-ios-signing.mjs prepare "$export_plist")"
 app_profile="$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.lumorastudy.app' "$export_plist")"
 extension_profile="$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.lumorastudy.app.LiveActivity' "$export_plist")"
-build_number="${PROJECT_BUILD_NUMBER:-${BUILD_NUMBER:-}}"
+build_number="${LUMORA_IOS_BUILD_NUMBER:-${PROJECT_BUILD_NUMBER:-${BUILD_NUMBER:-}}}"
 if [[ ! "$build_number" =~ ^[0-9]+$ ]]; then
-  echo "Expected a numeric PROJECT_BUILD_NUMBER or BUILD_NUMBER for both iOS targets." >&2
+  echo "Expected a numeric LUMORA_IOS_BUILD_NUMBER, PROJECT_BUILD_NUMBER or BUILD_NUMBER for both iOS targets." >&2
   exit 1
 fi
 

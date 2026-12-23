@@ -83,6 +83,8 @@ On iPhone, the timer appears on the Lock Screen and Dynamic Island on iOS 16.2 o
 
 The `lumora-testflight` workflow uses the existing App Store distribution profiles `Lumora_iOS_Production_2026` for `com.lumorastudy.app` and `LumoraLIVE` for `com.lumorastudy.app.LiveActivity`. Both profiles must use the same Apple team and distribution certificate. The workflow archives both targets with matching versions and verifies both embedded profiles before publishing.
 
+See [Codemagic Personal setup](CODEMAGIC.md) for the account setup, credentials, build numbering, and upload checks.
+
 ### iOS bundle ID and release setup
 
 iOS uses `com.lumorastudy.app`. Android uses `com.lumora.app`. For iOS, run `npm run build`, `npm run ios:configure`, then `npm run ios:sync`. For Android, run `npm run build` and `npx cap sync android`. Always name a platform when syncing or copying native assets. On macOS use Xcode to archive, and use JDK 21 for Android.

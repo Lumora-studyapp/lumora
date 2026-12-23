@@ -94,6 +94,7 @@ workflows:
     environment:
       groups:
         - firebase
+        - ios_release
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.lumorastudy.app
@@ -112,6 +113,13 @@ workflows:
       node: 24
       xcode: latest
     scripts:
+      - name: Verify App Store Connect listing and set the build number
+        working_directory: ascendu/ascendu
+        script: |
+          set -eu
+          build_number=$(node scripts/next-ios-build-number.mjs)
+          printf 'LUMORA_IOS_BUILD_NUMBER=%s\n' "$build_number" >> "$CM_ENV"
+          echo "Lumora iOS build number: $build_number"
       - name: Build and test beta
         working_directory: ascendu/ascendu
         script: |
@@ -139,7 +147,10 @@ workflows:
           node scripts/check-ios-bundle.mjs ios/App/App/public
       - name: Sign and verify Lumora and Live Activity
         working_directory: ascendu/ascendu
-        script: bash scripts/build-ios-archive.sh
+        script: |
+          set -eu
+          : "${LUMORA_IOS_BUILD_NUMBER:?Missing App Store Connect build number}"
+          bash scripts/build-ios-archive.sh
     artifacts:
       - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
     publishing:
