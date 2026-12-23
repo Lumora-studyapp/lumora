@@ -561,22 +561,6 @@ button.lumora-dialog-close {
   .sg-shell .sg-main-menu-button { width: 44px !important; height: 44px !important; }
 }
 
-.sg-board-profile-button { width: 100%; min-height: 48px; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.sg-friend-profile-row { flex-wrap: wrap; column-gap: 8px; }
-.sg-friend-profile-button {
-  min-height: 44px;
-  flex: 1 1 110px;
-  border: 0;
-  padding: 4px 2px;
-  background: transparent;
-  color: var(--sg-theme-accent-strong, #63317d);
-  font: inherit;
-  font-weight: 750;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
 .lumora-toast {
   box-sizing: border-box;
   top: max(12px, calc(env(safe-area-inset-top, 0px) + 4px));

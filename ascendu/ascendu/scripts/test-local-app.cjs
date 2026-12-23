@@ -641,6 +641,13 @@ async function run() {
     await button('Groups').click();
     await button('Create group').waitFor({timeout:30000});
     check('group creation action has a mobile touch target',(await button('Create group').boundingBox()).height>=44);
+    await button('Create group').click();
+    const groupCreation = page.getByRole('dialog', { name: 'Create a group' });
+    await groupCreation.getByRole('radio', { name: 'Focus Club' }).check();
+    check('group name is picked inside the Lumora dialog', await groupCreation.getByRole('radio', { name: 'Focus Club' }).isChecked());
+    await page.keyboard.press('Escape');
+    await groupCreation.waitFor({ state:'hidden' });
+    check('closing the group dialog restores focus to its trigger', await button('Create group').evaluate(element => element === document.activeElement));
     await capture('board');
     console.log('PASS Board available with local callable functions and community terms');
 

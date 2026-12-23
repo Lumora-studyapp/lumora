@@ -73,7 +73,7 @@ import {
   friendNetworkFromConnections, normalizeFriendUsername, normalizePresenceRecord,
 } from "./friendships.js";
 import {
-  GROUP_REWARD_MIN_PARTICIPANTS, groupCanReachRewards, groupRewardEligibility,
+  groupCanReachRewards, groupRewardEligibility,
 } from "./groupRewards.js";
 import {
   BACKGROUND_CATALOGUE, BACKGROUND_CSS, BackgroundLayer, BackgroundShop,
@@ -8797,262 +8797,394 @@ function weekKeyForOffset(offset, now=new Date()){
   };
 }
 
-function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel,loading=false,emptyTitle="No study time yet",emptyBody="Complete a session to appear here."}){
-  const podiumStyles=[gl.rankGold,gl.rankSilver,gl.rankBronze];
-  if(loading&&!entries.length)return <div style={gl.loadingRows}>{[0,1,2,3].map(i=><div key={i} style={gl.loadingRow}>
-    <div className="sg-skeleton" style={{width:30,height:30,borderRadius:10}}/>
-    <div className="sg-skeleton" style={{width:34,height:34,borderRadius:"50%"}}/>
-    <div className="sg-skeleton" style={{height:11,flex:1}}/>
-    <div className="sg-skeleton" style={{width:46,height:12}}/>
-  </div>)}</div>;
-  if(!entries.length)return <div style={gl.boardEmpty}><div style={{fontSize:28}}>📚</div><strong>{emptyTitle}</strong><span>{emptyBody}</span></div>;
-  return entries.map((entry,i)=>{
-    const isMe=canonUsername(entry.username)===canonUsername(currentUser);
-    const topId=Object.entries(entry.subjects||{}).sort((a,b)=>b[1]-a[1])[0]?.[0];
-    const topSubj=subjects.find(subject=>subject.id===topId);
-    return <button key={entry.username} type="button"
-      style={{...gl.boardRow,...(i<3?podiumStyles[i]:{}),...(isMe?gl.boardRowMe:{})}}
-      className="sg-tap-card sg-board-profile-button"
-      onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}
-      aria-label={"View "+entry.username+"'s study profile"}>
-      <span style={{...gl.rankBadge,...(i<3?gl.rankBadgePodium:{})}}>{i<3?["🥇","🥈","🥉"][i]:i+1}</span>
-      <span aria-hidden="true" className="lm-ranking-portrait">
-        <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={34}/>
-      </span>
-      <span style={gl.boardIdentity}>
-        <span style={{...gl.boardUsername,color:isMe?"var(--sg-theme-accent-strong,#2D6A4F)":"#1A2E22"}}>{entry.username}{isMe&&<span style={gl.youTag}>you</span>}</span>
-        <span style={{...gl.boardMeta,display:"block"}}>{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&<span> · {topSubj.emoji} {topSubj.label}</span>}</span>
-      </span>
-      <span style={gl.focusTime}><strong style={{fontSize:13,color:"#23372A"}}>{fmtMins(entry.totalSecs)}</strong><span style={{fontSize:8.5,color:"#9AA39C"}}>focused</span></span>
-    </button>;
-  });
+const BOARD_PERIODS=[["weekly","This week"],["allTime","All time"],["past","Past weeks"]];
+
+function BoardDialog({title,onClose,busy=false,children}){
+  const dialogRef=useRef(null);
+  const headingRef=useRef(null);
+  const titleId=useId();
+  useLayoutEffect(()=>{
+    const dialog=dialogRef.current;
+    dialog.showModal();
+    return ()=>{if(dialog.open)dialog.close();};
+  },[]);
+  useLayoutEffect(()=>{headingRef.current.focus();},[title]);
+
+  return <dialog ref={dialogRef} className="lm-board-dialog" aria-labelledby={titleId}
+    onCancel={event=>{event.preventDefault();if(!busy)onClose();}}
+    onClick={event=>{if(event.target===event.currentTarget&&!busy)onClose();}}>
+    <div>
+      <header className="lumora-sheet-header">
+        <h2 id={titleId} ref={headingRef} tabIndex={-1}>{title}</h2>
+        <DialogCloseButton aria-label="Close dialog" disabled={busy} onClick={onClose}/>
+      </header>
+      <div className="lm-board-dialog-body">{children}</div>
+    </div>
+  </dialog>;
 }
 
-function LeaderboardWeekNavigator({weekOffset,onChange}){
-  const week=weekKeyForOffset(weekOffset);
-  return <div style={S.weekNav} aria-label="Leaderboard week">
-    <button style={S.weekNavBtn} onClick={()=>onChange(weekOffset+1)} aria-label="Show an older week" title="Older week">
-      <span style={S.weekNavArrow} aria-hidden="true">‹</span><span>Older</span>
-    </button>
-    <div style={S.weekNavCenter}>
-      <span style={S.weekNavLabel}>{week.label}</span>
-      <span style={S.weekNavRange}>{week.rangeLabel}</span>
-    </div>
-    <button style={{...S.weekNavBtn,...(weekOffset<=1?S.weekNavBtnDisabled:{})}} disabled={weekOffset<=1}
-      onClick={()=>onChange(Math.max(1,weekOffset-1))} aria-label="Show a newer week" title="Newer week">
-      <span>Newer</span><span style={S.weekNavArrow} aria-hidden="true">›</span>
-    </button>
+function BoardEmpty({title,children}){
+  return <div className="lm-board-empty"><strong>{title}</strong>{children&&<p>{children}</p>}</div>;
+}
+
+function BoardError({children,onRetry,retryLabel="Retry"}){
+  return <div className="lm-board-error">
+    <p role="alert">{children}</p>
+    <button className="lm-board-action" type="button" onClick={onRetry}>{retryLabel}</button>
   </div>;
 }
 
-function WeeklyGroupRewardCard({group,weeklyEntries,rewardDate=new Date(),historical=false}){
+function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel,loading=false,emptyTitle="No study time yet",emptyBody="Complete a session to appear here."}){
+  if(loading)return <div className="lm-board-list" role="status">
+    <span className="lm-board-sr-only">Loading rankings…</span>
+    {[0,1,2].map(index=><div key={index} className="lm-board-rank-row" aria-hidden="true">
+      <span className="sg-skeleton lm-board-rank-placeholder"/>
+      <span className="sg-skeleton lm-ranking-portrait"/>
+      <span className="sg-skeleton lm-board-name-placeholder"/>
+      <span className="sg-skeleton lm-board-time-placeholder"/>
+    </div>)}
+  </div>;
+  if(!entries.length)return <BoardEmpty title={emptyTitle}>{emptyBody}</BoardEmpty>;
+
+  return <div className="lm-board-list">
+    <div className="lm-board-column-labels" aria-hidden="true">
+      <span>Rank</span><span>Student</span><span>Focus time</span>
+    </div>
+    <ol className="lm-board-items" role="list" aria-label={periodLabel+" rankings"}>
+      {entries.map((entry,index)=>{
+        const isMe=canonUsername(entry.username)===canonUsername(currentUser);
+        const topId=Object.entries(entry.subjects||{}).sort((a,b)=>b[1]-a[1])[0]?.[0];
+        const topSubj=subjects.find(subject=>subject.id===topId);
+        const time=fmtMins(entry.totalSecs);
+        return <li key={entry.username}>
+          <button type="button" className="lm-board-rank-row" data-current={isMe||undefined}
+            aria-label={`Rank ${index+1}, ${entry.username}${isMe?", you":""}, ${time} focused. View study profile`}
+            onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}>
+            <span className="lm-board-rank" data-leading={index===0||undefined}>{index+1}</span>
+            <span aria-hidden="true" className="lm-ranking-portrait">
+              <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={34}/>
+            </span>
+            <span className="lm-board-identity">
+              <span className="lm-board-name-line"><strong>{entry.username}</strong>{isMe&&<span>You</span>}</span>
+              <span className="lm-board-meta">{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&` · ${topSubj.label}`}</span>
+            </span>
+            <strong className="lm-board-time">{time}</strong>
+          </button>
+        </li>;
+      })}
+    </ol>
+  </div>;
+}
+
+function LeaderboardPeriods({view,weekOffset,setView,setWeekOffset}){
+  const week=weekKeyForOffset(weekOffset);
+  return <>
+    <div className="lm-board-periods" role="group" aria-label="Leaderboard period">
+      {BOARD_PERIODS.map(([id,title])=><button type="button" key={id} aria-pressed={view===id}
+        onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);setView(id);}}>{title}</button>)}
+    </div>
+    {view==="past"&&<div className="lm-board-week" role="group" aria-label="Leaderboard week">
+      <button className="lm-board-action" type="button" onClick={()=>setWeekOffset(weekOffset+1)} aria-label="Show an older week"><span aria-hidden="true">‹</span> Older</button>
+      <div aria-live="polite"><strong>{week.label}</strong><small>{week.rangeLabel}</small></div>
+      <button className="lm-board-action" type="button" disabled={weekOffset<=1}
+        onClick={()=>setWeekOffset(weekOffset-1)} aria-label="Show a newer week">Newer <span aria-hidden="true">›</span></button>
+    </div>}
+  </>;
+}
+
+function WeeklyGroupRewards({group,weeklyEntries,rewardDate,historical}){
   if(!groupCanReachRewards(group))return null;
   const eligibility=groupRewardEligibility(group,weeklyEntries);
   const rewardMode=getWeeklyRewardMode(rewardDate);
-  const rewardPlan=getWeeklyRewardPlan(rewardDate);
   const title=rewardMode==="skin"?"Mystery character week":rewardMode==="classroom"?"Collection reward week":"Coin reward week";
-  return <div style={{...S.rewardCard,marginBottom:10}}>
-    <div style={S.rewardCardTop}><div style={S.rewardCardTitle}>{title}</div><div style={S.rewardCycleBadge}>3-week rotation</div></div>
-    <div style={S.rewardPrizeRow}>{rewardPlan.map(prize=><div key={prize.place} style={{...S.rewardPrize,...(prize.type!=="coins"?S.rewardPrizeSkin:{})}}>
-      <span style={S.rewardMedal}>{prize.medal}</span><span style={S.rewardPlace}>{prize.place}</span>
-      <span style={prize.type!=="coins"?S.rewardSkin:S.rewardCoins}>{prize.type==="skin"?"🎁 Random style":prize.type==="background"?"🌙 Background":prize.type==="decoration"?"🎁 Collection item":`+${prize.coins} 🪙`}</span>
-    </div>)}</div>
-    {rewardMode==="skin"&&<p>First place earns an unowned character. A complete collection earns 300 coins.</p>}
-    <div style={{...gl.rewardEligibility,...(eligibility.eligible?gl.rewardEligible:{})}}>
-      {eligibility.eligible?(historical?"✓ Eligibility reached":"✓ Reward eligible"):`${eligibility.participantCount}/${eligibility.minimum} participating members`}
-      <span>{eligibility.eligible
-        ? historical?" This group's podium qualified for that week's prizes.":" Prizes settle Monday at 4:00 am."
-        : historical?" This group did not reach the three-participant minimum.":" Three members must study this week to unlock prizes."}</span>
+  return <details className="lm-board-rewards">
+    <summary>
+      <strong>{historical?"Rewards for this week":"Weekly rewards"}</strong>
+      <span>{eligibility.eligible?"Eligible":`${eligibility.participantCount}/${eligibility.minimum} studied`}</span>
+    </summary>
+    <div className="lm-board-rewards-body">
+      <strong>{title}</strong>
+      <ol className="lm-board-items" role="list">
+        {getWeeklyRewardPlan(rewardDate).map(prize=><li key={prize.place}>
+          <span>{prize.place}</span>
+          <span>{prize.type==="skin"?"Random character":prize.type==="background"?"Background":prize.type==="decoration"?"Collection item":`${prize.coins} coins`}</span>
+        </li>)}
+      </ol>
+      {rewardMode==="skin"&&<p>A complete character collection earns 300 coins in place of a new character.</p>}
+      <p>{eligibility.eligible
+        ? historical?"This group qualified for that week’s prizes.":"Prizes settle Monday at 4:00 am."
+        : historical?"Fewer than three members studied that week.":"Three members must study this week to unlock prizes."}</p>
     </div>
-  </div>;
+  </details>;
 }
 
-function FriendsPanel({ currentUser, network, onRetryNetwork, friendCode, onOpenProfile }) {
+function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible}){
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  async function run(action, success=""){
+  const [dialog,setDialog]=useState(null);
+  useEffect(()=>{if(!visible)setDialog(null);},[visible]);
+
+  async function run(action,success=""){
     setBusy(true);setStatus("");
     const result=await action();
     setBusy(false);setStatus(result.ok?success:result.error);
     return result.ok;
   }
+
+  function openDialog(next){
+    setStatus("");
+    setDialog(next);
+  }
+
   async function addFriend(event){
     event.preventDefault();
     if(await run(()=>fbSendFriendRequest(code),"Friend request sent."))setCode("");
   }
-  return <section className="launch-controls" aria-labelledby="launch-friends">
-    <h2 id="launch-friends">Friends</h2>
-    <p>Share your code with someone you know.</p>
-    <div className="launch-user-safety"><code>{friendCode}</code>
-      <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(friendCode);setStatus("Friend code copied.");}catch{setStatus("Select and copy your friend code above.");}}}>Copy code</button></div>
-    <form className="launch-user-safety" onSubmit={addFriend}>
-      <input style={gl.input} value={code} maxLength={20} autoComplete="off" autoCapitalize="characters"
-        onChange={event=>setCode(event.target.value)} aria-label="Friend code" placeholder="20-character friend code"/>
-      <button type="submit" disabled={busy||code.trim().length!==20}>Send request</button>
-    </form>
-    {status&&<p role="status">{status}</p>}
-    {network.error&&<p role="alert">Your friends could not be loaded. <button type="button" onClick={onRetryNetwork}>Retry</button></p>}
-    {network.incoming.map(request=><div key={request.id} style={fr.requestRow}>
-      <strong>{request.username}</strong>
-      <button type="button" disabled={busy} onClick={()=>run(()=>fbRespondFriendRequest(currentUser,request.id,true))}>Accept</button>
-      <button type="button" disabled={busy} onClick={()=>run(()=>fbRespondFriendRequest(currentUser,request.id,false))}>Decline</button>
-      <UserSafety username={request.username}/>
-    </div>)}
-    {network.outgoing.map(request=><div key={request.id} style={fr.outgoingRow}>
-      <span>Request sent to {request.username}</span>
-      <button type="button" disabled={busy} onClick={()=>run(()=>fbCancelFriendRequest(request.id))}>Cancel</button>
-    </div>)}
-    {network.friends.map(friend=><div key={friend.id} className="sg-friend-profile-row" style={gl.memberRow}>
-      <button type="button" className="sg-friend-profile-button" onClick={()=>onOpenProfile(friend.username)}
-        aria-label={"View "+friend.username+"'s study profile"}><span aria-hidden="true">🌱 </span>{friend.username}</button>
-      <UserSafety username={friend.username}/>
-      <button type="button" disabled={busy} onClick={()=>run(()=>fbRemoveFriend(currentUser,friend))}>Remove friend</button>
-    </div>)}
+
+  return <section className="lm-board-section" aria-labelledby="launch-friends">
+    <header className="lm-board-heading">
+      <h2 id="launch-friends">Friends</h2>
+      <button className="lm-board-action" type="button" aria-haspopup="dialog" onClick={()=>openDialog({type:"add"})}>Add friend</button>
+    </header>
+    {network.error&&<BoardError onRetry={onRetryNetwork}>Your friends could not be loaded.</BoardError>}
+    {!dialog&&status&&<p className="lm-board-message" role="status">{status}</p>}
+    {network.friends.length>0?<ul className="lm-board-list lm-board-items" role="list" aria-label="Friends">
+      {network.friends.map(friend=><li key={friend.id} className="lm-board-person">
+        <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username)}
+          aria-label={"View "+friend.username+"'s study profile"}>
+          <span className="lm-board-friend-avatar" aria-hidden="true">{friend.username.charAt(0).toUpperCase()}</span>
+          <strong>{friend.username}</strong>
+        </button>
+        <button type="button" className="lm-board-action lm-board-icon-button" aria-label={`Manage ${friend.username}`}
+          aria-haspopup="dialog" onClick={()=>openDialog({type:"friend",friend})}>⋯</button>
+      </li>)}
+    </ul>:!network.error&&<BoardEmpty title="No friends yet">Add a friend using their Lumora code.</BoardEmpty>}
+    {(network.incoming.length>0||network.outgoing.length>0)&&<section className="lm-board-requests" aria-labelledby="launch-friend-requests">
+      <h3 id="launch-friend-requests">Friend requests</h3>
+      <ul className="lm-board-list lm-board-items" role="list">
+        {network.incoming.map(request=><li key={request.id} className="lm-board-person">
+          <div className="lm-board-item-copy"><strong>{request.username}</strong><small>Incoming</small></div>
+          <button type="button" className="lm-board-action" aria-haspopup="dialog"
+            onClick={()=>openDialog({type:"request",request})}>Review</button>
+        </li>)}
+        {network.outgoing.map(request=><li key={request.id} className="lm-board-person">
+          <div className="lm-board-item-copy"><strong>{request.username}</strong><small>Sent</small></div>
+          <button type="button" className="lm-board-action" disabled={busy}
+            onClick={()=>run(()=>fbCancelFriendRequest(request.id),"Request cancelled.")}>Cancel</button>
+        </li>)}
+      </ul>
+    </section>}
+    {visible&&dialog&&<BoardDialog title={dialog.type==="add"?"Add a friend":dialog.request?.username||dialog.friend.username}
+      busy={busy} onClose={()=>setDialog(null)}>
+      {dialog.type==="add"&&<>
+        {friendCode&&<div className="lm-board-code">
+          <div><small>Your friend code</small><code>{friendCode}</code></div>
+          <button type="button" className="lm-board-action" onClick={async()=>{
+            try{await navigator.clipboard.writeText(friendCode);setStatus("Friend code copied.");}
+            catch{setStatus("Select and copy your friend code above.");}
+          }}>Copy code</button>
+        </div>}
+        <form onSubmit={addFriend}>
+          <label htmlFor="lm-friend-code">Their friend code</label>
+          <input id="lm-friend-code" value={code} maxLength={20} autoComplete="off" autoCapitalize="characters"
+            onChange={event=>setCode(event.target.value)} placeholder="20-character friend code"/>
+          <button className="lm-board-action is-primary" type="submit" disabled={busy||code.trim().length!==20}>Send request</button>
+        </form>
+      </>}
+      {dialog.type==="request"&&<div className="lm-board-actions">
+        {[["Accept",true],["Decline",false]].map(([label,accept])=><button type="button" key={label}
+          className={`lm-board-action${accept?" is-primary":""}`} disabled={busy} onClick={async()=>{
+            if(await run(()=>fbRespondFriendRequest(currentUser,dialog.request.id,accept),`Request ${accept?"accepted":"declined"}.`))setDialog(null);
+          }}>{label}</button>)}
+      </div>}
+      {dialog.type==="friend"&&<button type="button" className="lm-board-action is-danger" disabled={busy} onClick={async()=>{
+        if(await run(()=>fbRemoveFriend(currentUser,dialog.friend),"Friend removed."))setDialog(null);
+      }}>Remove friend</button>}
+      {dialog.type!=="add"&&<UserSafety username={dialog.request?.username||dialog.friend.username}
+        onBlock={()=>{setStatus("User blocked.");setDialog(null);}}/>}
+      {status&&<p role="status">{status}</p>}
+    </BoardDialog>}
   </section>;
 }
 
-const fr={
-  sentNotice:{padding:"12px 14px",marginBottom:10,borderRadius:12,background:"#EBF5EE",color:"#285D3D",fontSize:12,lineHeight:1.5},
-  peopleNav:{display:"flex",gap:6,padding:4,marginBottom:12,borderRadius:12,background:"var(--sg-theme-control-track,#EEE6F2)"},
-  peopleTab:{flex:1,minHeight:38,border:0,borderRadius:9,background:"transparent",color:"var(--sg-theme-muted,#817287)",fontSize:12,fontWeight:650,cursor:"pointer"},
-  peopleTabActive:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#63317D)",boxShadow:"0 1px 4px #30223710"},
-  friendTabLabel:{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
-  suggestions:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid var(--sg-theme-border,#E4EAE1)",borderRadius:12,overflow:"hidden",margin:"-3px 0 9px"},
-  suggestionRow:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,minHeight:38,padding:"4px 7px 4px 11px",borderBottom:"1px solid var(--sg-theme-border,#EDF1EB)"},
-  suggestionName:{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",fontSize:12,fontWeight:700,color:"var(--sg-theme-text,#405348)"},
-  suggestionAdd:{display:"grid",placeItems:"center",flex:"0 0 auto",width:27,height:27,border:0,borderRadius:"50%",background:"var(--sg-theme-accent-wash,#EAF4EC)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:19,fontWeight:800,lineHeight:1,cursor:"pointer"},
-  suggestionStatus:{fontSize:10,color:"var(--sg-theme-muted,#718078)",padding:"2px 3px 8px"},
-  reviewCard:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid var(--sg-theme-border,#E0E8DE)",borderRadius:14,padding:"10px 11px",margin:"0 0 10px"},
-  reviewHeader:{display:"flex",alignItems:"center",gap:8,minHeight:25,marginBottom:7},
-  reviewTitle:{fontSize:13,fontWeight:800,color:"var(--sg-theme-text,#2B3D31)"},
-  reviewGroup:{paddingTop:7,borderTop:"1px solid var(--sg-theme-border,#EDF1EB)"},
-  reviewLabel:{fontSize:9,fontWeight:800,letterSpacing:.8,textTransform:"uppercase",color:"var(--sg-theme-muted,#829087)",marginBottom:4},
-  reviewEmpty:{fontSize:10.5,color:"var(--sg-theme-muted,#89938C)",padding:"5px 1px 7px"},
-  outgoingRow:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,fontSize:10.5,color:"var(--sg-theme-text,#56645B)",padding:"5px 1px 7px"},
-  cancelRequest:{border:"1px solid var(--sg-theme-border,#E3D7DD)",borderRadius:9,background:"var(--sg-theme-panel-soft,#F8F1F4)",color:"#97556F",padding:"5px 9px",fontSize:10,fontWeight:750,cursor:"pointer"},
-  networkError:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,fontSize:10.5,color:"#875148",background:"#FFF7F5",border:"1px solid #F0D8D2",borderRadius:11,padding:"8px 10px",margin:"0 0 10px",lineHeight:1.4},
-  retryNetwork:{border:0,borderRadius:9,background:"#F3E4E0",color:"#8F5047",padding:"6px 9px",fontSize:10,fontWeight:750,flex:"0 0 auto",cursor:"pointer"},
-  hero:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,background:"var(--sg-theme-soft-gradient,linear-gradient(135deg,#EAF6EE,#F7F4FD))",border:"1px solid var(--sg-theme-border,#D9E8DD)",borderRadius:17,padding:"13px 14px",marginBottom:9},kicker:{fontSize:8.5,fontWeight:850,letterSpacing:1.1,color:"var(--sg-theme-accent-strong,#6E9D7E)"},title:{fontSize:18,fontWeight:850,color:"var(--sg-theme-text,#20372A)",marginTop:1},subtitle:{fontSize:10.5,color:"var(--sg-theme-muted,#7C8A81)",lineHeight:1.4,marginTop:2},count:{width:48,height:48,borderRadius:15,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",background:"var(--sg-theme-neutral,rgba(255,255,255,.82))",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:17,fontWeight:850,boxShadow:"0 4px 12px var(--sg-theme-shadow,rgba(45,106,79,.08))"},
-  addRow:{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:7,marginBottom:9},addBtn:{border:0,borderRadius:11,background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",padding:"0 15px",fontSize:11.5,fontWeight:750,cursor:"pointer"},requestCard:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DE",borderRadius:13,padding:10,marginBottom:9},requestRow:{display:"grid",gridTemplateColumns:"32px minmax(0,1fr) auto auto",gap:7,alignItems:"center",padding:"4px 0"},rejectRequest:{border:"1px solid #F0DAD8",borderRadius:10,background:"#FFF7F5",color:"#9A5A51",padding:"7px 9px",fontSize:10.5,fontWeight:750,cursor:"pointer"},avatar:{width:32,height:32,borderRadius:10,display:"grid",placeItems:"center",background:"var(--sg-theme-accent-wash,#EAF4EC)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:800},requestName:{fontSize:12,color:"#2B3D31",overflow:"hidden",textOverflow:"ellipsis"},
-  outgoing:{display:"flex",alignItems:"center",gap:5,overflowX:"auto",fontSize:9.5,color:"#8B958D",padding:"0 1px 9px"},pendingChip:{display:"inline-flex",alignItems:"center",gap:4,background:"#F1F4F0",borderRadius:12,padding:"4px 5px 4px 8px",fontWeight:700,color:"#647067",whiteSpace:"nowrap"},friendList:{display:"grid",gap:8,padding:"0 0 14px"},friendChip:{display:"flex",alignItems:"center",justifyContent:"space-between",background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E0E8DE",borderRadius:15,overflow:"hidden"},friendVisit:{display:"flex",flex:1,textAlign:"left",alignItems:"center",gap:10,border:0,background:"transparent",padding:"12px",fontSize:13,fontWeight:700,color:"var(--sg-theme-accent-strong,#4E6255)",cursor:"pointer"},friendDot:{width:7,height:7,borderRadius:"50%",background:"#34C759"},removeFriend:{border:0,background:"transparent",color:"#A0A8A2",fontSize:15,padding:"5px 8px 6px 4px",cursor:"pointer"},periodNote:{fontSize:9.5,color:"#89938C",padding:"1px 2px 7px",textAlign:"center"},empty:{display:"flex",flexDirection:"column",alignItems:"center",gap:4,textAlign:"center",background:"var(--sg-theme-neutral,#fff)",border:"1px dashed #CAD8C6",borderRadius:14,padding:"24px 16px",color:"#536158"},
-  notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
-};
-
-function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile, premiumActive, premiumKnown, onPremium, visible }) {
-  const initialCode=()=>new URLSearchParams(location.search).get("groupInvite")||new URLSearchParams(location.search).get("group")||"";
+function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
   const [groups,setGroups]=useState([]);
   const [activeId,setActiveId]=useState("");
-  const [rows,setRows]=useState([]);
+  const [board,setBoard]=useState(null);
   const [view,setView]=useState("weekly");
-  const [weekOffset,setWeekOffset]=useState(0);
+  const [weekOffset,setWeekOffset]=useState(1);
   const [label,setLabel]=useState(GROUP_LABELS[0]);
-  const [code,setCode]=useState(initialCode);
+  const [code,setCode]=useState(()=>{
+    const params=new URLSearchParams(location.search);
+    return (params.get("groupInvite")||params.get("group")||"").trim().toUpperCase();
+  });
+  const [dialog,setDialog]=useState(()=>code?"join":null);
+  const [confirmation,setConfirmation]=useState(null);
   const [error,setError]=useState("");
   const [groupLoadError,setGroupLoadError]=useState("");
   const [limitReached,setLimitReached]=useState(false);
-  const [boardError,setBoardError]=useState("");
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
-  const [boardLoading,setBoardLoading]=useState(false);
   const [boardRetry,setBoardRetry]=useState(0);
   const [status,setStatus]=useState("");
-  const groupCount=`${groups.length} ${groups.length===1?"group":"groups"}`;
+  const groupRequest=useRef(0);
   const active=groups.find(group=>group.id===activeId);
   const week=weekKeyForOffset(view==="past"?weekOffset:0);
+  const boardKey=JSON.stringify([active?.id,view,week.key,currentWeekKey,boardRetry]);
+  const result=board?.key===boardKey?board.result:null;
+  const atFreeLimit=!premiumActive&&premiumKnown&&groups.length>=GROUP_MAX_PER_USER;
+
   const refresh=useCallback(async preferred=>{
+    const request=++groupRequest.current;
     setLoading(true);setGroupLoadError("");
-    const result=await fbLoadGroups();
+    const response=await fbLoadGroups();
+    if(request!==groupRequest.current)return;
     setLoading(false);
-    if(!result.ok){setGroupLoadError(result.error);return;}
-    setGroups(result.groups);
-    setActiveId(current=>result.groups.some(group=>group.id===(preferred||current))?(preferred||current):result.groups[0]?.id||"");
+    if(!response.ok){setGroupLoadError(response.error);return;}
+    setGroups(response.groups);
+    setActiveId(current=>response.groups.some(group=>group.id===(preferred||current))?(preferred||current):response.groups[0]?.id||"");
   },[]);
   useEffect(()=>{if(visible)void refresh();},[refresh,visible]);
   useEffect(()=>{
+    if(!visible){setDialog(null);setConfirmation(null);}
+  },[visible]);
+  useEffect(()=>{
+    if(!visible||!active)return;
     let live=true;
-    setRows([]);setBoardError("");
-    if(!visible||!active?.id){setBoardLoading(false);return;}
-    setBoardLoading(true);
-    fbLoadGroupBoard(active,view,week.key).then(result=>{
-      if(!live)return;
-      setBoardLoading(false);
-      if(result.ok)setRows(result.rows);else setBoardError(result.error);
+    setBoard(null);
+    fbLoadGroupBoard(active,view,week.key).then(response=>{
+      if(live)setBoard({key:boardKey,result:response});
     });
     return()=>{live=false;};
-  },[active,view,week.key,currentWeekKey,visible,boardRetry]);
+  },[active,boardKey,view,week.key,visible]);
+
+  function openDialog(next){
+    setError("");setStatus("");setLimitReached(false);setConfirmation(null);
+    setDialog(next);
+  }
 
   async function change(action,data={}){
+    if(busy)return;
     setBusy(true);setError("");setStatus("");setLimitReached(false);
-    const result=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
-    if(result.ok){if(action==="join")setCode("");await refresh(result.group?.id);}
-    else {setError(result.error);setLimitReached(result.reason==="group-limit");}
+    const response=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
+    if(response.ok){
+      if(action==="join")setCode("");
+      if(["create","join","delete","leave"].includes(action))openDialog(null);
+      setConfirmation(null);
+      await refresh(response.group?.id);
+      if(action==="refresh")setStatus("Invite code replaced.");
+    }else{
+      setError(response.error);
+      setLimitReached(response.reason==="group-limit");
+    }
     setBusy(false);
   }
-  return <section className="launch-controls" aria-labelledby="launch-groups">
-    <h2 id="launch-groups">Private study groups</h2>
-    {groupLoadError&&<div>
-      <p role="alert">{groupLoadError}</p>
-      <button type="button" onClick={()=>refresh()}>Retry groups</button>
-    </div>}
-    {error&&<p role="alert">{error}</p>}
-    {status&&<p role="status">{status}</p>}
-    {loading&&<p role="status">Loading groups…</p>}
-    {!loading&&!groupLoadError&&<p>{premiumActive ? `${groupCount} · Premium` : premiumKnown
-      ? `${groups.length} of ${GROUP_MAX_PER_USER} groups used on Free` : groupCount}</p>}
-    {!loading&&(limitReached||(!premiumActive&&premiumKnown&&groups.length>=GROUP_MAX_PER_USER))&&
-      <div className="launch-user-safety"><button type="button" onClick={onPremium}>See Premium group benefits</button></div>}
-    {groups.length>0&&<div className="launch-user-safety" aria-label="Your groups">
-      {groups.map(group=><button type="button" aria-pressed={group.id===activeId} key={group.id}
-        onClick={()=>setActiveId(group.id)}>{group.name}</button>)}
-    </div>}
-    {active&&<>
-      <h3>{active.name}</h3>
-      {active.inviteCode&&<div className="launch-user-safety"><span>Invite code</span> <code>{active.inviteCode}</code>
-        <button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(active.inviteCode);setStatus("Group code copied.");}catch{setStatus("Select and copy the group code above.");}}}>Copy code</button></div>}
-      <details>
-        <summary>Members and group settings</summary>
-        {active.members.map(member=><div style={gl.memberRow} key={member}>
-          <span>🌱 {member}{member===active.owner?" · Owner":""}</span>
-          {member!==currentUser&&<UserSafety username={member} groupId={active.id} onBlock={()=>refresh(active.id)}/>}
-          {active.owner===currentUser&&member!==currentUser&&<div className="launch-user-safety">
-            <button type="button" disabled={busy} onClick={()=>window.confirm(`Remove ${member} from this group?`)&&change("remove",{username:member})}>Remove</button>
-            <button type="button" disabled={busy} onClick={()=>window.confirm(`Make ${member} the group owner?`)&&change("transfer",{username:member})}>Make owner</button>
-          </div>}
-        </div>)}
-        <div className="launch-user-safety">
-          {active.owner===currentUser?<><button type="button" disabled={busy} onClick={()=>change("refresh")}>Replace invite</button>
-            <button type="button" disabled={busy} onClick={()=>window.confirm("Delete this group for all members?")&&change("delete")}>Delete group</button></>
-            : <button type="button" disabled={busy} onClick={()=>change("leave")}>Leave group</button>}
-        </div>
-      </details>
-      <div className="lm-segmented" role="group" aria-label="Leaderboard period" style={S.toggleRow}>
-        {[["weekly","This week"],["allTime","All time"],["past","Past weeks"]].map(([id,title])=>
-          <button type="button" key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}} aria-pressed={view===id}
-            onClick={()=>{setView(id);if(id==="past")setWeekOffset(1);}}>{title}</button>)}
+
+  function confirm(action,title,body,username){
+    setError("");setStatus("");
+    setConfirmation({action,title,body,username});
+  }
+
+  function showPremium(){
+    openDialog(null);
+    onPremium();
+  }
+
+  return <section className="lm-board-section" aria-labelledby="launch-groups">
+    <header className="lm-board-heading">
+      <div>
+        <h2 id="launch-groups">{active?groups.length>1?
+          <button type="button" className="lm-board-heading-picker" aria-haspopup="dialog" onClick={()=>openDialog("switch")}>
+            <span>{active.name}</span><span aria-hidden="true">⌄</span>
+          </button>:active.name:"Study groups"}</h2>
+        {active&&<p>Private group · {active.members.length} {active.members.length===1?"member":"members"}</p>}
       </div>
-      {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
-      {boardError&&<div>
-        <p role="alert">{boardError}</p>
-        <button type="button" onClick={()=>setBoardRetry(value=>value+1)}>Retry rankings</button>
-      </div>}
-      {!boardError&&!boardLoading&&view!=="allTime"&&<WeeklyGroupRewardCard group={active} weeklyEntries={rows} rewardDate={week.weekStart} historical={view==="past"}/>}
-      {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}
-        periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
+      {active&&<button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy}
+        onClick={()=>openDialog("settings")}>Group settings</button>}
+    </header>
+    {groupLoadError&&<BoardError onRetry={()=>refresh()} retryLabel="Retry groups">{groupLoadError}</BoardError>}
+    {active&&<>
+      <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
+      {result&&!result.ok?<BoardError onRetry={()=>setBoardRetry(value=>value+1)} retryLabel="Retry rankings">{result.error}</BoardError>:
+        <LeaderboardRows entries={result?.rows||[]} currentUser={currentUser} subjects={subjects} loading={!result}
+          periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
+      {result?.ok&&view!=="allTime"&&<WeeklyGroupRewards key={boardKey} group={active} weeklyEntries={result.rows}
+        rewardDate={week.weekStart} historical={view==="past"}/>}
     </>}
-    {!loading&&!groupLoadError&&<>
-      <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
-        <label>Group label <select value={label} onChange={event=>setLabel(event.target.value)}>
-          {GROUP_LABELS.map(name=><option key={name}>{name}</option>)}
-        </select></label>
-        <button type="submit" disabled={busy}>Create group</button>
-      </form>
-      <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("join",{code});}}>
-        <input style={gl.input} aria-label="Private group invite code" placeholder="8-character group code"
-          value={code} maxLength={8} onChange={event=>setCode(event.target.value.toUpperCase())}/>
-        <button type="submit" disabled={busy||code.trim().length!==8}>Join group</button>
-      </form>
-    </>}
+    {!active&&loading&&<p className="lm-board-message" role="status">Loading groups…</p>}
+    {!active&&!loading&&!groupLoadError&&<BoardEmpty title="No study groups yet">Create a private group or join with an invite code.</BoardEmpty>}
+    {(!loading&&!groupLoadError||active)&&<div className="lm-board-actions lm-board-group-actions">
+      <button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("create")}>Create group</button>
+      <button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("join")}>Join group</button>
+    </div>}
+    {visible&&dialog&&(dialog!=="settings"||active)&&
+      <BoardDialog title={confirmation?.title||{switch:"Your groups",settings:"Group settings",create:"Create a group",join:"Join a group"}[dialog]}
+        busy={busy} onClose={()=>openDialog(null)}>
+        {dialog==="switch"&&<div className="lm-board-choices">
+          {groups.map(group=><button key={group.id} type="button" className="lm-board-action"
+            aria-pressed={group.id===activeId} onClick={()=>{setActiveId(group.id);openDialog(null);}}>
+            {group.name}{group.id===activeId&&<span aria-hidden="true">✓</span>}
+          </button>)}
+        </div>}
+        {dialog==="create"&&<form onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
+          <fieldset className="lm-board-choices">
+            <legend>Group name</legend>
+            {GROUP_LABELS.map(name=><label key={name}>
+              <input type="radio" name="group-label" value={name} checked={label===name} onChange={()=>setLabel(name)}/>{name}
+            </label>)}
+          </fieldset>
+          <button type="submit" className="lm-board-action is-primary" disabled={busy}>Create group</button>
+        </form>}
+        {dialog==="join"&&<form onSubmit={event=>{event.preventDefault();void change("join",{code});}}>
+          <label htmlFor="lm-group-code">Invite code</label>
+          <input id="lm-group-code" placeholder="8-character group code" autoComplete="off" autoCapitalize="characters"
+            value={code} maxLength={8} onChange={event=>setCode(event.target.value.toUpperCase())}/>
+          <button type="submit" className="lm-board-action is-primary" disabled={busy||code.trim().length!==8}>Join group</button>
+        </form>}
+        {dialog==="settings"&&!confirmation&&<>
+          {active.inviteCode&&<div className="lm-board-code">
+            <div><small>Invite code</small><code>{active.inviteCode}</code></div>
+            <button type="button" className="lm-board-action" disabled={busy} onClick={async()=>{
+              try{await navigator.clipboard.writeText(active.inviteCode);setStatus("Group code copied.");}
+              catch{setStatus("Select and copy the group code above.");}
+            }}>Copy code</button>
+          </div>}
+          <h3>Members</h3>
+          <ul className="lm-board-items lm-board-members" role="list">
+            {active.members.map(member=><li key={member}>
+              <strong>{member}</strong>{member===active.owner&&<small>Owner</small>}
+              {member!==currentUser&&<UserSafety username={member} groupId={active.id} onBlock={()=>refresh(active.id)}/>}
+              {active.owner===currentUser&&member!==currentUser&&<div className="lm-board-actions">
+                <button className="lm-board-action is-danger" type="button" disabled={busy}
+                  onClick={()=>confirm("remove","Remove member?",`${member} will lose access to ${active.name}.`,member)}>Remove</button>
+                <button className="lm-board-action" type="button" disabled={busy}
+                  onClick={()=>confirm("transfer","Transfer ownership?",`${member} will manage ${active.name}. You’ll stay in the group.`,member)}>Make owner</button>
+              </div>}
+            </li>)}
+          </ul>
+          <div className="lm-board-actions">
+            {active.owner===currentUser?<><button className="lm-board-action" type="button" disabled={busy} onClick={()=>change("refresh")}>Replace invite</button>
+              <button className="lm-board-action is-danger" type="button" disabled={busy}
+                onClick={()=>confirm("delete","Delete this group?",`${active.name} will be deleted for all members.`)}>Delete group</button></>
+              :<button className="lm-board-action is-danger" type="button" disabled={busy}
+                onClick={()=>confirm("leave","Leave this group?",`You’ll lose access to the ${active.name} rankings.`)}>Leave group</button>}
+          </div>
+        </>}
+        {confirmation&&<>
+          <p>{confirmation.body}</p>
+          <div className="lm-board-actions">
+            <button className="lm-board-action" type="button" disabled={busy} onClick={()=>{setConfirmation(null);setError("");}}>Cancel</button>
+            <button className={"lm-board-action "+(confirmation.action==="transfer"?"is-primary":"is-danger")} type="button" disabled={busy}
+              onClick={()=>change(confirmation.action,confirmation.username?{username:confirmation.username}:{})}>Confirm</button>
+          </div>
+        </>}
+        {(dialog==="create"||dialog==="join")&&premiumKnown&&!premiumActive&&<p>{groups.length} of {GROUP_MAX_PER_USER} groups used on Free</p>}
+        {error&&<p role="alert">{error}</p>}
+        {status&&<p role="status">{status}</p>}
+        {(dialog==="create"||dialog==="join")&&(atFreeLimit||limitReached)&&
+          <button type="button" className="lm-board-action" disabled={busy} onClick={showPremium}>See Premium group benefits</button>}
+      </BoardDialog>}
   </section>;
 }
 
@@ -9065,7 +9197,9 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
   const [preferenceError,setPreferenceError]=useState("");
   const [updating,setUpdating]=useState(false);
   const [attempt,setAttempt]=useState(0);
+  const [sharingOpen,setSharingOpen]=useState(false);
   const enrolled=account.globalRankingUsername===currentUser;
+  useEffect(()=>{if(!visible)setSharingOpen(false);},[visible]);
   const weekKey=view==="past"?weekKeyForOffset(weekOffset).key:undefined;
   const periodLabel=view==="allTime"?"All time":view==="past"?weekKeyForOffset(weekOffset).rangeLabel:"This week";
   const reload=()=>setAttempt(value=>value+1);
@@ -9086,29 +9220,29 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
   async function changeSharing(){
     setUpdating(true);setPreferenceError("");
     const result=await launchCall("setLaunchGlobalRanking",{enabled:!enrolled});
-    if(result.ok)reload();else setPreferenceError(result.error);
+    if(result.ok){setSharingOpen(false);reload();}else setPreferenceError(result.error);
     setUpdating(false);
   }
 
-  return <section className="launch-controls" aria-labelledby="global-ranking-title">
-    <h2 id="global-ranking-title">Global leaderboard</h2>
-    <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
-    <div className="launch-user-safety">
-      <button type="button" disabled={updating} onClick={changeSharing}>{updating?"Saving…":enrolled?"Leave leaderboard":"Join leaderboard"}</button>
+  return <section className="lm-board-section" aria-labelledby="global-ranking-title">
+    <header className="lm-board-heading">
+      <h2 id="global-ranking-title">Global leaderboard</h2>
+      <button type="button" className="lm-board-action" aria-haspopup="dialog" onClick={()=>{
+        setPreferenceError("");setSharingOpen(true);
+      }}>{enrolled?"Sharing settings":"Join leaderboard"}</button>
+    </header>
+    <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
+    {loadError?<BoardError onRetry={reload} retryLabel="Retry rankings">{loadError}</BoardError>:
+      <LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
+        emptyBody={enrolled?"Complete a study session to appear here.":"Join the leaderboard and save a study session to appear here."}
+        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,reload)}/>}
+    {visible&&sharingOpen&&<BoardDialog title={enrolled?"Leaderboard sharing":"Join the leaderboard?"}
+      onClose={()=>setSharingOpen(false)} busy={updating}>
+      <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
       {preferenceError&&<p role="alert">{preferenceError}</p>}
-    </div>
-    <div className="lm-segmented" role="group" aria-label="Leaderboard period" style={S.toggleRow}>
-      {[["weekly","This week"],["allTime","All time"],["past","Past weeks"]].map(([id,title])=>
-        <button type="button" key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}}
-          aria-pressed={view===id} onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);setView(id);}}>{title}</button>)}
-    </div>
-    {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
-    {loadError?<div>
-      <p role="alert">{loadError}</p>
-      <button type="button" onClick={reload}>Retry rankings</button>
-    </div>:<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
-      emptyBody="Join the leaderboard and save a study session to appear here."
-      onOpenProfile={(username,stats)=>onOpenProfile(username,stats,reload)}/>}
+      <button type="button" className={`lm-board-action ${enrolled?"is-danger":"is-primary"}`} disabled={updating}
+        onClick={changeSharing}>{updating?"Saving…":enrolled?"Leave leaderboard":"Join leaderboard"}</button>
+    </BoardDialog>}
   </section>;
 }
 
@@ -9118,38 +9252,22 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     return params.has("group")||params.has("groupInvite")?"groups":"global";
   });
   return <><CommunityAccess>{account=><>
-    <div className="lm-segmented" role="group" aria-label="Board view" style={S.toggleRow}>
-      <button type="button" style={{...S.toggleBtn,...(section==="global"?S.toggleBtnActive:{})}}
-        aria-pressed={section==="global"} onClick={()=>setSection("global")}>Global</button>
-      <button type="button" style={{...S.toggleBtn,...(section==="groups"?S.toggleBtnActive:{})}}
-        aria-pressed={section==="groups"} onClick={()=>setSection("groups")}>Groups</button>
-      <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
-        aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
+    <div className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
+      {[["global","Global"],["groups","Groups"],["friends","Friends"]].map(([id,title])=>
+        <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
+          {title}{id==="friends"&&network.incoming.length>0&&` (${network.incoming.length})`}
+        </button>)}
     </div>
     {section==="global"?<GlobalLeaderboardPanel currentUser={currentUser} account={account} subjects={subjects}
       currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}/>
-      :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}
-      premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
-      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode} onOpenProfile={onOpenProfile}/>}
+      :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
+        onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
+      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
+        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
 }
 
 const MemoLeaderboardHub=memo(LeaderboardHub);
-
-const gl={
-  sectionLabel:{fontSize:9,fontWeight:800,letterSpacing:1,color:"#849188",marginBottom:6},
-  inviteInbox:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E1E9DE",borderRadius:13,padding:"10px",marginBottom:10},
-  incomingRow:{display:"grid",gridTemplateColumns:"32px minmax(0,1fr) auto 28px",alignItems:"center",gap:8,padding:"5px 2px"},incomingIcon:{width:32,height:32,borderRadius:10,display:"grid",placeItems:"center",background:"var(--sg-theme-accent-wash,#EAF4EC)",fontSize:15},incomingText:{minWidth:0},incomingName:{fontSize:12.5,fontWeight:750,color:"#263D2D",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},incomingMeta:{fontSize:9.5,color:"#8A958D",marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},acceptBtn:{border:"none",background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",borderRadius:10,padding:"7px 9px",fontSize:10.5,fontWeight:750,cursor:"pointer"},declineBtn:{width:28,height:28,border:"none",background:"#F2F4F1",color:"#849087",borderRadius:9,fontSize:17,cursor:"pointer",lineHeight:1},
-  groupTabs:{display:"flex",gap:6,overflowX:"auto",maxWidth:"100%",padding:"0 1px 7px"},groupTab:{maxWidth:180,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flexShrink:0,border:"1px solid var(--sg-theme-border,#DDE7D9)",background:"var(--sg-theme-neutral,#fff)",borderRadius:18,padding:"7px 12px",fontSize:11.5,fontWeight:650,color:"var(--sg-theme-muted,#708076)",cursor:"pointer"},groupTabOn:{background:"var(--sg-theme-accent-wash,#E8F5EE)",borderColor:"var(--sg-theme-border,#BFE3CE)",color:"var(--sg-theme-accent-strong,#2D6A4F)"},
-  headCard:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E7ECE4",borderRadius:14,padding:"13px",marginBottom:8},kicker:{fontSize:8.5,fontWeight:800,letterSpacing:1.1,color:"#7AA58B"},name:{minWidth:0,fontSize:18,fontWeight:800,color:"#1A2E22",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},memberCount:{fontSize:10,color:"#98A29A",marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},manageBtn:{border:"none",background:"#EEF4EC",borderRadius:15,padding:"7px 11px",fontSize:11,fontWeight:700,color:"var(--sg-theme-accent-strong,#486351)",cursor:"pointer",flexShrink:0},detailsBtn:{display:"inline-flex",alignItems:"center",gap:6,border:"1px solid #DDE7D9",background:"var(--sg-theme-neutral,#fff)",borderRadius:14,padding:"6px 9px",fontSize:10.5,fontWeight:750,color:"var(--sg-theme-accent-strong,#486351)",cursor:"pointer",flexShrink:0},detailsIcon:{display:"inline-grid",placeItems:"center",width:14,height:14,borderRadius:"50%",background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#486351)",fontSize:9,fontWeight:900,fontFamily:"Georgia,serif",fontStyle:"italic"},
-  inviteCard:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,background:"#FFF9E9",border:"1px solid #F0E1B8",borderRadius:14,padding:"10px 12px",marginBottom:8,minWidth:0},inviteLabel:{fontSize:8.5,fontWeight:800,letterSpacing:.9,color:"#987E39"},inviteCode:{fontSize:17,fontWeight:900,letterSpacing:2.2,color:"#5C4A20",marginTop:1},inviteHint:{fontSize:9,color:"#A2946F",marginTop:2,lineHeight:1.3},copyBtn:{border:"none",background:"var(--sg-theme-neutral,#fff)",borderRadius:13,padding:"8px 10px",fontSize:10.25,fontWeight:750,color:"#796329",cursor:"pointer",boxShadow:"0 1px 3px rgba(90,70,20,.1)",flexShrink:0},
-  rewardEligibility:{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap",fontSize:9.5,fontWeight:750,color:"#8B6D29",background:"#FFF8E6",border:"1px solid #F0DFAD",borderRadius:10,padding:"7px 9px",marginTop:8},rewardEligible:{color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#EAF6EE)",borderColor:"#BFE2CC"},
-  badgeNote:{fontSize:9.75,color:"#6E7D72",background:"#F4F8F2",borderRadius:10,padding:"8px 10px",lineHeight:1.4,marginTop:8},rewardEligibleNote:{color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#EAF6EE)",border:"1px solid #CDE7D5"},manageCard:{background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid #E7ECE4",borderRadius:13,padding:"11px",marginBottom:9},groupSummary:{background:"#F4F8F2",border:"1px solid #E1E9DE",borderRadius:11,padding:"9px 10px",marginBottom:8},summaryLabel:{fontSize:8.5,fontWeight:800,letterSpacing:.9,color:"#7B8A7F",marginBottom:5},summaryStats:{display:"grid",gridTemplateColumns:"minmax(0,.8fr) minmax(0,1.6fr)",fontSize:10.5,color:"#65746A"},summaryStat:{display:"flex",alignItems:"baseline",gap:4,whiteSpace:"nowrap"},summaryStatSeparated:{borderLeft:"1px solid #DDE7D9",paddingLeft:12},manageTitle:{fontSize:12.5,fontWeight:800,color:"#263D2D",marginBottom:7},inviteUserRow:{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:7,marginBottom:10},pendingList:{borderTop:"1px solid #E7ECE4",borderBottom:"1px solid #E7ECE4",padding:"9px 0 5px",marginBottom:10},pendingRow:{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",alignItems:"center",gap:7,padding:"5px 1px",fontSize:11},pendingName:{fontWeight:700,color:"#405348",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"},pendingSender:{color:"#9AA39C",fontSize:9.5},cancelInviteBtn:{border:"none",background:"#F5ECE9",color:"#9B5B51",borderRadius:9,padding:"4px 7px",fontSize:9.5,fontWeight:700,cursor:"pointer"},memberList:{borderTop:"1px solid #EDF1EA"},memberRow:{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:12,color:"#536158",padding:"7px 2px",borderBottom:"1px solid #EDF1EA"},ownerTag:{fontSize:8.5,fontWeight:750,color:"#7A658F",background:"#F1EAF7",borderRadius:9,padding:"2px 6px",marginLeft:6},editGroupBtn:{display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",marginTop:9,border:"1px solid #DDE7D9",background:"var(--sg-theme-neutral,#fff)",color:"#5F6F64",borderRadius:10,padding:"8px 10px",fontSize:10.5,fontWeight:750,cursor:"pointer"},ownerEditArea:{background:"#FAFCF9",border:"1px solid #E4EBE1",borderRadius:11,padding:"9px",marginTop:7},removeBtn:{border:"none",background:"#F8ECE9",color:"#A35B50",borderRadius:11,padding:"5px 8px",fontSize:9.5,cursor:"pointer"},transferSection:{marginBottom:10},transferPicker:{display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",border:"1px solid #DDE7D9",background:"var(--sg-theme-neutral,#fff)",color:"#5F6F64",borderRadius:10,padding:"8px 10px",fontSize:10.5,fontWeight:750,cursor:"pointer"},transferChoices:{marginTop:6,border:"1px solid #E2EAE0",borderRadius:10,overflow:"hidden",background:"var(--sg-theme-neutral,#fff)"},transferHint:{padding:"7px 9px",fontSize:9.5,color:"#829087",background:"#F5F8F4",borderBottom:"1px solid #E6ECE4"},transferChoice:{display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",border:0,borderBottom:"1px solid #EDF1EA",background:"transparent",color:"#526358",padding:"8px 9px",fontSize:10.5,fontWeight:700,cursor:"pointer",textAlign:"left"},smallBtn:{border:"none",background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",borderRadius:10,padding:"7px 10px",fontSize:10.5,fontWeight:700,cursor:"pointer"},dangerRow:{display:"flex",gap:7,justifyContent:"flex-end",marginTop:10},dangerBtn:{border:"none",background:"#F8EAE7",color:"#A14F46",borderRadius:11,padding:"7px 10px",fontSize:10,fontWeight:700,cursor:"pointer"},leaveBtn:{border:"none",background:"transparent",color:"#8E776F",padding:"5px 2px",fontSize:10,fontWeight:700,cursor:"pointer"},mutedBtn:{border:"none",background:"#EEF1EC",color:"#647066",borderRadius:11,padding:"8px 11px",fontSize:10.5,fontWeight:700,cursor:"pointer"},
-  boardBar:{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:10,color:"#859087",fontWeight:700,padding:"3px 3px 7px"},
-  boardRow:{display:"grid",gridTemplateColumns:"30px 34px minmax(0,1fr) auto",alignItems:"center",gap:9,background:"var(--sg-theme-neutral,#fff)",border:"1px solid var(--sg-theme-border,#E8EDE6)",borderRadius:12,padding:"9px 10px",marginBottom:6,boxShadow:"0 1px 2px var(--sg-theme-shadow,rgba(27,48,34,.035))",minWidth:0},boardRowMe:{background:"var(--sg-theme-accent-wash,#F0F8F3)",borderColor:"var(--sg-theme-border,#B9DCC8)",boxShadow:"inset 3px 0 0 var(--sg-theme-accent,#56A77A)"},rankGold:{background:"#FFFCF2",borderColor:"#EAD8A1"},rankSilver:{background:"#FAFBFB",borderColor:"#D9DEDF"},rankBronze:{background:"#FFF9F5",borderColor:"#E4C7B2"},rankBadge:{width:28,height:28,display:"grid",placeItems:"center",borderRadius:9,background:"#F1F4F0",color:"#7D887F",fontSize:11,fontWeight:800},rankBadgePodium:{color:"#6C5C37",background:"rgba(255,255,255,.72)"},avatar:{width:34,height:34,borderRadius:"50%",display:"grid",placeItems:"center",fontSize:13,fontWeight:800},boardIdentity:{minWidth:0},boardUsername:{display:"flex",alignItems:"center",gap:5,minWidth:0,fontSize:12.5,fontWeight:750,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},youTag:{fontSize:8.5,fontWeight:800,color:"var(--sg-theme-accent-strong,#2D6A4F)",background:"var(--sg-theme-accent-wash,#DCEFE3)",borderRadius:8,padding:"2px 5px",flexShrink:0},boardMeta:{fontSize:9.5,color:"#98A19A",marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},focusTime:{display:"flex",flexDirection:"column",alignItems:"flex-end",minWidth:48},
-  loadingRows:{paddingTop:2},loadingRow:{display:"grid",gridTemplateColumns:"30px 34px minmax(0,1fr) 46px",alignItems:"center",gap:9,padding:"10px",marginBottom:6},boardEmpty:{display:"flex",flexDirection:"column",alignItems:"center",gap:4,textAlign:"center",background:"var(--sg-theme-neutral,#fff)",border:"1px dashed #CAD8C6",borderRadius:14,padding:"24px 16px",color:"#536158"},errorState:{display:"flex",flexDirection:"column",alignItems:"center",gap:5,textAlign:"center",background:"#FFF7F5",border:"1px solid #F0D8D2",borderRadius:14,padding:"19px 15px",fontSize:11,color:"#8A5B53"},retryBtn:{border:"none",background:"#F3E4E0",color:"#8F5047",borderRadius:10,padding:"6px 10px",fontSize:10,fontWeight:700,cursor:"pointer"},
-  emptyCard:{textAlign:"center",background:"var(--sg-theme-neutral,#fff)",border:"1px dashed #CAD8C6",borderRadius:15,padding:"24px 18px"},emptyTitle:{fontSize:15,fontWeight:800,color:"#263D2D",marginTop:6},emptyBody:{fontSize:11.5,color:"#8C978E",lineHeight:1.5,marginTop:4},error:{fontSize:11.5,color:"#A14F46",background:"#FBEDEA",borderRadius:11,padding:"9px 11px",marginTop:10},formCard:{background:"var(--sg-theme-neutral,#fff)",border:"1px solid #E4EAE1",borderRadius:14,padding:13,marginTop:10},formHint:{fontSize:10.5,color:"#849087",lineHeight:1.45,margin:"-2px 0 9px"},input:{display:"block",width:"100%",minWidth:0,padding:"9px 10px",border:"1.5px solid #DDE5DA",borderRadius:10,fontSize:12.5,outline:"none",background:"var(--sg-theme-neutral,#fff)"},formActions:{display:"flex",justifyContent:"flex-end",gap:7,marginTop:9},primaryBtn:{border:"none",background:"var(--sg-theme-accent,#2D6A4F)",color:"#fff",borderRadius:11,padding:"8px 14px",fontSize:11.5,fontWeight:750,cursor:"pointer"},actionRow:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginTop:10},secondaryBtn:{minWidth:0,border:"1px solid #DCE6D9",background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#4F6757)",borderRadius:12,padding:"10px 7px",fontSize:11,fontWeight:700,cursor:"pointer"},
-};
 
 // ── Progress level (lifetime-hours stages) ────────────────────────────────────
 // Ten stages, each tied to a TOTAL lifetime study-hour threshold. A dot turns a
@@ -11885,31 +12003,6 @@ const S = {
   metaTrack:{width:54,height:5,background:"#EEF2EC",borderRadius:6,overflow:"hidden"},
   metaFill:{height:"100%",borderRadius:6,transition:"width 0.5s ease"},
   boardView:{padding:"16px 16px 40px"},
-  rewardCard:{background:"linear-gradient(180deg,#FFFDF7,#FFF9E9)",border:"1px solid #F0E1B8",borderRadius:15,padding:"12px 12px 10px",margin:"10px 0 12px"},
-  rewardCardTop:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:9},
-  rewardCardTitle:{fontSize:11,fontWeight:750,color:"#786434",textTransform:"uppercase",letterSpacing:".6px"},
-  rewardCycleBadge:{fontSize:9.5,fontWeight:700,color:"#84713B",background:"rgba(255,255,255,.72)",border:"1px solid rgba(205,174,94,.28)",borderRadius:20,padding:"3px 7px",whiteSpace:"nowrap"},
-  rewardPrizeRow:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:7},
-  rewardPrize:{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",background:"rgba(255,255,255,.78)",border:"1px solid rgba(205,174,94,.25)",borderRadius:11,padding:"8px 4px",minHeight:62},
-  rewardPrizeSkin:{background:"linear-gradient(180deg,rgba(244,239,255,.92),rgba(255,255,255,.82))",border:"1px solid rgba(145,115,194,.28)"},
-  rewardMedal:{fontSize:18,lineHeight:1},
-  rewardPlace:{fontSize:10.5,fontWeight:700,color:"#7C704F",marginTop:4},
-  rewardCoins:{fontSize:11,fontWeight:800,color:"#A77711",marginTop:2},
-  rewardSkin:{fontSize:10.5,fontWeight:800,color:"#7356A8",marginTop:3,textAlign:"center",lineHeight:1.15},
-  rewardHint:{fontSize:10,color:"#A2946F",textAlign:"center",marginTop:8},
-  weekNav:{display:"grid",gridTemplateColumns:"64px minmax(0,1fr) 64px",alignItems:"center",gap:5,background:"#EEF4EC",border:"1px solid #DDE7D9",borderRadius:14,padding:5,margin:"0 0 10px"},
-  weekNavBtn:{minWidth:0,height:38,display:"flex",alignItems:"center",justifyContent:"center",gap:3,padding:"0 6px",border:"1px solid #D8E3D5",borderRadius:10,background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#456451)",fontSize:10.5,fontWeight:750,lineHeight:1,cursor:"pointer",boxShadow:"0 1px 2px rgba(31,57,39,.05)"},
-  weekNavArrow:{fontSize:18,fontWeight:500,lineHeight:.8,marginTop:-1},
-  weekNavBtnDisabled:{opacity:.3,cursor:"default",boxShadow:"none",background:"rgba(255,255,255,.55)"},
-  weekNavCenter:{minWidth:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",lineHeight:1.1},
-  weekNavLabel:{fontSize:13.5,fontWeight:750,color:"#263C2E",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"100%"},
-  weekNavRange:{fontSize:9.5,fontWeight:600,color:"#879289",marginTop:3},
-  toggleRow:{display:"flex",gap:3,marginBottom:14},
-  toggleBtn:{flex:1,padding:"8px 0",border:"none",background:"transparent",borderRadius:9,fontSize:13,fontWeight:600,color:"var(--sg-theme-muted,#8A968A)",cursor:"pointer",transition:"all 0.2s"},
-  toggleBtnActive:{background:"var(--sg-theme-neutral,#fff)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontWeight:700,boxShadow:"0 1px 4px rgba(0,0,0,0.10)"},
-  boardRow:{display:"flex",alignItems:"center",background:"var(--sg-theme-neutral,#fff)",borderRadius:12,padding:"12px 14px",marginBottom:8,boxShadow:"0 1px 3px rgba(0,0,0,0.05)"},
-  boardRowMe:{border:"2px solid var(--sg-theme-accent,#56B68B)",background:"var(--sg-theme-accent-wash,#F0FBF6)"},
-  boardRank:{width:32,fontSize:18,textAlign:"center"},
   empty:{textAlign:"center",color:"#aaa",fontSize:14,marginTop:40},
   onboardingWelcome:{minHeight:"100dvh",background:"var(--lm-onboarding-paper)",color:"var(--lm-onboarding-ink)",display:"flex",justifyContent:"center",fontFamily:"inherit"},
   onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(42px,8dvh,76px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
