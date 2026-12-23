@@ -27,6 +27,7 @@
   color: var(--premium-ink);
   box-shadow: 0 20px 60px rgb(20 26 22 / 22%);
   text-align: left;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .lumora-premium-sheet > .lumora-premium-header {
   position: sticky;
@@ -196,6 +197,56 @@
   cursor: pointer;
 }
 .lumora-shop-premium small { font-weight: 500; color: var(--lm-muted, #56635a); }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-header {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--premium-rule);
+  color: var(--premium-ink);
+  font-weight: 700;
+}
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-header > span { order: -1; }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-back { padding-inline: 6px; }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-body { padding-top: 12px; }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-art {
+  height: clamp(100px, 18svh, 150px);
+  margin-inline: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-hero { padding-top: 12px; }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-hero h2 { font-size: 24px; }
+.lumora-premium-benefits {
+  display: grid;
+  gap: 4px;
+  margin: 9px 0 12px;
+  padding-left: 17px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.lumora-premium-benefits li::marker { color: var(--premium-accent); }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-plans {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  border: 0;
+}
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-plan {
+  min-height: 48px;
+  padding-inline: 10px;
+  border: 1px solid var(--premium-rule);
+  border-radius: 10px;
+}
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-plan.is-selected {
+  border-color: var(--premium-accent);
+  background-color: var(--lm-selected, #e7eee6);
+}
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-primary { margin-top: 9px; }
+.lumora-premium-overlay[data-entry="account"] .lumora-premium-manage {
+  justify-content: center;
+  margin-top: 8px;
+  border-radius: 10px;
+  background-color: var(--lm-selected, #e7eee6);
+}
 @media (max-width: 480px) {
   .lumora-premium-overlay { align-items: flex-end; padding-inline: 0; padding-bottom: 0; }
   .lumora-premium-sheet { border-radius: 22px 22px 0 0; }

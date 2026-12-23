@@ -48,16 +48,6 @@
   :root:not([data-animation-disabled="true"]) .lm-study-week-marks i { transition: background-color 140ms ease-out; }
 }
 
-.sg-shell .lumora-focus-core .lm-first-study-scene {
-  align-self: center;
-  width: min(74%, 290px);
-  min-height: clamp(125px,31svh,310px);
-  flex: 1 0 auto;
-  overflow: hidden;
-  border-radius: 150px 150px 20px 20px;
-  background: #9b8059 url('/backgrounds/study-corner-mobile.webp') center 47% / cover no-repeat;
-}
-.lm-first-study-scene .lumora-learner-art { inset: 8px 0 0; }
 .lm-first-study-caption,.lm-focus-limit { margin: 0; color: var(--lm-muted); font-size: 13px; text-align: center; }
 .lm-duration-edit { text-align: center; color: var(--lm-accent-text); font-size: 14px; }
 .lm-duration-edit summary { display: grid; place-items: center; min-height: 44px; padding-inline: 12px; cursor: pointer; }
@@ -80,9 +70,6 @@
 [data-theme="dark"] .lm-onboarding-top:not([data-account="true"]) { background:#202a24; }
 [data-theme="dark"] .lm-onboarding-progress > span { background:#3a4940; }
 [data-theme="dark"] .lm-onboarding-progress > span[data-complete="true"] { background:#94c3a5; }
-.sg-shell.lumora-workspace-shell[data-first-study="true"] { background: var(--lm-panel) !important; }
-.sg-shell.lumora-workspace-shell[data-first-study="true"] .sg-main-header { background:transparent !important; }
-.sg-shell[data-first-study="true"] .lumora-focus-action .sg-plant-btn { background: var(--lm-text) !important; color:var(--lm-panel) !important; }
 .sg-shell[data-first-study="true"] .lumora-timer-value { letter-spacing:-.035em !important; }
 .lumora-onboarding-slide[data-motion="on"] .lm-study-setup button:enabled:active { transform:none; }
 .sg-shell.lumora-workspace-shell[data-first-study="true"] {

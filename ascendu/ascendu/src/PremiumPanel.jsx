@@ -23,7 +23,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
   const loadingPlans = billing.loading && !plans.length && (!billing.config || billing.nativeStore);
   const verifying = !billing.premium && customerHasPremium(billing.customerInfo);
   const busy = Boolean(action || billing.working);
-  const dismissDisabled = busy && action !== 'refresh';
+  const dismissDisabled = busy;
   const purchasing = action === 'purchase';
   const canBuy = activePlan && billing.purchasesAvailable && !verifying;
   const dismiss = () => { if(!dismissDisabled)onClose(); };
@@ -37,7 +37,6 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
     purchase:'Contacting store…',
     restore:'Restoring purchases…',
     manage:'Opening store settings…',
-    refresh:'Refreshing status…',
   }[action];
   const offerUnavailable = !billing.loading && billing.nativeStore && !billing.premium &&
     (!plans.length || !billing.purchasesAvailable) && !verifying;
@@ -58,7 +57,13 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         </picture>
         <div className="lumora-premium-hero">
           <h2 id="lumora-premium-title">Lumora Premium</h2>
-          {!billing.premium&&<p className="lumora-premium-intro">Study ad-free with unlimited Focus sessions and unlimited study groups of up to 100 members each.</p>}
+          {!billing.premium&&(onboarding
+            ? <p className="lumora-premium-intro">Study ad-free with unlimited Focus sessions and unlimited study groups of up to 100 members each.</p>
+            : <ul className="lumora-premium-benefits">
+              <li>Ad-free study</li>
+              <li>Unlimited Focus sessions</li>
+              <li>Unlimited study groups with up to 100 members each</li>
+            </ul>)}
         </div>
         {billing.testing&&<p className="lumora-premium-note">Test environment</p>}
         {billing.premium ? <div className="lumora-premium-active" role="status">
@@ -85,7 +90,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
               verifying?<p className="lumora-premium-note">The store reports Premium. Checking access for your Lumora account.</p>:
               web?<p className="lumora-premium-note">Subscribe in the Lumora iOS or Android app. Verified Premium access is available here too.</p>:
               !billing.nativeStore?<p className="lumora-premium-note">Subscriptions are currently unavailable in this build.</p>:
-              offerUnavailable?<p className="lumora-premium-note">Subscriptions are temporarily unavailable. Try refreshing below.</p>:null}
+              offerUnavailable?<p className="lumora-premium-note">Subscriptions are temporarily unavailable. Reopen Subscriptions to try again.</p>:null}
           </div>
           {(activePlan||loadingPlans)&&<div className="lumora-premium-checkout">
             <button className="lumora-premium-primary" type="button" disabled={!canBuy||busy}
@@ -107,13 +112,12 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         {onboarding&&<button type="button" className="lumora-premium-skip" disabled={dismissDisabled} onClick={dismiss}>
           {billing.premium?'Continue to Focus':'Keep using Lumora free'}
         </button>}
-        <div className="lumora-premium-links">
+        {(billing.nativeStore||(!onboarding&&billing.adsPrivacyAvailable))&&<div className="lumora-premium-links">
           {billing.nativeStore&&<button type="button" disabled={busy} onClick={()=>run('restore',billing.restore)}>Restore purchases</button>}
           {billing.nativeStore&&!billing.premium&&!onboarding&&<button type="button" disabled={busy} onClick={()=>run('manage',billing.manage)}>Manage subscription</button>}
           {billing.nativeStore&&billing.config.mode!=='test'&&<a className="lumora-premium-text" target="_blank" rel="noreferrer" href={storeSettings}>Store subscription settings</a>}
-          <button type="button" disabled={busy} onClick={()=>run('refresh',billing.refresh)}>Refresh status</button>
           {!onboarding&&billing.adsPrivacyAvailable&&<AdPrivacyButton billing={billing} disabled={busy}/>}
-        </div>
+        </div>}
         <nav className="lumora-premium-legal" aria-label="Subscription policies"><a href="https://lumora-one.vercel.app/privacy" target="_blank" rel="noreferrer">Privacy policy</a><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></nav>
       </div>
     </SlideOut>

@@ -24,11 +24,11 @@ function updatePendingRewards(uid, claims) {
 const eligibleForAds = (status, customerInfo) => Boolean(status?.adsEnabled && status.adult === true &&
   status.premium?.active === false && !customerHasPremium(customerInfo));
 
-export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance}) {
+export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, subscriptionsOpen}) {
   const uid = identity?.uid || null;
   const [state,setState] = useState(() => empty(uid));
   const refs = useRef({});
-  refs.current = {identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance};
+  refs.current = {identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, subscriptionsOpen};
   const stateRef = useRef(state);
   stateRef.current = state;
   const working = useRef(false);
@@ -125,13 +125,22 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       safeSet(uid, {loading:false});
     };
     void start();
-    const onVisible = () => { if (!document.hidden) void refresh(); };
+    const onVisible = () => {
+      if (!document.hidden) void refresh(refs.current.subscriptionsOpen && !stateRef.current.plans.length);
+    };
     const interval = setInterval(onVisible, 5*60_000);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
     return () => { disposed = true; clearInterval(interval); document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible); if (removeListener) void removeListener().catch(() => {}); };
   }, [uid]);
+
+  useEffect(() => {
+    const {config, loading, plans, uid:owner} = stateRef.current;
+    if (!subscriptionsOpen || loading || owner !== uid || !config || !active(uid)) return;
+    safeSet(uid, {message:''});
+    void Promise.allSettled([verifyStatus(uid,config),refreshNative(uid,config,!plans.length)]);
+  }, [subscriptionsOpen, uid]);
 
   async function storeAction(action, displayedPlan) {
     const config = stateRef.current.uid === uid ? stateRef.current.config : null;
@@ -248,11 +257,6 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     adsAvailable:Boolean(view.config?.ads && eligibleForAds(view.server, view.customerInfo)),
     adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && view.server?.adult === true),
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
-    refresh:async () => {
-      if (!view.config || !active(uid)) return;
-      safeSet(uid, {message:''});
-      await Promise.allSettled([verifyStatus(uid,view.config),refreshNative(uid,view.config,true)]);
-    },
     buy:plan=>storeAction('purchase',plan), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
     showReward, privacyOptions};
 }

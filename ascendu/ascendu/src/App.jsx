@@ -9395,7 +9395,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const studyBusyRef=useRef(false);
   studyBusyRef.current=running||paused||loading;
   const verifiedMonetizationIdentity=()=>authReady&&user&&verifiedStudy.current?.uid===auth.currentUser?.uid&&verifiedStudy.current?.username===user?auth.currentUser:null;
-  const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,
+  const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,subscriptionsOpen:showPremium,
     canPresent:()=>!studyBusyRef.current&&!finishingSessionRef.current,
     canPresentInterstitial:()=>tab==="timer"&&!showPremium&&!showCoinRewards&&!showMenu&&!showSessions,
     onRewardBalance:(balance,uid)=>{if(verifiedMonetizationIdentity()?.uid===uid){setCoins(balance);lsSet(LS_COINS,balance);}}});
@@ -9645,13 +9645,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const studySetupDark=([2,4,7].includes(onboardingStep)||Boolean(firstStudyPlan&&tab==="timer"))&&window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const studySetupDark=[2,4,7].includes(onboardingStep)&&window.matchMedia?.("(prefers-color-scheme: dark)").matches;
     const pageBackground=studySetupDark?"#202a24":needsOnboardingAge?"#163329":accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme", studySetupDark?"dark":"light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content",pageBackground);
-  },[authReady,needsOnboardingAge,prefsReady,renderedBackgroundAppearance,user,onboardingStep,firstStudyPlan,tab]);
+  },[authReady,needsOnboardingAge,prefsReady,renderedBackgroundAppearance,user,onboardingStep]);
 
   useEffect(()=>{
     const media=window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -11419,7 +11419,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   return (
     <div ref={onboardingMotion.ref} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell"} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      {!(firstStudyPlan&&tab==="timer"&&!running&&!paused)&&<BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>}
+      <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onboarding={premiumOrigin.current==="onboarding"}
         canGoBack={Boolean(premiumOrigin.current&&premiumOrigin.current!=="onboarding")} onClose={()=>{
@@ -11650,7 +11650,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 </button>}
 
                 {/* A calm, static learner stage keeps the focus tab distinct from StudyGrove. */}
-                <div className={`lumora-learner-stage${firstStudyPlan?" lm-first-study-scene":""}`}>
+                <div className="lumora-learner-stage">
                   {!loginStageImage&&<div className="lumora-learner-halo" style={{background:`radial-gradient(circle at 50% 42%, ${subjectObj.color}22, ${subjectObj.color}08 55%, transparent 72%)`}}/>}
                   <div className="lumora-learner-art">
                     {loginStageImage
