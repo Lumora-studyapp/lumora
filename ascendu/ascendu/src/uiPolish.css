@@ -638,6 +638,13 @@ html[data-animation-disabled="true"] .lm-disclosure-reveal { transition: none !i
 .sg-shell .lm-board-view {
   font-family: system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
+.lm-ranking-portrait {
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #ede2f3;
+}
 .sg-shell .lm-board-view .launch-controls {
   background: var(--lm-panel); color: var(--lm-text);
   border: 1px solid var(--lm-border); border-radius: var(--lm-radius);

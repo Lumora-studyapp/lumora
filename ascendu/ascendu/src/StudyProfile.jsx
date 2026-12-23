@@ -75,7 +75,8 @@ export default function StudyProfile({
         aria-modal="true" aria-labelledby="study-profile-title">
         <header className="sg-profile-heading">
           <ProfileAvatar username={username} allow={owner} size={56}
-            skinId={owner?skinId:null} avatar={owner?avatar:null}/>
+            skinId={owner?skinId:sharedStats?.portrait?.skinId}
+            avatar={owner?avatar:sharedStats?.portrait?.character} showCharacter={Boolean(sharedStats)}/>
           <div className="sg-profile-name">
             <p>Study profile</p>
             <h2 id="study-profile-title">{username}</h2>

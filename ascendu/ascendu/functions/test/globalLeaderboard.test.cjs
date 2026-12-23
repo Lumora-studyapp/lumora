@@ -28,6 +28,7 @@ function fixture() {
   });
   documents.set("leaderboard_alltime/data", { optin: { totalSecs: 1000, sessions: 3 } });
   documents.set("leaderboard_weekly/2000-W01", { optin: { totalSecs: 400, sessions: 1 } });
+  documents.set("leaderboard_groups/test-group", { members: ["viewer", "optin", "blocked"] });
   const snapshot = path => ({ id: path.split("/").at(-1), exists: documents.has(path), data: () => documents.get(path) });
   const collection = path => ({
     doc: id => ({ get: async () => snapshot(`${path}/${id}`), collection: name => collection(`${path}/${id}/${name}`), path: `${path}/${id}` }),
@@ -42,7 +43,7 @@ function fixture() {
   });
   const db = {
     collection,
-    getAll: async (...refs) => Promise.all(refs.map(ref => ref.get())),
+    getAll: async (...refs) => Promise.all(refs.filter(ref => typeof ref.get === "function").map(ref => ref.get())),
     runTransaction: async action => action({
       get: ref => ref.get(),
       update: (ref, changes) => Object.assign(documents.get(ref.path), changes),
@@ -71,6 +72,26 @@ test("participation is reversible without deleting study totals", async () => {
   await service.setLaunchGlobalRanking.run(request({ enabled: false }));
   const left = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
   assert.deepEqual(left.rows.map(row => row.username), ["optin"]);
+});
+
+test("global and group ranks share only character fields with permitted viewers", async () => {
+  const service = fixture();
+  service.documents.set("prefs/optin", {
+    activeSkin: "lumora-scholar-woman",
+    characterAvatar: { model: "woman", skin: "#B97752", hairColor: "#573626", privateNote: "omit" },
+    subjects: [{ label: "Private" }],
+    avatarStudio: { look: { extra: "omit" } },
+  });
+  service.documents.set("prefs/blocked", { activeSkin: "einstein" });
+  const expected = {
+    username: "optin", totalSecs: 750, sessions: 2,
+    portrait: { skinId: "lumora-scholar-woman", character: { model: "woman", skin: "#B97752", hairColor: "#573626" } },
+  };
+  const global = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
+  assert.deepEqual(global.rows, [expected]);
+  const group = await service.getLaunchGroupBoard.run(request({ groupId: "test-group", view: "weekly", weekKey: getStudyWeekKey() }));
+  assert.deepEqual(group.rows.map(row => row.username), ["optin", "viewer"]);
+  assert.deepEqual(group.rows[0], { ...expected, subjects: {} });
 });
 
 test("global ranks require community access and a valid period", async () => {

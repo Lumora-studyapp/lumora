@@ -35,7 +35,7 @@ import {applyStudyTimerCommands,makeStudyTimerState,onStudyTimerAction,onStudyTi
   readStudyTimerCommands,scopeStudyTimer,syncStudyTimer} from "./studyTimerActivity.js";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
 import "./accountSettings.css";
-import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
+import {CharacterEditor,CharacterFullBody,CharacterPortrait,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
 import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
@@ -8813,10 +8813,12 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
     return <button key={entry.username} type="button"
       style={{...gl.boardRow,...(i<3?podiumStyles[i]:{}),...(isMe?gl.boardRowMe:{})}}
       className="sg-tap-card sg-board-profile-button"
-      onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel})}
+      onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}
       aria-label={"View "+entry.username+"'s study profile"}>
       <span style={{...gl.rankBadge,...(i<3?gl.rankBadgePodium:{})}}>{i<3?["🥇","🥈","🥉"][i]:i+1}</span>
-      <span aria-hidden="true">🌱</span>
+      <span aria-hidden="true" className="lm-ranking-portrait">
+        <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={34}/>
+      </span>
       <span style={gl.boardIdentity}>
         <span style={{...gl.boardUsername,color:isMe?"var(--sg-theme-accent-strong,#2D6A4F)":"#1A2E22"}}>{entry.username}{isMe&&<span style={gl.youTag}>you</span>}</span>
         <span style={{...gl.boardMeta,display:"block"}}>{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&<span> · {topSubj.emoji} {topSubj.label}</span>}</span>
@@ -9090,7 +9092,7 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
 
   return <section className="launch-controls" aria-labelledby="global-ranking-title">
     <h2 id="global-ranking-title">Global leaderboard</h2>
-    <p>Joining shares your username, focus time and session count with signed-in community members, including totals from past weeks.</p>
+    <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
     <div className="launch-user-safety">
       <button type="button" disabled={updating} onClick={changeSharing}>{updating?"Saving…":enrolled?"Leave leaderboard":"Join leaderboard"}</button>
       {preferenceError&&<p role="alert">{preferenceError}</p>}

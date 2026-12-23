@@ -176,8 +176,10 @@ export async function submitDeletion(user) {
   try {
     await user.getIdToken(true);
     const result = await callDeletion({ confirmed: true, receipt });
-    rememberReceipt(result.data.receipt);
-    return result.data.receipt;
+    const confirmedReceipt = result.data?.receipt;
+    if (!validReceipt(confirmedReceipt)) throw new Error("Lumora could not confirm the deletion request. Please try again.");
+    rememberReceipt(confirmedReceipt);
+    return confirmedReceipt;
   } catch (error) {
     // A dropped response can happen after the transaction has committed.
     if (["requested", "completed"].includes(await getDeletionStatus(receipt).catch(() => null))) return receipt;

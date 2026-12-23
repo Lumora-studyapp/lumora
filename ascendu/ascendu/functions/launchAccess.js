@@ -35,6 +35,21 @@ function globalRankingCandidates(board) {
   return [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
 }
 
+function rankingPortrait(prefs) {
+  const avatar = prefs?.characterAvatar;
+  const character = {};
+  if (avatar?.model === "man" || avatar?.model === "woman") character.model = avatar.model;
+  for (const key of ["skin", "hairColor"]) {
+    const color = avatar?.[key];
+    if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) character[key] = color;
+  }
+  const skinId = prefs?.activeSkin;
+  return {
+    ...(typeof skinId === "string" && /^[a-z0-9-]{1,60}$/.test(skinId) ? { skinId } : {}),
+    character,
+  };
+}
+
 const { isAgeEligible, eligibilityForAgeInput } = require("./accountEligibility.cjs");
 
 function blockRef(db, owner, target) {
@@ -100,6 +115,17 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
     }));
     return allowed.filter(Boolean);
   };
+
+  async function withRankingPortraits(rows) {
+    const refs = rows.filter(row => validRankingUsername(row.username))
+      .map(row => db.collection("prefs").doc(row.username));
+    if (!refs.length) return rows;
+    const snapshots = await db.getAll(...refs, { fieldMask: ["activeSkin", "characterAvatar.model", "characterAvatar.skin", "characterAvatar.hairColor"] });
+    const prefs = new Map(snapshots.filter(snapshot => snapshot.exists).map(snapshot => [snapshot.id, snapshot.data()]));
+    return rows.map(row => prefs.has(row.username)
+      ? { ...row, portrait: rankingPortrait(prefs.get(row.username)) }
+      : row);
+  }
 
   return {
     claimLaunchUsername: onCall(async request => {
@@ -294,7 +320,7 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
         }));
         rows.push(...visible.filter(Boolean));
       }
-      return { ok: true, rows: rows.slice(0, GLOBAL_RANKING_LIMIT) };
+      return { ok: true, rows: await withRankingPortraits(rows.slice(0, GLOBAL_RANKING_LIMIT)) };
     }),
 
     getLaunchGroupBoard: onCall(async request => {
@@ -314,7 +340,8 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
         item.totalSecs += Number(entry?.totalSecs) || 0;
         item.sessions += Number(entry?.sessions) || 0;
       }
-      return { ok: true, rows: [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username)) };
+      const rows = [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
+      return { ok: true, rows: await withRankingPortraits(rows) };
     }),
 
     updateLaunchGroup: onCall({ secrets: ["LUMORA_REVENUECAT_SECRET_KEY"] }, async request => {

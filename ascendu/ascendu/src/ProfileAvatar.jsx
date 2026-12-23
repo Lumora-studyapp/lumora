@@ -4,7 +4,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { useEffect, useState } from "react";
 
-export default function ProfileAvatar({ username, allow = false, size = 38, style = {}, avatar = null, skinId = null }) {
+export default function ProfileAvatar({ username, allow = false, size = 38, style = {}, avatar = null, skinId = null, showCharacter = false }) {
   const [portrait, setPortrait] = useState(null);
   const viewer = auth.currentUser?.uid;
   useEffect(() => {
@@ -25,7 +25,7 @@ export default function ProfileAvatar({ username, allow = false, size = 38, styl
   const studio = allow && skinId === "avatar-studio" && portrait?.identity === username?.trim().toLowerCase() && portrait.viewer === viewer && portrait.look;
   return <span style={{ width:size, height:size, borderRadius:"50%", display:"inline-grid", placeItems:"center", overflow:"hidden", flexShrink:0, background:"#63317D", color:"#fff", fontWeight:800, ...style }}>
     {studio ? <AvatarArt appearance={studio} portrait width="100%" height="100%"/>
-      : skinId ? <CharacterPortrait skinId={skinId} value={avatar} size={size}/>
+      : (skinId || showCharacter) ? <CharacterPortrait skinId={skinId} value={avatar} size={size}/>
         : String(username || "?").slice(0, 1).toUpperCase()}
   </span>;
 }

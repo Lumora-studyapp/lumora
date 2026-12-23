@@ -14,6 +14,34 @@ const supportLink = "mailto:lumora.studyapp@gmail.com?subject=Lumora%20account%2
 const appleHelp = "https://support.apple.com/en-us/102571";
 const providerLabels = { password: "Password", "google.com": "Google", "apple.com": "Apple" };
 
+function DeleteAccountConfirmation({ providers, onCancel, onDelete }) {
+  const [provider, setProvider] = useState(providers[0]);
+  const [password, setPassword] = useState("");
+  const method = providers.includes(provider) ? provider : providers[0];
+  return <AccountConfirmation
+    title="Delete your account?"
+    description="Your account, study history, and other Lumora data will be permanently removed. Verify your sign-in to continue."
+    cancelLabel="Keep account"
+    confirmLabel="Verify and delete"
+    pendingLabel="Verifying…"
+    destructive
+    formatError={errorMessage}
+    onCancel={onCancel}
+    onConfirm={() => onDelete(method, password)}>
+    {providers.length > 1 && <>
+      <label htmlFor="deletion-provider">Verify with</label>
+      <select id="deletion-provider" value={method} onChange={event => { setProvider(event.target.value); setPassword(""); }}>
+        {providers.map(kind => <option key={kind} value={kind}>{providerLabels[kind]}</option>)}
+      </select>
+    </>}
+    {method === "password" ? <>
+      <label htmlFor="deletion-password">Current password</label>
+      <input id="deletion-password" type="password" autoComplete="current-password" required value={password}
+        onChange={event => setPassword(event.target.value)} />
+    </> : <p>Lumora will open {providerLabels[method]} to verify this account.</p>}
+  </AccountConfirmation>;
+}
+
 function isPageNavigation(event) {
   return event.button === 0 && !event.defaultPrevented &&
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -108,7 +136,8 @@ export default function AccountDeletion() {
   const [ready, setReady] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState(null);
+  const [showDeletion, setShowDeletion] = useState(cameFromApp);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [support, setSupport] = useState(false);
   const [targetUid, setTargetUid] = useState("");
   const [supportReceipt, setSupportReceipt] = useState("");
@@ -121,7 +150,7 @@ export default function AccountDeletion() {
     setUser(next);
     setReady(true);
     setSupport(false);
-    setConfirmation(null);
+    setSwitchingAccount(false);
     if (next) hasPrivacyRole(next.uid).then(value => {
       if (auth.currentUser?.uid === next.uid) setSupport(value);
     }).catch(() => {});
@@ -161,16 +190,25 @@ export default function AccountDeletion() {
   const mustRevokeAppleOnDevice = isIOSWebView && iosAppleSignInEnabled && providers.includes("apple.com");
   const preferred = mustRevokeAppleOnDevice ? ["apple.com"]
     : providers.includes("apple.com") && !isNativeApp() ? ["apple.com", ...providers.filter(kind => kind !== "apple.com")] : providers;
-  async function erase(kind) {
-    setConfirmation(null);
-    if (!user || confirmation?.uid !== user.uid || auth.currentUser?.uid !== user.uid) return;
-    await run(async () => {
-      await verifyDeletionIdentity(user, kind, password);
-      setPassword("");
+  const availableProviders = preferred.filter(kind => kind === "password" || canVerifyOnDevice(kind));
+
+  async function erase(kind, currentPassword) {
+    if (!user || auth.currentUser?.uid !== user.uid) throw new Error("The signed-in account has changed.");
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      await verifyDeletionIdentity(user, kind, currentPassword);
       const value = await submitDeletion(user);
+      setShowDeletion(false);
       setReceipt(value);
-      await finishLocalDeletion(value);
-    });
+      if (!auth.currentUser || auth.currentUser.uid === user.uid) {
+        await finishLocalDeletion(value).catch(() => {
+          // The receipt remains usable even if device cleanup needs another pass.
+        });
+      }
+    } finally {
+      inFlight.current = false;
+    }
   }
 
   async function submitSupport(event) {
@@ -196,7 +234,7 @@ export default function AccountDeletion() {
       {!receipt && new URLSearchParams(window.location.search).has("account-removed") &&
         <p role="status">A deletion request ended this device’s session. Check the original request’s receipt for completion.</p>}
       {receipt ? <Status receipt={receipt} onStart={() => { clearDeletionReceipt(); setReceipt(""); }} /> : <>
-        <p>Deleting your Lumora account permanently removes your account and study data. You’ll lose access as soon as you confirm.</p>
+        <p>Once Lumora accepts your request, you’ll lose access while your account and study data are permanently removed.</p>
         <details className="lumora-deletion-details">
           <summary>What happens to my data?</summary>
           <p>We remove your study sessions, planner data, settings, profile and images, social connections, leaderboard entries, and community contributions. Groups with other members can continue under a new owner.</p>
@@ -206,32 +244,21 @@ export default function AccountDeletion() {
         {!ready ? <p role="status">Checking your sign-in…</p> : user ? <>
           <p>Signed in as <strong>{user.email?.endsWith(".lumora.invalid") ? user.email.split("@")[0] : user.email || user.displayName || "your Lumora account"}</strong>.</p>
           {preferred.includes("apple.com") && !isNativeApp() && <p>Verify with Apple when you can so Lumora can revoke its Apple sign-in access.</p>}
-          {preferred.includes("password") && <form onSubmit={event => { event.preventDefault(); setConfirmation({ kind: "password", uid: user.uid }); }}>
-            <label htmlFor="deletion-password">Current password</label>
-            <input id="deletion-password" type="password" autoComplete="current-password" required value={password}
-              onChange={event => setPassword(event.target.value)} />
-            <button type="submit" className="lumora-deletion-danger" disabled={busy}>Delete account</button>
-          </form>}
-          {preferred.filter(kind => kind !== "password" && canVerifyOnDevice(kind)).map(kind =>
-            <button key={kind} type="button" className="lumora-deletion-danger" disabled={busy}
-              onClick={() => setConfirmation({ kind, uid: user.uid })}>Delete with {providerLabels[kind]}</button>)}
-          {preferred.some(kind => kind !== "password" && !canVerifyOnDevice(kind)) && <BrowserVerification />}
-          <button type="button" disabled={busy} onClick={() => setConfirmation({ kind: "sign-out", uid: user.uid })}>Switch account</button>
-          {confirmation?.uid === user.uid && (confirmation.kind === "sign-out"
-            ? <SignOutConfirmation onCancel={() => setConfirmation(null)} onConfirm={async () => {
+          {availableProviders.length > 0
+            ? <button type="button" className="lumora-deletion-danger" disabled={busy} onClick={() => setShowDeletion(true)}>Delete account</button>
+            : <BrowserVerification />}
+          <button type="button" disabled={busy} onClick={() => setSwitchingAccount(true)}>Switch account</button>
+          {switchingAccount && <SignOutConfirmation onCancel={() => setSwitchingAccount(false)} onConfirm={async () => {
                 if (auth.currentUser?.uid === user.uid) await signOut(auth);
                 setPassword("");
-                setConfirmation(null);
-              }}/>
-            : <AccountConfirmation
-                title="Delete your account?"
-                description="This permanently deletes your Lumora account, study history, and other account data. You can’t undo it."
-                cancelLabel="Keep account"
-                confirmLabel="Verify and delete"
-                destructive
-                onCancel={() => setConfirmation(null)}
-                onConfirm={() => erase(confirmation.kind)}
-              />)}
+                setSwitchingAccount(false);
+              }}/>}
+          {showDeletion && availableProviders.length > 0 && <DeleteAccountConfirmation key={user.uid}
+            providers={availableProviders} onDelete={erase}
+            onCancel={() => {
+              setShowDeletion(false);
+              if (cameFromApp) window.history.back();
+            }}/>}
         </> : isNativeApp() ? <BrowserVerification /> : <>
           <form onSubmit={event => {
             event.preventDefault(); void run(async () => {

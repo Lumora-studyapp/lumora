@@ -1,6 +1,8 @@
 # Account deletion release checks
 
-The shared app opens **Account → Delete account**. The public route is
+The shared app opens an identity-verification dialog from **Account → Delete account**.
+Only **Verify and delete** submits a request. **Keep account** returns the user to Account.
+The public route is
 **/delete-account** and also works without Lumora installed. Set
 `VITE_LUMORA_PUBLIC_URL` to the confirmed public HTTPS origin before building
 either mobile app. The installed app uses that origin for browser-based
