@@ -8,16 +8,20 @@ import { auth, db, functions } from "./firebase.js";
 import { deletionPath, isNativeApp } from "./accountDeletion.js";
 import "./launchSafety.css";
 
-export const LAUNCH_SERVICES_ENABLED = import.meta.env.VITE_LUMORA_LAUNCH_FUNCTIONS === "true";
+const LAUNCH_SERVICES_ENABLED = import.meta.env.VITE_LUMORA_LAUNCH_FUNCTIONS === "true";
 export const STUDY_SAVING_ENABLED = import.meta.env.VITE_LUMORA_SESSION_SAVING === "true" || LAUNCH_SERVICES_ENABLED;
 const studyCallables = new Set(["saveLaunchSession","editLaunchSession"]);
+const walletCallables = new Set(["updateLaunchWallet","claimLaunchGroupReward"]);
 export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
 export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
 export async function launchCall(name, data = {}) {
   try {
-    if (!(studyCallables.has(name) ? STUDY_SAVING_ENABLED : LAUNCH_SERVICES_ENABLED)) return {ok:false,error:"This feature is temporarily unavailable."};
+    if ((studyCallables.has(name) && !STUDY_SAVING_ENABLED) ||
+        (walletCallables.has(name) && !LAUNCH_SERVICES_ENABLED)) {
+      return {ok:false,error:"This feature is temporarily unavailable."};
+    }
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
     return { ok: false, code:error?.code, reason:error?.details?.reason, error: error?.code === "functions/internal" || !error?.message
@@ -100,7 +104,7 @@ export function CommunityAccess({ children }) {
   const uid = auth.currentUser?.uid;
 
   useEffect(() => {
-    if (!uid || !LAUNCH_SERVICES_ENABLED) return;
+    if (!uid) return;
     return onSnapshot(doc(db, "launch_accounts", uid), snapshot => {
       setAccount(snapshot.data() || {});
       setReadError("");
@@ -115,7 +119,6 @@ export function CommunityAccess({ children }) {
     setBusy(false);
   }
 
-  if (!LAUNCH_SERVICES_ENABLED) return <p role="status">Friends and study groups are temporarily unavailable.</p>;
   if (readError) return <div className="launch-controls"><p role="alert">{readError}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></div>;
   if (!account) return <p role="status">Loading community settings…</p>;
   if (account.communitySuspended) return <p role="status">Community access is suspended. <a href="mailto:lumora.studyapp@gmail.com">Contact support</a></p>;

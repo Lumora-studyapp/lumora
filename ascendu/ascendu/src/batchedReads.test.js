@@ -26,3 +26,34 @@ test("private group reads use membership-scoped callables", async () => {
     ["getLaunchGroupBoard", { groupId: "group-1", view: "weekly", weekKey: "2026-W48" }],
   ]));
 });
+
+test("community calls work when wallet and study saving are disabled", async () => {
+  const source = fs.readFileSync(new URL("./LaunchSafety.jsx", import.meta.url), "utf8");
+  const ast = parse(source, { sourceType: "module", plugins: ["jsx"] });
+  const calls = [];
+  const context = vm.createContext({
+    LAUNCH_SERVICES_ENABLED: false,
+    STUDY_SAVING_ENABLED: false,
+    functions: {},
+    httpsCallable: (_, name) => async () => {
+      calls.push(name);
+      return { data: { ok: true } };
+    },
+  });
+  for (const node of ast.program.body) {
+    if (node.type === "VariableDeclaration" &&
+        ["studyCallables", "walletCallables"].includes(node.declarations[0].id.name)) {
+      vm.runInContext(source.slice(node.start, node.end), context);
+    }
+    if (node.declaration?.id?.name === "launchCall") {
+      vm.runInContext(source.slice(node.declaration.start, node.declaration.end), context);
+    }
+  }
+  const community = ["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking", "getLaunchGroups",
+    "getLaunchGroupBoard", "updateLaunchGroup", "sendLaunchFriendRequest", "launchUserSafety"];
+  for (const name of community) assert.equal((await context.launchCall(name)).ok, true, name);
+  for (const name of ["saveLaunchSession", "editLaunchSession", "updateLaunchWallet", "claimLaunchGroupReward"]) {
+    assert.equal((await context.launchCall(name)).ok, false, name);
+  }
+  assert.deepEqual(calls, community);
+});

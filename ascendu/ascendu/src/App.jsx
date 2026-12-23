@@ -9075,7 +9075,8 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
     launchCall("getLaunchGlobalBoard",{view,...(weekKey?{weekKey}:{})}).then(result=>{
       if(!live)return;
       setLoading(false);
-      if(result.ok)setRows(result.rows);else setLoadError(result.error);
+      if(result.ok)setRows(result.rows);else setLoadError(result.code==="functions/not-found"
+        ? "Global rankings aren’t available on the server yet." : result.error);
     });
     return ()=>{live=false;};
   },[view,weekKey,currentWeekKey,visible,attempt]);
