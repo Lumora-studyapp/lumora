@@ -38,7 +38,7 @@ function useDialogKeyboard(dialogRef,onClose){
 }
 
 export default function StudyProfile({
-  username,owner,skinId,avatar,history,sharedStats,loadSharedStats,onClose,
+  username,owner,skinId,avatar,history,sharedStats,loadSharedStats,onClose,safetyActions,
 }){
   const dialogRef=useRef(null);
   useDialogKeyboard(dialogRef,onClose);
@@ -108,6 +108,7 @@ export default function StudyProfile({
               <p>Shared stats are available to members of the same private study group.</p>
             </div>
           )}
+          {safetyActions}
         </div>
       </section>
     </div>

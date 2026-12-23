@@ -3,6 +3,7 @@ const { HttpsError, onCall } = require("firebase-functions/v2/https");
 const { assertAccountActive } = require("./accountDeletion");
 
 const { readRevenueCatPremium } = require("./revenueCat.cjs");
+const { getStudyWeekKey } = require("./studyWeek");
 
 const TERMS_VERSION = 1;
 const FREE_GROUP_LIMIT = 3;
@@ -13,6 +14,26 @@ const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCa
 const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.members.map(canonical).filter(Boolean))] : [];
 const pairId = (a, b) => [a, b].sort().join("__");
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const GLOBAL_RANKING_LIMIT = 25;
+const validRankingUsername = value => /^[^\p{C}/]{1,64}$/u.test(value) && !/^(\.{1,2}|__.*__)$/.test(value);
+
+function sharesGlobalRanking(account, username) {
+  return typeof username === "string" && account?.globalRankingUsername === username && account.eligible === true &&
+    account.termsVersion === TERMS_VERSION && !account.communitySuspended;
+}
+
+function globalRankingCandidates(board) {
+  const totals = new Map();
+  for (const [raw, entry] of Object.entries(board)) {
+    const username = canonical(raw);
+    if (!validRankingUsername(username) || !Number.isSafeInteger(entry?.totalSecs) || entry.totalSecs <= 0) continue;
+    const total = totals.get(username) || { username, totalSecs: 0, sessions: 0 };
+    total.totalSecs += entry.totalSecs;
+    if (Number.isSafeInteger(entry.sessions) && entry.sessions > 0) total.sessions += entry.sessions;
+    totals.set(username, total);
+  }
+  return [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
+}
 
 const { isAgeEligible, eligibilityForAgeInput } = require("./accountEligibility.cjs");
 
@@ -156,9 +177,10 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
     }),
 
     launchUserSafety: onCall(async request => {
-      const { action, groupId, reason } = request.data || {};
+      const { action, groupId, reason, source } = request.data || {};
       const target = canonical(request.data?.username);
-      if (!/^[a-z0-9_]{2,20}$/.test(target) || !["block", "report"].includes(action)) {
+      const validTarget = source === "global" ? validRankingUsername(target) : /^[a-z0-9_]{2,20}$/.test(target);
+      if (!validTarget || !["block", "report"].includes(action)) {
         throw new HttpsError("invalid-argument", "Choose a user and an action.");
       }
       if (action === "report" && !["harassment", "inappropriate", "other"].includes(reason)) {
@@ -173,7 +195,9 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
         const friend = await tx.get(connection);
         const group = typeof groupId === "string" && /^[\w-]{1,100}$/.test(groupId) ? await tx.get(groups.doc(groupId)) : null;
         if (!friend.exists && ![username, target].every(member => membersOf(group?.data()).includes(member))) {
-          throw new HttpsError("permission-denied", "This user is outside your study circle.");
+          const fromGlobalBoard = source === "global" && sharesGlobalRanking((await tx.get(accounts.doc(targetUid))).data(), target);
+          if (!fromGlobalBoard) throw new HttpsError("permission-denied", "This user is outside your study circle.");
+          await assertAccountActive(db, targetUid, tx);
         }
         if (action === "block") {
           tx.set(blockRef(db, username, target), { target, createdAt: Date.now() });
@@ -222,6 +246,55 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
           .map(async snap => groupCard(snap, username, await visibleMembers(snap.data(), username, checks)))));
       }
       return { ok: true, groups: cards };
+    }),
+
+    setLaunchGlobalRanking: onCall(async request => {
+      const { enabled } = request.data || {};
+      if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Choose whether to join the leaderboard.");
+      await db.runTransaction(async tx => {
+        const { uid, username } = await launchIdentity(db, request, enabled, tx);
+        tx.update(accounts.doc(uid), { globalRankingUsername: enabled ? username : null });
+      });
+      return { ok: true, enabled };
+    }),
+
+    getLaunchGlobalBoard: onCall(async request => {
+      const { username } = await launchIdentity(db, request, true);
+      const { view, weekKey } = request.data || {};
+      const currentWeek = getStudyWeekKey();
+      if (!["weekly", "allTime", "past"].includes(view) || (view === "past" &&
+          (!/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(weekKey || "") || weekKey >= currentWeek))) {
+        throw new HttpsError("invalid-argument", "Choose a valid ranking period.");
+      }
+      const boardRef = view === "allTime" ? db.collection("leaderboard_alltime").doc("data")
+        : db.collection("leaderboard_weekly").doc(view === "weekly" ? currentWeek : weekKey);
+      const candidates = globalRankingCandidates((await boardRef.get()).data() || {});
+      const rows = [];
+      for (let offset = 0; offset < candidates.length && rows.length < GLOBAL_RANKING_LIMIT; offset += 25) {
+        const batch = candidates.slice(offset, offset + 25);
+        const matching = await accounts.where("globalRankingUsername", "in", batch.map(row => row.username)).get();
+        const optedIn = new Map();
+        for (const doc of matching.docs) {
+          const data = doc.data();
+          if (sharesGlobalRanking(data, data.globalRankingUsername)) optedIn.set(data.globalRankingUsername, doc.id);
+        }
+        const visible = await Promise.all(batch.map(async row => {
+          const uid = optedIn.get(row.username);
+          if (!uid) return null;
+          if (row.username !== username) {
+            const [mapping, ...hidden] = await db.getAll(
+              usernames.doc(row.username),
+              db.collection("accountDeletionLocks").doc(uid),
+              blockRef(db, username, row.username),
+              blockRef(db, row.username, username),
+            );
+            if (mapping.data()?.uid !== uid || hidden.some(snapshot => snapshot.exists)) return null;
+          }
+          return row;
+        }));
+        rows.push(...visible.filter(Boolean));
+      }
+      return { ok: true, rows: rows.slice(0, GLOBAL_RANKING_LIMIT) };
     }),
 
     getLaunchGroupBoard: onCall(async request => {

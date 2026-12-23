@@ -59,8 +59,10 @@ Never use StudyGrove's Firebase values in Lumora.
 
 Email and configured social providers authenticate directly with Firebase. Returning username-only accounts sign in using their historical Firebase email alias. The Vercel account API verifies the ID token and resolves the UID to its original profile. It verifies age eligibility and claims usernames in Firestore transactions. Local Vite serves the same handler. Sign in to the Vercel CLI with access to the linked Lumora project so the server can obtain its development identity. Firestore continues
 to use the existing Lumora preferences, history, and group collections.
-Cloud Functions own session saves, wallet changes, group changes, and group
-rankings. Existing class and room data is retained with client access closed.
+Cloud Functions own session saves, wallet changes, group changes, and rankings.
+Deploy `getLaunchGlobalBoard`, `setLaunchGlobalRanking`, and the updated
+`launchUserSafety` for the opt-in global leaderboard. Raw ranking totals and
+existing class and room data remain closed to ordinary Firestore clients.
 
 ## Firebase deployment
 

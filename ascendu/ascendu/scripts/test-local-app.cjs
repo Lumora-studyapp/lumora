@@ -637,6 +637,8 @@ async function run() {
     phase = 'board';
     await menu(/Board/);
     await button('Agree and continue').click();
+    await page.getByRole('heading',{name:'Global leaderboard'}).waitFor();
+    await button('Groups').click();
     await button('Create group').waitFor({timeout:30000});
     check('group creation action has a mobile touch target',(await button('Create group').boundingBox()).height>=44);
     await capture('board');

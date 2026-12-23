@@ -128,7 +128,7 @@ export function CommunityAccess({ children }) {
   </div>;
 }
 
-export function UserSafety({ username, groupId, onBlock }) {
+export function UserSafety({ username, groupId, source, onBlock }) {
   const [mode, setMode] = useState("");
   const [reason, setReason] = useState("harassment");
   const [busy, setBusy] = useState(false);
@@ -137,7 +137,7 @@ export function UserSafety({ username, groupId, onBlock }) {
   async function send() {
     setBusy(true);
     const action = mode;
-    const result = await launchCall("launchUserSafety", { username, ...(groupId ? { groupId } : {}), action, reason });
+    const result = await launchCall("launchUserSafety", { username, ...(groupId ? { groupId } : {}), ...(source ? { source } : {}), action, reason });
     setBusy(false);
     if (!result.ok) { setStatus(result.error); return; }
     setMode("");

@@ -7255,7 +7255,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
   };
   const viewItems = [
     { id:"timer", icon:"focus", label:"Focus", sub:"Timer and study session" },
-    { id:"leaderboard", icon:"board", label:"Board", sub:"Rankings and groups", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
+    { id:"leaderboard", icon:"board", label:"Board", sub:"Leaderboard, groups and friends", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
     { id:"planner", icon:"planner", label:"Planner", sub:"Tasks and deadlines" },
     { id:"stats", icon:"stats", label:"Stats", sub:"Progress and history" },
   ];
@@ -9054,16 +9054,78 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   </section>;
 }
 
+function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onOpenProfile,visible}){
+  const [view,setView]=useState("weekly");
+  const [weekOffset,setWeekOffset]=useState(1);
+  const [rows,setRows]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [loadError,setLoadError]=useState("");
+  const [preferenceError,setPreferenceError]=useState("");
+  const [updating,setUpdating]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  const enrolled=account.globalRankingUsername===currentUser;
+  const weekKey=view==="past"?weekKeyForOffset(weekOffset).key:undefined;
+  const periodLabel=view==="allTime"?"All time":view==="past"?weekKeyForOffset(weekOffset).rangeLabel:"This week";
+  const reload=()=>setAttempt(value=>value+1);
+
+  useEffect(()=>{
+    if(!visible)return undefined;
+    let live=true;
+    setLoading(true);setLoadError("");setRows([]);
+    launchCall("getLaunchGlobalBoard",{view,...(weekKey?{weekKey}:{})}).then(result=>{
+      if(!live)return;
+      setLoading(false);
+      if(result.ok)setRows(result.rows);else setLoadError(result.error);
+    });
+    return ()=>{live=false;};
+  },[view,weekKey,currentWeekKey,visible,attempt]);
+
+  async function changeSharing(){
+    setUpdating(true);setPreferenceError("");
+    const result=await launchCall("setLaunchGlobalRanking",{enabled:!enrolled});
+    if(result.ok)reload();else setPreferenceError(result.error);
+    setUpdating(false);
+  }
+
+  return <section className="launch-controls" aria-labelledby="global-ranking-title">
+    <h2 id="global-ranking-title">Global leaderboard</h2>
+    <p>Joining shares your username, focus time and session count with signed-in community members, including totals from past weeks.</p>
+    <div className="launch-user-safety">
+      <button type="button" disabled={updating} onClick={changeSharing}>{updating?"Saving…":enrolled?"Leave leaderboard":"Join leaderboard"}</button>
+      {preferenceError&&<p role="alert">{preferenceError}</p>}
+    </div>
+    <div className="lm-segmented" role="group" aria-label="Leaderboard period" style={S.toggleRow}>
+      {[["weekly","This week"],["allTime","All time"],["past","Past weeks"]].map(([id,title])=>
+        <button type="button" key={id} style={{...S.toggleBtn,...(view===id?S.toggleBtnActive:{})}}
+          aria-pressed={view===id} onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);setView(id);}}>{title}</button>)}
+    </div>
+    {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
+    {loadError?<div>
+      <p role="alert">{loadError}</p>
+      <button type="button" onClick={reload}>Retry rankings</button>
+    </div>:<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
+      emptyBody="Join the leaderboard and save a study session to appear here."
+      onOpenProfile={(username,stats)=>onOpenProfile(username,stats,reload)}/>}
+  </section>;
+}
+
 function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
-  const [section,setSection]=useState("groups");
+  const [section,setSection]=useState(()=>{
+    const params=new URLSearchParams(location.search);
+    return params.has("group")||params.has("groupInvite")?"groups":"global";
+  });
   return <><CommunityAccess>{account=><>
     <div className="lm-segmented" role="group" aria-label="Board view" style={S.toggleRow}>
+      <button type="button" style={{...S.toggleBtn,...(section==="global"?S.toggleBtnActive:{})}}
+        aria-pressed={section==="global"} onClick={()=>setSection("global")}>Global</button>
       <button type="button" style={{...S.toggleBtn,...(section==="groups"?S.toggleBtnActive:{})}}
         aria-pressed={section==="groups"} onClick={()=>setSection("groups")}>Groups</button>
       <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
         aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
     </div>
-    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}
+    {section==="global"?<GlobalLeaderboardPanel currentUser={currentUser} account={account} subjects={subjects}
+      currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}/>
+      :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}
       premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode} onOpenProfile={onOpenProfile}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
@@ -9488,8 +9550,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setCharacterAvatar(next);setActiveSkin(skinId);lsSetR(LS_SKIN,skinId);lsSet('lumora_character_avatar_'+user,next);lsRemove('lumora_character_avatar_draft');setShowCharacterEditor(false);
   };
   const [profileSelection,setProfileSelection]=useState(null);
-  const openStudyProfile=useCallback((username,sharedStats=null)=>{
-    setProfileSelection({username,sharedStats});
+  const openStudyProfile=useCallback((username,sharedStats=null,onGlobalBlock=null)=>{
+    setProfileSelection({username,sharedStats,onGlobalBlock});
   },[]);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
@@ -11479,6 +11541,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         owner={canonUsername(profileSelection.username)===canonUsername(user)}
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
+        safetyActions={profileSelection.onGlobalBlock&&profileSelection.username!==user&&
+          <UserSafety username={profileSelection.username} source="global"
+            onBlock={()=>{profileSelection.onGlobalBlock();setProfileSelection(null);}}/>}
         onClose={()=>setProfileSelection(null)}
       />}
       {showSessions&&<MySessionsPanel user={user} history={history} queueRows={queueRows} subjects={subjects} onEdit={handleSessionEdited}

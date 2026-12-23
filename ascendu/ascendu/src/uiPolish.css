@@ -635,6 +635,9 @@ html[data-animation-disabled="true"] .lm-disclosure-reveal { transition: none !i
 .sg-shell .sg-profile-overlay { padding: var(--lumora-dialog-top) var(--lumora-dialog-right) var(--lumora-dialog-bottom) var(--lumora-dialog-left); }
 
 /* Community group actions use the same readable controls as the rest of Focus. */
+.sg-shell .lm-board-view {
+  font-family: system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
 .sg-shell .lm-board-view .launch-controls {
   background: var(--lm-panel); color: var(--lm-text);
   border: 1px solid var(--lm-border); border-radius: var(--lm-radius);
