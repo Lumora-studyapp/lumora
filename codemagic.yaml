@@ -15,6 +15,10 @@ workflows:
       groups:
         - firebase
       vars:
+        VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+        VITE_LUMORA_LAUNCH_FUNCTIONS: "true"
+        VITE_LUMORA_SESSION_SAVING: "true"
+        VITE_FEEDBACK_ENABLED: "true"
         VITE_LUMORA_MONETIZATION_MODE: test
         VITE_LUMORA_REVENUECAT_TEST_KEY: test_AoYcHirlsTEXexfuMmHsWksIyPE
       node: 24
@@ -97,6 +101,9 @@ workflows:
         LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
         LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE: LumoraLIVE
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+        VITE_LUMORA_LAUNCH_FUNCTIONS: "true"
+        VITE_LUMORA_SESSION_SAVING: "true"
+        VITE_FEEDBACK_ENABLED: "true"
         VITE_LUMORA_REVENUECAT_IOS_KEY: appl_SBhTfwCFTfnkxjNSbspTRZcenID
         LUMORA_IOS_ADMOB_APP_ID: ca-app-pub-6557740185513583~1936750119
         VITE_LUMORA_ADMOB_IOS_APP_ID: ca-app-pub-6557740185513583~1936750119
@@ -111,8 +118,6 @@ workflows:
           set -eu
           node scripts/check-ios-config.mjs
           # Release builds use real Apple products; sandbox uses demo AdMob units.
-          export VITE_LUMORA_LAUNCH_FUNCTIONS="${VITE_LUMORA_LAUNCH_FUNCTIONS:-false}"
-          export VITE_LUMORA_SESSION_SAVING="${VITE_LUMORA_SESSION_SAVING:-false}"
           export VITE_LUMORA_MONETIZATION_MODE="${VITE_LUMORA_MONETIZATION_MODE:-sandbox}"
           if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then
             echo "Use sandbox for signed TestFlight builds, or test for the simulator workflow."

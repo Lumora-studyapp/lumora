@@ -1,0 +1,115 @@
+.lm-account-sheet,
+.lm-settings-sheet {
+  --lm-settings-ink: #361c40;
+  --lm-settings-muted: #66526e;
+  --lm-settings-line: #e5dce8;
+  --lm-settings-accent: #632477;
+  --sg-theme-sheet: #fdfafe;
+  --sg-theme-panel-solid: #fdfafe;
+  color: var(--lm-settings-ink);
+  background: #fdfafe;
+}
+.lm-settings-sheet .lm-feedback-form :is(select,textarea) {
+  background: white;
+  color: var(--lm-settings-ink);
+  border-color: #c9b8ce;
+}
+.lm-settings-sheet :is(.lm-account-title,.lm-feedback-form > label) { color: var(--lm-settings-ink); }
+
+.lm-account-sheet {
+  width: min(100%, 480px);
+  max-height: min(92dvh, 100dvh - env(safe-area-inset-top));
+  overflow: auto;
+  padding: 12px 22px max(20px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border-radius: 22px 22px 0 0;
+}
+.lm-account-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.lm-account-header > :last-child { margin-inline-start: auto; }
+.lm-account-title {
+  margin: 5px 0 0;
+  font-size: clamp(27px, 8vw, 36px);
+  line-height: 1.1;
+  letter-spacing: -.04em;
+}
+.lm-account-handle { margin: 5px 0 20px; color: var(--lm-settings-muted); overflow-wrap: anywhere; }
+.lm-account-section { padding: 16px 0 10px; border-top: 1px solid var(--lm-settings-line); }
+.lm-account-section h3 { margin: 0 0 6px; font-size: 17px; letter-spacing: -.015em; }
+.lm-account-method,
+.lm-account-method > span { display: flex; align-items: center; gap: 9px; }
+.lm-account-method { min-height: 48px; justify-content: space-between; }
+.lm-account-method small { color: var(--lm-settings-muted); font-size: 13px; }
+.lm-account-method + .lm-account-method { border-top: 1px solid var(--lm-settings-line); }
+.lm-account-row,
+.lm-account-link,
+.lm-settings-back,
+.lm-account-disclosure > summary {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--lm-settings-accent, #632477);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.lm-account-link { padding: 0 0 0 15px; }
+.lm-settings-back { padding-inline: 0 10px; }
+.lm-account-row { display: flex; align-items: center; width: 100%; padding: 0; text-align: start; text-decoration: none; }
+.lm-account-danger { color: #872347; }
+.lm-account-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  list-style: none;
+}
+.lm-account-disclosure > summary::-webkit-details-marker { display: none; }
+.lm-account-disclosure > summary::after { content: "+" / ""; }
+.lm-account-disclosure[open] > summary::after { content: "−" / ""; }
+.lm-account-form { display: grid; gap: 10px; padding: 2px 0 15px; }
+.lm-account-form > label { display: grid; gap: 5px; font-size: 14px; font-weight: 650; }
+.lm-account-form :is(input,select) {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid #c9b8ce;
+  border-radius: 10px;
+  color: var(--lm-settings-ink);
+  background: #fff;
+  font: inherit;
+  font-size: 16px;
+}
+.lm-settings-message { margin: 6px 0; color: var(--lm-settings-muted); font-size: 14px; }
+.lm-account-sheet [role="alert"],
+.lm-settings-sheet [role="alert"] { color: #872347; }
+.lm-settings-primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--lm-settings-accent);
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lm-account-sheet button:disabled,
+.lm-settings-sheet button:disabled { opacity: .56; cursor: default; }
+:is(.lm-account-sheet,.lm-settings-sheet) :is(button,a,summary,input,select,textarea):focus-visible { outline: 2px solid #79388c; outline-offset: 2px; }
+.lm-feedback-form { display: grid; gap: 8px; margin-top: 12px; }
+.lm-feedback-form label { font-weight: 650; }
+.lm-feedback-intro { color: var(--lm-settings-muted); line-height: 1.5; margin: 8px 0 17px; }
+.lm-feedback-count { color: var(--lm-settings-muted); font-size: 12px; text-align: end; }
+.lm-settings-presence { display: flex; align-items: center; min-height: 48px; padding: 8px 20px; border-block: 1px solid var(--lm-settings-line); }
+.lm-settings-presence input { margin-inline-end: 8px; accent-color: var(--lm-settings-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.lm-account-sheet,.lm-settings-sheet) :is(.lm-account-link,.lm-settings-primary,.lm-settings-back):active:enabled { transform: scale(.97); }
+}

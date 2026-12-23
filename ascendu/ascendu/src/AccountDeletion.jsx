@@ -19,7 +19,7 @@ function isPageNavigation(event) {
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function DeleteAccountLink(props) {
+export function DeleteAccountLink({ asButton = false, ...props }) {
   function openDeletion(event) {
     if (!isPageNavigation(event)) return;
     event.preventDefault();
@@ -27,6 +27,7 @@ export function DeleteAccountLink(props) {
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
+  if (asButton) return <button {...props} type="button" onClick={openDeletion}>Delete account</button>;
   return <a {...props} href={deletionPath()} onClick={openDeletion}>Delete account</a>;
 }
 
@@ -38,6 +39,7 @@ function errorMessage(error) {
     return "That sign-in could not be verified. Check your details and try again.";
   }
   if (code.includes("user-mismatch")) return "Choose the same account you originally signed in with.";
+  if (code === "functions/not-found") return "Lumora’s deletion service is unavailable. Contact support to request deletion.";
   if (code.includes("network") || code === "functions/unavailable" || code === "functions/internal") {
     return "Lumora could not confirm the request. Check your connection and try again.";
   }
@@ -96,7 +98,7 @@ export default function AccountDeletion() {
     if (cameFromApp) backLink.current?.focus();
   }, [cameFromApp]);
 
-  const [receipt, setReceipt] = useState(readReceipt);
+  const [receipt, setReceipt] = useState(() => readReceipt({ includeSaved: !cameFromApp }));
   useEffect(() => {
     const onHashChange = () => setReceipt(readReceipt());
     window.addEventListener("hashchange", onHashChange);
@@ -188,7 +190,7 @@ export default function AccountDeletion() {
         event.preventDefault();
         window.history.back();
       }}>
-        <span aria-hidden="true">←</span> {cameFromApp ? "Back" : "Back to Lumora"}
+        {cameFromApp ? "Back" : "Back to Lumora"}
       </a>
       <h1>{receipt ? "Account deletion" : "Delete your account"}</h1>
       {!receipt && new URLSearchParams(window.location.search).has("account-removed") &&

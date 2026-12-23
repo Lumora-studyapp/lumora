@@ -31,9 +31,10 @@ export function publicDeletionUrl() {
   }
 }
 
-export function readReceipt() {
+export function readReceipt({ includeSaved = true } = {}) {
   const hash = new URLSearchParams(window.location.hash.slice(1)).get("receipt");
   if (validReceipt(hash)) return hash;
+  if (!includeSaved) return "";
   try {
     const saved = window.localStorage.getItem(RECEIPT_KEY);
     return validReceipt(saved) ? saved : "";

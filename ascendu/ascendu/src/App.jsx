@@ -34,6 +34,7 @@ import {emailCredentialError} from "./emailCredentialError.js";
 import {applyStudyTimerCommands,makeStudyTimerState,onStudyTimerAction,onStudyTimerOpen,
   readStudyTimerCommands,scopeStudyTimer,syncStudyTimer} from "./studyTimerActivity.js";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
+import "./accountSettings.css";
 import {CharacterEditor,CharacterFullBody,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
@@ -6623,7 +6624,7 @@ const ase = {
   showMoreBtn:{display:"block",width:"100%",padding:"10px 0",background:"transparent",border:"none",fontSize:12.5,fontWeight:600,color:"#8B5CB8",cursor:"pointer",marginTop:4},
 };
 
-function AccountPanel({ user, admin, onClose, onBack }) {
+function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
   const readLinkedProviders=()=>auth.currentUser?.providerData?.map(provider=>provider.providerId)||[];
   const [adminCoins, setAdminCoins] = useState("");
   const [loading, setLoading]   = useState(true);
@@ -6712,102 +6713,87 @@ function AccountPanel({ user, admin, onClose, onBack }) {
 
   return (
     <div style={ap.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Account settings" style={ap.modal} className="sg-sheet-anim">
-        <div style={ap.header} className="lumora-sheet-header">
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            {onBack && <button style={ap.back} onClick={onBack} aria-label="Back">←</button>}
-            <div>
-              <div style={ap.kicker}>ACCOUNT</div>
-              <h3 style={ap.title}>{user}</h3>
+      <SlideOut onDismiss={onBack || onClose} aria-labelledby="account-settings-title" className="sg-sheet-anim lm-account-sheet">
+        <header className="lumora-sheet-header lm-account-header">
+          {onBack && <button type="button" className="lm-settings-back" onClick={onBack}>Back</button>}
+          <DialogCloseButton onClick={onClose} aria-label="Close account settings"/>
+        </header>
+        <h2 id="account-settings-title" className="lm-account-title">Account</h2>
+        <p className="lm-account-handle">@{user}</p>
+
+        <section className="lm-account-section" aria-labelledby="account-methods">
+          <h3 id="account-methods">Sign-in methods</h3>
+          <div className="lm-account-methods">
+            {[["google","google.com","Google"],["apple","apple.com","Apple"]].map(([kind,id,label])=>{
+              const linked=providerLinked(id);
+              const available=kind!=="apple"||APPLE_SIGN_IN_ENABLED;
+              return <div className="lm-account-method" key={id}>
+                <span><AuthMethodIcon method={kind}/>{label}</span>
+                {linked ? <small>Linked</small> : available
+                  ? <button className="lm-account-link" type="button" disabled={Boolean(linkBusy)} onClick={()=>linkSocial(kind)}
+                      aria-label={`Link ${label} account`}>{linkBusy===kind?"Linking…":"Link"}</button>
+                  : <small>{isIOSWebView?"Unavailable in this build":"Link in the iPhone app"}</small>}
+              </div>;
+            })}
+            <div className="lm-account-method">
+              <span><AuthMethodIcon method="email"/>Email</span>
+              {hasPasswordProvider?<small>Linked</small>:<small>Link below</small>}
             </div>
           </div>
-          <DialogCloseButton onClick={onClose} aria-label="Close account settings"/>
-        </div>
+          {linkMsg&&<p className="lm-settings-message" role={linkMsg.type==="err"?"alert":"status"}>{linkMsg.text}</p>}
+          {!hasPasswordProvider&&<details className="lm-account-disclosure">
+            <summary>Add email and password</summary>
+            <form className="lm-account-form" onSubmit={event=>{event.preventDefault();void linkEmailAndPassword();}}>
+              <label>Email address <input type="email" autoComplete="email" required
+                value={linkEmail} onChange={event=>setLinkEmail(event.target.value)}/></label>
+              <PasswordField label="Create a password" value={linkPassword} autoComplete="new-password" minimum={6}
+                onChange={event=>setLinkPassword(event.target.value)}/>
+              <PasswordField label="Confirm password" value={linkPasswordConfirm} autoComplete="new-password"
+                onChange={event=>setLinkPasswordConfirm(event.target.value)}/>
+              <button className="lm-settings-primary" type="submit" disabled={Boolean(linkBusy)}>
+                {linkBusy==="password"?"Linking email…":"Link email sign-in"}
+              </button>
+            </form>
+          </details>}
+        </section>
 
-        {loading ? (
-          <p style={ap.loading}>Loading…</p>
-        ) : (
-          <>
-            {/* No-recovery warning nudge */}
-            {AUTH_FUNCTIONS_ENABLED && !recQ && (
-              <div style={ap.warn}>
-                <span style={{fontSize:16}}>⚠️</span>
-                <span>No recovery question set — you won't be able to reset your password if you forget it.</span>
-              </div>
-            )}
-
-            {/* Change password is available only after password sign-in is linked. */}
-            {hasPasswordProvider && <div style={ap.section}>
-              <div style={ap.secTitle}>Change password</div>
+        {(hasPasswordProvider||AUTH_FUNCTIONS_ENABLED)&&<section className="lm-account-section" aria-labelledby="account-security">
+          <h3 id="account-security">Security</h3>
+          {hasPasswordProvider&&<details className="lm-account-disclosure">
+            <summary>Change password</summary>
+            <form className="lm-account-form" onSubmit={event=>{event.preventDefault();void changePassword();}}>
               <PasswordField label="Current password" value={curPw} onChange={e=>{setCurPw(e.target.value);setPwMsg(null);}}
                 disabled={pwBusy} autoComplete="current-password"/>
               <PasswordField label="New password" value={newPw} onChange={e=>{setNewPw(e.target.value);setPwMsg(null);}}
                 disabled={pwBusy} autoComplete="new-password" minimum={6}/>
               <PasswordField label="Confirm new password" value={confPw} onChange={e=>{setConfPw(e.target.value);setPwMsg(null);}}
                 disabled={pwBusy} autoComplete="new-password"/>
-              {pwMsg && <div style={{...ap.msg,color:pwMsg.type==="ok"?"var(--sg-theme-accent-strong,#2D6A4F)":"#D9534F"}}>{pwMsg.text}</div>}
-              <button style={{...ap.saveBtn,opacity:pwBusy?0.6:1}} disabled={pwBusy} onClick={changePassword}>
-                {pwBusy?"Saving…":"Update password"}
+              {pwMsg&&<p className="lm-settings-message" role={pwMsg.type==="err"?"alert":"status"}>{pwMsg.text}</p>}
+              <button className="lm-settings-primary" type="submit" disabled={pwBusy}>{pwBusy?"Saving…":"Update password"}</button>
+            </form>
+          </details>}
+          {AUTH_FUNCTIONS_ENABLED&&<details className="lm-account-disclosure">
+            <summary>Recovery question</summary>
+            <form className="lm-account-form" onSubmit={event=>{event.preventDefault();void saveRecovery();}}>
+              {recQ&&<p className="lm-settings-message">Current question: {recQ}</p>}
+              <label>Question <select value={selQ} onChange={event=>setSelQ(event.target.value)}>
+                {RECOVERY_QUESTIONS.map(question=><option key={question}>{question}</option>)}
+              </select></label>
+              <label>Your answer <input type="text" value={ans} onChange={event=>setAns(event.target.value)}/></label>
+              {recMsg&&<p className="lm-settings-message" role={recMsg.type==="err"?"alert":"status"}>{recMsg.text}</p>}
+              <button className="lm-settings-primary" type="submit" disabled={loading||recBusy}>
+                {loading?"Loading…":recBusy?"Saving…":recQ?"Update recovery question":"Set recovery question"}
               </button>
-            </div>}
+            </form>
+          </details>}
+        </section>}
 
-            <div style={ap.section}>
-              <div style={ap.secTitle}>Linked sign-in methods</div>
-              <div style={{fontSize:12.5,color:"#777",lineHeight:1.5,marginBottom:10}}>
-                Pair more ways to sign in without creating a separate Lumora profile.
-              </div>
-              <div style={ap.linkedMethods} aria-label="Currently linked sign-in methods">
-                {providerLinked("google.com")&&<span style={ap.linkedMethod}><AuthMethodIcon method="google"/>Google ✓</span>}
-                {providerLinked("apple.com")&&<span style={ap.linkedMethod}><AuthMethodIcon method="apple"/>Apple ✓</span>}
-                {hasPasswordProvider&&<span style={ap.linkedMethod}><AuthMethodIcon method="email"/>Email ✓</span>}
-              </div>
-              {linkMsg && <div style={{...ap.msg,color:linkMsg.type==="ok"?"var(--sg-theme-accent-strong,#2D6A4F)":"#D9534F"}}>{linkMsg.text}</div>}
-              {!providerLinked("google.com")&&<button style={{...ap.providerBtn,opacity:linkBusy?0.6:1}}
-                disabled={!!linkBusy} onClick={()=>linkSocial("google")}>
-                <AuthMethodIcon method="google"/><span>{linkBusy==="google"?"Linking Google…":"Link Google account"}</span>
-              </button>}
-              {APPLE_SIGN_IN_ENABLED&&!providerLinked("apple.com")&&<button style={{...ap.providerBtn,...ap.appleProviderBtn,opacity:linkBusy?0.6:1}}
-                disabled={!!linkBusy} onClick={()=>linkSocial("apple")}>
-                <AuthMethodIcon method="apple"/><span>{linkBusy==="apple"?"Linking Apple…":"Link Apple account"}</span>
-              </button>}
-              {!hasPasswordProvider&&<div style={ap.emailLinkBox}>
-                <div style={ap.emailLinkTitle}>Add email and password</div>
-                <input style={ap.input} type="email" placeholder="Email address" autoComplete="email"
-                  value={linkEmail} onChange={e=>setLinkEmail(e.target.value)}/>
-                <input style={ap.input} type="password" placeholder="Create a password" autoComplete="new-password"
-                  value={linkPassword} onChange={e=>setLinkPassword(e.target.value)}/>
-                <input style={ap.input} type="password" placeholder="Confirm password" autoComplete="new-password"
-                  value={linkPasswordConfirm} onChange={e=>setLinkPasswordConfirm(e.target.value)}/>
-                <button style={{...ap.saveBtn,opacity:linkBusy?0.6:1}} disabled={!!linkBusy} onClick={linkEmailAndPassword}>
-                  {linkBusy==="password"?"Linking email…":"Link email sign-in"}
-                </button>
-              </div>}
-              {providerLinked("google.com")&&providerLinked("apple.com")&&hasPasswordProvider&&(
-                <div style={ap.allLinked}>All available sign-in methods are linked.</div>
-              )}
-            </div>
-
-            {/* Recovery question */}
-            {AUTH_FUNCTIONS_ENABLED ? <div style={ap.section}>
-              <div style={ap.secTitle}>Recovery question</div>
-              {recQ && <div style={ap.current}>Current: <b>{recQ}</b></div>}
-              <select style={ap.select} value={selQ} onChange={e=>setSelQ(e.target.value)}>
-                {RECOVERY_QUESTIONS.map(q=><option key={q} value={q}>{q}</option>)}
-              </select>
-              <input style={ap.input} type="text" placeholder="Your answer"
-                value={ans} onChange={e=>setAns(e.target.value)}/>
-              {recMsg && <div style={{...ap.msg,color:recMsg.type==="ok"?"var(--sg-theme-accent-strong,#2D6A4F)":"#D9534F"}}>{recMsg.text}</div>}
-              <button style={{...ap.saveBtn,opacity:recBusy?0.6:1}} disabled={recBusy} onClick={saveRecovery}>
-                {recBusy?"Saving…":(recQ?"Update recovery question":"Set recovery question")}
-              </button>
-            </div> : <div style={ap.section}>
-              <div style={ap.secTitle}>Recovery question</div>
-              <div style={{fontSize:12.5,color:"#777",lineHeight:1.5}}>
-                Recovery questions will be available after Lumora Cloud Functions are enabled.
-              </div>
-            </div>}
-          </>
-        )}
+        <section className="lm-account-section" aria-labelledby="account-data">
+          <h3 id="account-data">Privacy and support</h3>
+          <button className="lm-account-row" type="button" onClick={onPrivacy}>Privacy and data</button>
+          <button className="lm-account-row" type="button" onClick={onFeedback}>Suggest an improvement</button>
+          <DeleteAccountLink asButton className="lm-account-row lm-account-danger"/>
+        </section>
 
         {admin && (
           <div style={{...ap.section,border:"1.5px dashed #C9A0E8",background:"#FCFAFF"}}>
@@ -6827,10 +6813,6 @@ function AccountPanel({ user, admin, onClose, onBack }) {
             <p style={{fontSize:11,color:"#B79FD0",marginTop:10,marginBottom:0,lineHeight:1.4}}>User tools (edit others, moderate) live in the menu → Admin Console.</p>
           </div>
         )}
-        <div style={ap.section}>
-          <DeleteAccountLink style={{color:"var(--sg-theme-text,#891F45)",textDecoration:"underline",fontWeight:700}}/>
-        </div>
-        <button style={ap.doneBtn} onClick={onClose}>Done</button>
       </SlideOut>
     </div>
   );
@@ -6846,18 +6828,9 @@ const ap = {
   warn:{display:"flex",gap:9,alignItems:"flex-start",background:"#FFF6E5",border:"1.5px solid #F0D98C",borderRadius:14,padding:"12px 14px",fontSize:12.5,color:"#8A6D2F",lineHeight:1.45,marginBottom:16,fontWeight:600},
   section:{background:"var(--sg-theme-neutral,#fff)",borderRadius:16,padding:"16px 15px",marginBottom:14,boxShadow:"0 1px 4px rgba(0,0,0,0.05)"},
   secTitle:{fontSize:14,fontWeight:800,color:"#1a1a2e",marginBottom:12},
-  current:{fontSize:12,color:"#888",marginBottom:10,lineHeight:1.4},
   input:{display:"block",width:"100%",boxSizing:"border-box",padding:"11px 13px",border:"1.5px solid var(--sg-theme-border,#E0E8DC)",borderRadius:12,fontSize:14,marginBottom:9,background:"var(--sg-theme-panel-solid,#FAFCF9)",color:"var(--sg-theme-text,#1a1a2e)",outline:"none"},
-  select:{display:"block",width:"100%",boxSizing:"border-box",padding:"11px 13px",border:"1.5px solid var(--sg-theme-border,#E0E8DC)",borderRadius:12,fontSize:13.5,marginBottom:9,background:"var(--sg-theme-panel-solid,#FAFCF9)",color:"var(--sg-theme-text,#1a1a2e)",outline:"none",cursor:"pointer"},
   msg:{fontSize:12.5,fontWeight:600,margin:"2px 2px 10px"},
   saveBtn:{display:"block",width:"100%",padding:"12px 0",background:"var(--sg-theme-accent,#2D6A4F)",border:"none",borderRadius:12,fontSize:14,fontWeight:700,color:"#fff",cursor:"pointer",marginTop:3},
-  linkedMethods:{display:"flex",flexWrap:"wrap",gap:7,marginBottom:11},
-  linkedMethod:{display:"inline-flex",alignItems:"center",gap:5,padding:"6px 9px",borderRadius:999,background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:11,fontWeight:750},
-  providerBtn:{display:"flex",alignItems:"center",justifyContent:"center",gap:9,width:"100%",padding:"11px 12px",marginTop:8,border:"1.5px solid var(--sg-theme-border,#DDE5DB)",borderRadius:12,background:"var(--sg-theme-panel-solid,#fff)",color:"var(--sg-theme-text,#26362D)",fontSize:13.5,fontWeight:700,cursor:"pointer"},
-  appleProviderBtn:{background:"#1F2421",borderColor:"#1F2421",color:"#fff"},
-  emailLinkBox:{marginTop:10,paddingTop:12,borderTop:"1px solid var(--sg-theme-border,#E0E8DC)"},
-  emailLinkTitle:{fontSize:12.5,fontWeight:750,color:"var(--sg-theme-text,#33463A)",marginBottom:9},
-  allLinked:{padding:"10px 12px",borderRadius:11,background:"var(--sg-theme-accent-wash,#E8F5EE)",color:"var(--sg-theme-accent-strong,#2D6A4F)",fontSize:12,fontWeight:700,textAlign:"center"},
   doneBtn:{display:"block",width:"100%",marginTop:6,padding:"14px 0",background:"var(--sg-theme-control-track,#F0F2EE)",border:"none",borderRadius:14,fontSize:15,fontWeight:700,color:"var(--sg-theme-muted,#666)",cursor:"pointer"},
 };
 
@@ -7247,24 +7220,24 @@ const announceStyles = {
 
 function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim" aria-labelledby="privacy-data-title">
-      <div style={pd.header} className="lumora-sheet-header sg-sheet-theme-header">
-        <div style={{display:"flex",alignItems:"center",gap:8}}>
-          <button style={ap.back} onClick={onBack||onClose} aria-label="Back">←</button>
-          <div><div style={ap.kicker}>PRIVACY & DATA</div><h3 id="privacy-data-title" style={ap.title}>Privacy Policy</h3></div>
+    <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim lm-settings-sheet" aria-labelledby="privacy-data-title">
+      <div style={pd.header}>
+        <div className="lumora-sheet-header lm-account-header">
+          <button className="lm-settings-back" type="button" onClick={onBack||onClose}>Back</button>
+          <DialogCloseButton onClick={onClose} aria-label="Close privacy policy"/>
         </div>
-        <DialogCloseButton onClick={onClose} aria-label="Close privacy policy"/>
+        <h2 id="privacy-data-title" className="lm-account-title">Privacy and data</h2>
       </div>
-      <label className="launch-controls"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
+      <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </SlideOut>
   </div>;
 }
 const pd={
   overlay:{...ap.overlay,zIndex:355},
-  sheet:{...ap.modal,maxWidth:720,height:"94vh",maxHeight:"94vh",padding:"0",overflow:"hidden",display:"flex",flexDirection:"column",background:"var(--sg-theme-neutral,#fff)"},
-  header:{...ap.header,flexShrink:0,position:"relative",zIndex:2,background:"var(--sg-theme-neutral,#FCFDFB)",padding:"20px clamp(18px,5vw,28px) 15px",marginBottom:0,borderBottom:"1px solid #E9EDE8"},
-  policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"var(--sg-theme-neutral,#fff)"},
+  sheet:{...ap.modal,maxWidth:720,height:"94dvh",maxHeight:"94dvh",padding:"0",overflow:"hidden",display:"flex",flexDirection:"column",background:"#fdfafe"},
+  header:{flexShrink:0,padding:"12px clamp(18px,5vw,28px) 15px"},
+  policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"#fdfafe"},
 };
 export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerOverdue, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
@@ -8964,7 +8937,7 @@ const fr={
   notice:{fontSize:10.5,color:"#718078",background:"#F2F5F1",border:"1px solid #E1E7DF",borderRadius:11,padding:"8px 10px",marginBottom:9,lineHeight:1.4},
 };
 
-function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile, premiumActive, premiumKnown, onPremium }) {
+function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenProfile, premiumActive, premiumKnown, onPremium, visible }) {
   const initialCode=()=>new URLSearchParams(location.search).get("groupInvite")||new URLSearchParams(location.search).get("group")||"";
   const [groups,setGroups]=useState([]);
   const [activeId,setActiveId]=useState("");
@@ -8974,26 +8947,30 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   const [label,setLabel]=useState(GROUP_LABELS[0]);
   const [code,setCode]=useState(initialCode);
   const [error,setError]=useState("");
+  const [groupLoadError,setGroupLoadError]=useState("");
   const [limitReached,setLimitReached]=useState(false);
   const [boardError,setBoardError]=useState("");
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
   const [boardLoading,setBoardLoading]=useState(false);
+  const [boardRetry,setBoardRetry]=useState(0);
   const [status,setStatus]=useState("");
+  const groupCount=`${groups.length} ${groups.length===1?"group":"groups"}`;
   const active=groups.find(group=>group.id===activeId);
   const week=weekKeyForOffset(view==="past"?weekOffset:0);
   const refresh=useCallback(async preferred=>{
+    setLoading(true);setGroupLoadError("");
     const result=await fbLoadGroups();
     setLoading(false);
-    if(!result.ok){setError(result.error);return;}
+    if(!result.ok){setGroupLoadError(result.error);return;}
     setGroups(result.groups);
     setActiveId(current=>result.groups.some(group=>group.id===(preferred||current))?(preferred||current):result.groups[0]?.id||"");
   },[]);
-  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{if(visible)void refresh();},[refresh,visible]);
   useEffect(()=>{
     let live=true;
     setRows([]);setBoardError("");
-    if(!active?.id){setBoardLoading(false);return;}
+    if(!visible||!active?.id){setBoardLoading(false);return;}
     setBoardLoading(true);
     fbLoadGroupBoard(active,view,week.key).then(result=>{
       if(!live)return;
@@ -9001,7 +8978,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
       if(result.ok)setRows(result.rows);else setBoardError(result.error);
     });
     return()=>{live=false;};
-  },[active,view,week.key,currentWeekKey]);
+  },[active,view,week.key,currentWeekKey,visible,boardRetry]);
 
   async function change(action,data={}){
     setBusy(true);setError("");setStatus("");setLimitReached(false);
@@ -9012,11 +8989,15 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   }
   return <section className="launch-controls" aria-labelledby="launch-groups">
     <h2 id="launch-groups">Private study groups</h2>
+    {groupLoadError&&<div>
+      <p role="alert">{groupLoadError}</p>
+      <button type="button" onClick={()=>refresh()}>Retry groups</button>
+    </div>}
     {error&&<p role="alert">{error}</p>}
     {status&&<p role="status">{status}</p>}
     {loading&&<p role="status">Loading groups…</p>}
-    {!loading&&<p>{premiumActive ? `${groups.length} groups · Premium` : premiumKnown
-      ? `${groups.length} of ${GROUP_MAX_PER_USER} groups used on Free` : `${groups.length} groups`}</p>}
+    {!loading&&!groupLoadError&&<p>{premiumActive ? `${groupCount} · Premium` : premiumKnown
+      ? `${groups.length} of ${GROUP_MAX_PER_USER} groups used on Free` : groupCount}</p>}
     {!loading&&(limitReached||(!premiumActive&&premiumKnown&&groups.length>=GROUP_MAX_PER_USER))&&
       <div className="launch-user-safety"><button type="button" onClick={onPremium}>See Premium group benefits</button></div>}
     {groups.length>0&&<div className="launch-user-safety" aria-label="Your groups">
@@ -9049,12 +9030,15 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
             onClick={()=>{setView(id);if(id==="past")setWeekOffset(1);}}>{title}</button>)}
       </div>
       {view==="past"&&<LeaderboardWeekNavigator weekOffset={weekOffset} onChange={setWeekOffset}/>}
-      {boardError&&<p role="alert">{boardError}</p>}
+      {boardError&&<div>
+        <p role="alert">{boardError}</p>
+        <button type="button" onClick={()=>setBoardRetry(value=>value+1)}>Retry rankings</button>
+      </div>}
       {!boardError&&!boardLoading&&view!=="allTime"&&<WeeklyGroupRewardCard group={active} weeklyEntries={rows} rewardDate={week.weekStart} historical={view==="past"}/>}
       {!boardError&&<LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={boardLoading}
         periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
     </>}
-    {!loading&&<>
+    {!loading&&!groupLoadError&&<>
       <form className="launch-user-safety" onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
         <label>Group label <select value={label} onChange={event=>setLabel(event.target.value)}>
           {GROUP_LABELS.map(name=><option key={name}>{name}</option>)}
@@ -9070,7 +9054,7 @@ function GroupLeaderboardPanel({ currentUser, subjects, currentWeekKey, onOpenPr
   </section>;
 }
 
-function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium}){
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
   const [section,setSection]=useState("groups");
   return <><CommunityAccess>{account=><>
     <div className="lm-segmented" role="group" aria-label="Board view" style={S.toggleRow}>
@@ -9079,7 +9063,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
       <button type="button" style={{...S.toggleBtn,...(section==="friends"?S.toggleBtnActive:{})}}
         aria-pressed={section==="friends"} onClick={()=>setSection("friends")}>Friends{network.incoming.length>0?` (${network.incoming.length})`:""}</button>
     </div>
-    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile}
+    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}
       premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork} friendCode={account.friendCode} onOpenProfile={onOpenProfile}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
@@ -9509,6 +9493,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[]);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
+  const accountSectionOrigin=useRef(false);
   useEffect(()=>setShowFeedback(false),[user]);
   const [accountReturnFocus,setAccountReturnFocus]=useState(null);
   useEffect(()=>{
@@ -11366,7 +11351,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             navigateOnboarding(4);
           }}/>
         : onboardingStep===4
-        ? <StudyTime answers={onboardingAnswers} onBack={()=>navigateOnboarding(editingSetupStep.current===4?7:2)} onNext={weeklyMinutes=>{
+        ? <StudyTime answers={onboardingAnswers} soundPreferences={user?soundPreferences:undefined}
+          onBack={()=>navigateOnboarding(editingSetupStep.current===4?7:2)} onNext={weeklyMinutes=>{
             setOnboardingAnswers(current=>({...current,weeklyMinutes}));
             navigateOnboarding(6);
           }}/>
@@ -11383,7 +11369,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             navigateOnboarding(7);
           }}/>
         : onboardingStep===7
-        ? <StudyPlan answers={onboardingAnswers} isReplay={onboardingReplayRef.current}
+        ? <StudyPlan answers={onboardingAnswers} isReplay={onboardingReplayRef.current} soundPreferences={user?soundPreferences:undefined}
             onTime={()=>{editingSetupStep.current=4;onboardingMotion.navigate(4);}} onBack={()=>navigateOnboarding(6)}
             onNext={plan=>{
               if(onboardingReplayRef.current){handleExitOnboarding();return;}
@@ -11504,10 +11490,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {showAccount&&<AccountPanel user={user}
         admin={isAdmin?{ user, coins, setCoins:adminSetCoins, grantAllSkins:adminUnlockAll }:null}
         onClose={()=>{setShowAccount(false);setAccountFromMenu(false);}}
+        onPrivacy={()=>{accountSectionOrigin.current=true;setShowAccount(false);setShowPrivacyData(true);}}
+        onFeedback={()=>{accountSectionOrigin.current=true;setShowAccount(false);setShowFeedback(true);}}
         onBack={accountFromMenu?()=>{setShowAccount(false);setAccountFromMenu(false);setShowMenu(true);}:null}/>}
       {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED}
-        onClose={()=>setShowFeedback(false)}
-        onBack={()=>{setShowFeedback(false);returnToAccountMenu("lumora-menu-feedback");}}/>}
+        onClose={()=>{setShowFeedback(false);accountSectionOrigin.current=false;}}
+        onBack={()=>{setShowFeedback(false);if(accountSectionOrigin.current){accountSectionOrigin.current=false;setShowAccount(true);}else returnToAccountMenu("lumora-menu-feedback");}}/>}
       {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
@@ -11516,8 +11504,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(saved)setPrivacyPrefs({sharePresence});
           else {setPrivacyPrefs({sharePresence:previous});showToast("Couldn’t save your privacy setting. Try again.",true);}
         }}
-        onClose={()=>setShowPrivacyData(false)}
-        onBack={()=>{setShowPrivacyData(false);returnToAccountMenu("lumora-menu-privacy");}}/>}
+        onClose={()=>{setShowPrivacyData(false);accountSectionOrigin.current=false;}}
+        onBack={()=>{setShowPrivacyData(false);if(accountSectionOrigin.current){accountSectionOrigin.current=false;setShowAccount(true);}else returnToAccountMenu("lumora-menu-privacy");}}/>}
       {showAdmin&&isAdmin&&<AdminPanel admin={{ user }}
         selfTools={{coins,setCoins:adminSetCoins,unlockAll:adminUnlockAll}}
         animationMode={animationMode} onAnimationModeChange={changeAnimationMode}
@@ -11607,10 +11595,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               onSessions={()=>{setShowMenu(false);setSessionsFromMenu(true);setShowSessions(true);}}
               onProfile={()=>{setShowMenu(false);openStudyProfile(user);}}
               onAccount={()=>{setMenuAccountExpanded(true);setShowMenu(false);setAccountFromMenu(true);setShowAccount(true);}}
-              onPrivacyData={()=>{setAccountReturnFocus(null);setShowMenu(false);setShowPrivacyData(true);}}
+              onPrivacyData={()=>{accountSectionOrigin.current=false;setAccountReturnFocus(null);setShowMenu(false);setShowPrivacyData(true);}}
               onNotifications={nativeNotificationsAvailable?()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowNotificationSettings(true);}:undefined}
               onSoundSettings={()=>{setMenuAccountExpanded(true);setShowMenu(false);setShowSoundSettings(true);}} onCharacterEditor={()=>{setShowMenu(false);setShowCharacterEditor(true);}}
-              onFeedback={()=>{setAccountReturnFocus(null);setShowMenu(false);setShowFeedback(true);}}
+              onFeedback={()=>{accountSectionOrigin.current=false;setAccountReturnFocus(null);setShowMenu(false);setShowFeedback(true);}}
               onReplayOnboarding={handleReplayOnboarding}
               isAdmin={isAdmin}
               canAddTestCoins={canAddTestCoins}
@@ -11743,7 +11731,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           {(tab==="leaderboard"||boardOpenedUser===user)&&(
             <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board" className="lm-board-view">
               <StudyingNow presence={presence} currentUser={user}/>
-              <MemoLeaderboardHub currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
+              <MemoLeaderboardHub key={user} visible={tab==="leaderboard"} currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}
                 premiumActive={monetization.premium} premiumKnown={monetization.premiumKnown}
                 onPremium={()=>{premiumOrigin.current=null;setShowPremium(true);}}/>

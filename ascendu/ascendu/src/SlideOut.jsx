@@ -1,6 +1,6 @@
 import {useLayoutEffect, useRef} from 'react';
 
-const focusable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), iframe, [tabindex]:not([tabindex="-1"])';
+const focusable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), details > summary:first-of-type, iframe, [tabindex]:not([tabindex="-1"])';
 
 export default function SlideOut({onDismiss, dismissDisabled, onKeyDown, className = '', children, ...props}) {
   const panel = useRef(null);

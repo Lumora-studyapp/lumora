@@ -664,7 +664,7 @@ async function run() {
     console.log('PASS sound settings saved to the local test account');
     await button('Close sound settings').click();
     await button(/Privacy & Data/).click();
-    const privacy = page.getByRole('dialog', {name:'Privacy Policy'});
+    const privacy = page.getByRole('dialog', {name:'Privacy and data'});
     const privacyBounds = await privacy.boundingBox();
     check('privacy sheet reserves the top safe area', privacyBounds.y >= 62);
     await privacy.getByRole('button',{name:'Back'}).click();

@@ -4,8 +4,8 @@ import {feedbackAdminApi,feedbackError,sendFeedback} from './feedbackClient.js';
 
 const styles={
   overlay:{position:'fixed',inset:0,zIndex:400,background:'#0007',display:'grid',placeItems:'center',boxSizing:'border-box',padding:'var(--lumora-dialog-top) var(--lumora-dialog-right) var(--lumora-dialog-bottom) var(--lumora-dialog-left)'},
-  panel:{boxSizing:'border-box',width:'100%',maxWidth:440,maxHeight:'min(90dvh, calc(100dvh - var(--lumora-dialog-top) - var(--lumora-dialog-bottom)))',overflowY:'auto',padding:22,borderRadius:22,background:'var(--sg-theme-panel-solid,#FAF5FC)',color:'var(--sg-theme-text,#34203D)'},
-  field:{boxSizing:'border-box',width:'100%',padding:12,border:'1px solid var(--sg-theme-border,#D9C8E3)',borderRadius:10,background:'var(--sg-theme-neutral,#fff)',color:'var(--sg-theme-text,#34203D)',font:'inherit',fontSize:14},
+  panel:{boxSizing:'border-box',width:'100%',maxWidth:440,maxHeight:'min(90dvh, calc(100dvh - var(--lumora-dialog-top) - var(--lumora-dialog-bottom)))',overflowY:'auto',padding:22,borderRadius:22},
+  field:{boxSizing:'border-box',width:'100%',minHeight:44,padding:12,border:'1px solid var(--sg-theme-border,#D9C8E3)',borderRadius:10,background:'var(--sg-theme-neutral,#fff)',color:'var(--sg-theme-text,#34203D)',font:'inherit',fontSize:16},
   button:{minHeight:44,padding:'10px 16px',border:0,borderRadius:11,background:'var(--lm-primary,var(--sg-theme-accent,#63317D))',color:'#fff',fontSize:14,fontWeight:700,cursor:'pointer'},
 };
 
@@ -33,33 +33,34 @@ export default function FeedbackPanel({onClose,onBack,enabled=false,submit=sendF
   const keyboard=event=>{
     if(event.key==='Escape'){event.stopPropagation();(onBack || onClose)();}
     if(event.key==='Tab'){
-      const controls=[...event.currentTarget.querySelectorAll('button,select,textarea')].filter(el=>!el.disabled);
+      const controls=[...event.currentTarget.querySelectorAll('button,select,textarea,a[href]')].filter(el=>!el.disabled);
       const first=controls[0],last=controls.at(-1);
       if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
       else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
     }
   };
   return <div style={styles.overlay} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="sg-pop-anim" style={styles.panel} onKeyDown={keyboard}>
-      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
-        {onBack&&<button className="lm-picker-tool lm-feedback-back" type="button" ref={back} aria-label="Back to Account" onClick={onBack}>←</button>}
-        <h2 id="feedback-title" style={{fontSize:20,margin:0}}>Suggest an improvement</h2>
+    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="sg-pop-anim lm-settings-sheet" style={styles.panel} onKeyDown={keyboard}>
+      <header className="lm-account-header">
+        {onBack&&<button className="lm-settings-back" type="button" ref={back} aria-label="Back to Account" onClick={onBack}>Back</button>}
         <DialogCloseButton ref={close} onClick={onClose} aria-label="Close feedback"/>
-      </div>
-      {received?<><p className="sg-view-anim" role="status">Thanks—your feedback has been received.</p><button style={styles.button} onClick={onBack || onClose}>Done</button></>:
-        <form onSubmit={send}>
-          <p style={{fontSize:13,lineHeight:1.5}}>Share an idea or report a problem. Only Lumora admins can read your feedback.</p>
-          {!enabled&&<p id="feedback-availability" role="status" style={{fontSize:13,lineHeight:1.5,padding:12,borderRadius:10,background:'var(--sg-theme-accent-wash,#EEE4F4)'}}>Feedback submissions aren’t open yet. You can explore the form, but messages can’t be sent or saved yet.</p>}
+      </header>
+      <h2 id="feedback-title" className="lm-account-title">Suggest an improvement</h2>
+      {received?<><p className="sg-view-anim lm-feedback-intro" role="status">Thanks. Lumora received your feedback.</p>
+        <button className="lm-settings-primary" onClick={onBack || onClose}>Done</button></>:
+        <form className="lm-feedback-form" onSubmit={send}>
+          <p className="lm-feedback-intro">Share an idea or report a problem. Only Lumora admins can read your feedback.</p>
+          {!enabled&&<p id="feedback-availability" role="status">In-app submissions are unavailable. <a href="mailto:lumora.studyapp@gmail.com?subject=Lumora%20feedback">Email Lumora</a></p>}
           <label htmlFor="feedback-category">Category</label>
-          <select ref={first} id="feedback-category" style={{...styles.field,margin:'6px 0 16px'}} value={category} disabled={busy} onChange={e=>setCategory(e.target.value)}>
+          <select ref={first} id="feedback-category" style={styles.field} value={category} disabled={busy} onChange={e=>setCategory(e.target.value)}>
             <option value="improvement">Improvement</option><option value="bug">Bug report</option>
           </select>
           <label htmlFor="feedback-message">Your feedback</label>
-          <textarea id="feedback-message" rows={7} maxLength={2000} value={message} disabled={busy} onChange={e=>setMessage(e.target.value)} style={{...styles.field,resize:'vertical',marginTop:6}} aria-describedby="feedback-count feedback-minimum"/>
-          <div id="feedback-count" style={{textAlign:'right',fontSize:12,marginTop:4}}>{message.length.toLocaleString()} / 2,000</div>
-          <p id="feedback-minimum" style={{fontSize:12}}>Please enter at least 10 characters.</p>
+          <textarea id="feedback-message" rows={5} maxLength={2000} value={message} disabled={busy} onChange={e=>setMessage(e.target.value)} style={{...styles.field,resize:'vertical'}} aria-describedby="feedback-count"/>
+          <div id="feedback-count" className="lm-feedback-count">{message.length.toLocaleString()} / 2,000</div>
+          {message.length>0&&!valid&&<small>Enter at least 10 characters.</small>}
           {error&&<p role="alert" style={{fontSize:13}}>{error}</p>}
-          <button type="submit" disabled={!enabled||busy||!valid} aria-describedby={!enabled?'feedback-availability':undefined} style={{...styles.button,width:'100%',opacity:(!enabled||busy||!valid)?0.5:1,cursor:!enabled?'not-allowed':'pointer'}}>{busy?'Sending…':error?'Retry':'Send feedback'}</button>
+          <button type="submit" disabled={!enabled||busy||!valid} aria-describedby={!enabled?'feedback-availability':undefined} className="lm-settings-primary">{busy?'Sending…':error?'Retry':'Send feedback'}</button>
         </form>}
     </section>
   </div>;
