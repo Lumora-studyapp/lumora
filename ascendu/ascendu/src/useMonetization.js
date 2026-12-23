@@ -217,18 +217,18 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     finally { working.current=false; safeSet(uid,{working:false}); }
   }
 
-  async function sessionDismissed(sessionId) {
-    const {config, customerInfo} = stateRef.current;
-    if (!sessionId || !config?.ads || working.current || adsBusy() || !canShowInterstitial(uid) || customerHasPremium(customerInfo)) return;
-    const status = await verifyStatus(uid, config);
-    if (!eligibleForAds(status, stateRef.current.customerInfo) || !canShowInterstitial(uid) || working.current || adsBusy()) return;
-    if (!reserveInterstitial(localStorage,uid,config.backendMode,sessionId)) return;
+  async function sessionDismissed(sessionId, focusSeconds) {
+    const {config, server, customerInfo} = stateRef.current;
+    if (!active(uid) || !config?.ads || !eligibleForAds(server, customerInfo)) return;
+    if (!reserveInterstitial(localStorage, uid, config.backendMode, sessionId, focusSeconds)) return;
+    if (!canShowInterstitial(uid) || working.current || adsBusy()) return;
+    const deadline=Date.now()+4000;
     try {
-      await presentAd(config,'interstitial',() => canShowInterstitial(uid),undefined,async () => {
+      await presentAd(config,'interstitial',() => Date.now()<deadline && canShowInterstitial(uid),undefined,async () => {
         const latest = await verifyStatus(uid,config);
         return eligibleForAds(latest, stateRef.current.customerInfo);
       });
-    } catch { /* The study save and navigation have already completed. */ }
+    } catch { /* A missed ad does not delay the completed session or carry over. */ }
   }
 
   async function privacyOptions() {

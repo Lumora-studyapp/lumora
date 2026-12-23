@@ -112,6 +112,7 @@ workflows:
           node scripts/check-ios-config.mjs
           # Release builds use real Apple products; sandbox uses demo AdMob units.
           export VITE_LUMORA_LAUNCH_FUNCTIONS="${VITE_LUMORA_LAUNCH_FUNCTIONS:-false}"
+          export VITE_LUMORA_SESSION_SAVING="${VITE_LUMORA_SESSION_SAVING:-false}"
           export VITE_LUMORA_MONETIZATION_MODE="${VITE_LUMORA_MONETIZATION_MODE:-sandbox}"
           if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then
             echo "Use sandbox for signed TestFlight builds, or test for the simulator workflow."
@@ -120,6 +121,8 @@ workflows:
           export VITE_LUMORA_REVENUECAT_TEST_KEY=""
           if [ "$VITE_LUMORA_MONETIZATION_MODE" = sandbox ]; then
             export LUMORA_IOS_ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
+          elif [ "$VITE_LUMORA_MONETIZATION_MODE" = production ]; then
+            export VITE_LUMORA_ENABLE_PRODUCTION_ADS="${VITE_LUMORA_ENABLE_PRODUCTION_ADS:-true}"
           fi
           npm ci
           npm run ios:configure -- --required

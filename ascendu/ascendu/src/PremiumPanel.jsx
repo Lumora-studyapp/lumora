@@ -47,7 +47,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
       onDismiss={dismiss} dismissDisabled={dismissDisabled}>
       <header className="lumora-premium-header lumora-sheet-header">
         {canGoBack
-          ? <button className="lumora-premium-back" type="button" disabled={dismissDisabled} onClick={dismiss}>← Back</button>
+          ? <button className="lumora-premium-back" type="button" disabled={dismissDisabled} onClick={dismiss}>Back</button>
           : <DialogCloseButton aria-label="Close subscriptions" disabled={dismissDisabled} onClick={dismiss}/>}
         {canGoBack&&<span>Subscriptions</span>}
       </header>
@@ -58,7 +58,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         </picture>
         <div className="lumora-premium-hero">
           <h2 id="lumora-premium-title">Lumora Premium</h2>
-          {!billing.premium&&<p className="lumora-premium-intro">Study without ads. Create unlimited study groups of up to 100 members each.</p>}
+          {!billing.premium&&<p className="lumora-premium-intro">Study ad-free with unlimited Focus sessions and unlimited study groups of up to 100 members each.</p>}
         </div>
         {billing.testing&&<p className="lumora-premium-note">Test environment</p>}
         {billing.premium ? <div className="lumora-premium-active" role="status">
@@ -98,7 +98,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         </>}
         {billing.nativeStore&&billing.premium&&<button type="button" className="lumora-premium-manage"
           disabled={busy} onClick={()=>run('manage',billing.manage)}>
-          {action==='manage'?'Opening settings…':'Manage subscription'}<span aria-hidden="true">→</span>
+          {action==='manage'?'Opening settings…':'Manage subscription'}
         </button>}
         <div className="lumora-premium-feedback" role="status">
           {pendingLabel&&!purchasing&&<p className="lumora-premium-note">{pendingLabel}</p>}

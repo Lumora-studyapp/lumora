@@ -1,5 +1,7 @@
 import {Capacitor, registerPlugin} from '@capacitor/core';
-import {advancePomodoroClock, pomodoroPhaseSeconds, sanitizePomodoroState} from './pomodoro.js';
+import {advancePomodoroClock, pomodoroBoundarySeconds, sanitizePomodoroState} from './pomodoro.js';
+
+import {focusSessionLimit, STANDARD_MAX_SESSION_SECONDS} from './sessionDuration.js';
 
 const plugin = registerPlugin('LumoraTimerActivity');
 const maxLifetime = 8 * 60 * 60 * 1000;
@@ -11,13 +13,15 @@ export function makeStudyTimerState(clock, subject, now = Date.now()) {
   const expiresAt = clock.sessionStartTs + maxLifetime;
   if (expiresAt <= now) return null;
   const pomodoro = clock.timerMode === 'pomodoro' ? sanitizePomodoroState(clock.pomodoro) : null;
-  const totalPhase = pomodoro && pomodoroPhaseSeconds(pomodoro);
+  const free = clock.billingMode === "";
+  const totalPhase = pomodoro && pomodoroBoundarySeconds(pomodoro, !free);
   let total = pomodoro ? totalPhase : clock.mode === 'timer' ? clock.duration : 0;
   let completed = 0;
-  if (pomodoro?.autoStartNext) {
+  if (pomodoro?.autoStartNext && !pomodoro.openEnded) {
     const focus = pomodoro.focusLengthMinutes * 60;
     const rest = pomodoro.breakLengthMinutes * 60;
-    total = focus * pomodoro.plannedRounds + rest * (pomodoro.plannedRounds - 1);
+    const focusBudget = Math.min(focus * pomodoro.plannedRounds, free ? STANDARD_MAX_SESSION_SECONDS : Infinity);
+    total = focusBudget + rest * Math.max(0, Math.ceil(focusBudget/focus)-1);
     const breaksFinished = Math.max(0, pomodoro.completedRounds - Number(pomodoro.phase === 'break'));
     completed = pomodoro.completedRounds * focus + breaksFinished * rest;
   }
@@ -29,8 +33,8 @@ export function makeStudyTimerState(clock, subject, now = Date.now()) {
   return {
     sessionId:clock.sessionId, subject:String(subject || 'Study').slice(0, 80),
     phase:pomodoro?.phase === 'break' ? 'Break' : 'Focus',
-    mode:pomodoro?.autoStartNext ? 'plan' : pomodoro ? 'phase' : total ? 'countdown' : 'stopwatch',
-    round:pomodoro?.round ?? 0, rounds:pomodoro?.plannedRounds ?? 0,
+    mode:pomodoro?.autoStartNext && !pomodoro.openEnded ? 'plan' : pomodoro ? 'phase' : total ? 'countdown' : 'stopwatch',
+    round:pomodoro?.round ?? 0, rounds:pomodoro?.openEnded ? 0 : (pomodoro?.plannedRounds ?? 0),
     startAt, deadline, elapsedMs:baseMs, totalMs:total * 1000,
     paused:Boolean(clock.paused), awaitingNext:Boolean(pomodoro?.awaitingNext),
     expiresAt, controlsUntil, applied:clock.nativeSequence || 0,
@@ -51,10 +55,14 @@ export function applyStudyTimerCommands(snapshot, commands, now = Date.now()) {
     if (command.action === 'pause' && !clock.paused && clock.startTs > 0) {
       const elapsed = elapsedAt(clock, command.at);
       if (clock.timerMode === 'pomodoro') {
-        const advanced = advancePomodoroClock(clock.pomodoro, elapsed);
+        const advanced = advancePomodoroClock(clock.pomodoro, elapsed, clock.billingMode === "" ? STANDARD_MAX_SESSION_SECONDS : Infinity);
         if (advanced.finished) continue; // The normal completion flow owns the save.
         clock = {...clock, pomodoro:advanced.state, base:advanced.elapsed};
-      } else clock.base = elapsed;
+      } else {
+        const limit=focusSessionLimit({premium:clock.billingMode!=="",mode:clock.mode,duration:clock.duration});
+        if(elapsed>=limit)continue;
+        clock.base=elapsed;
+      }
       clock.startTs = null;
       clock.paused = true;
       clock.pauseCount = (clock.pauseCount || 0) + 1;

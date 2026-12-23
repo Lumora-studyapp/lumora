@@ -1,13 +1,14 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { FieldPath } = require("firebase-admin/firestore");
 const { launchIdentity } = require("./launchAccess");
+const { readRevenueCatPremium } = require("./revenueCat.cjs");
 const { getStudyWeek, getStudyWeekKey } = require("./studyWeek");
 const { allowedSubject, contributions, applyDelta, reducedSession } = require("./studyAggregation");
 
 const DAY = 86400000;
 const MAX_PART_SECONDS = 6 * 3600;
-const MAX_SESSION_SECONDS = 24 * 3600;
-const duration = value => Number.isSafeInteger(value) && value >= 60 && value <= MAX_SESSION_SECONDS;
+const FREE_SESSION_SECONDS = 3 * 3600;
+const duration = value => Number.isSafeInteger(value) && value >= 60;
 const textFields = ["skin", "mode", "timerMode", "characterStageName", "taskId", "taskTitle"];
 const numberFields = ["pauses", "goalSecs", "characterStageIndex", "completedRounds", "plannedRounds", "focusLengthMinutes", "breakLengthMinutes"];
 
@@ -19,16 +20,18 @@ function sessionEntry(input, now, checkAge = true) {
     || endTs - startTs + 10000 < secs * 1000) {
     throw new HttpsError("invalid-argument", "This study session could not be verified.");
   }
-  if (secs > MAX_PART_SECONDS &&
-    (input.timerMode !== "pomodoro" || !Number.isSafeInteger(input.focusLengthMinutes) ||
-     input.focusLengthMinutes < 5 || input.focusLengthMinutes > 180 ||
-     !Number.isSafeInteger(input.plannedRounds) || input.plannedRounds < 1 || input.plannedRounds > 8 ||
-     !Number.isSafeInteger(input.completedRounds) || input.completedRounds < 0 || input.completedRounds > input.plannedRounds ||
-     secs > input.focusLengthMinutes * 60 * input.plannedRounds ||
-     secs > input.focusLengthMinutes * 60 * Math.min(input.completedRounds + 1, input.plannedRounds))) {
-    throw new HttpsError("invalid-argument", "Long study sessions require a valid Pomodoro plan.");
+  if (input?.timerMode === "pomodoro" && secs > FREE_SESSION_SECONDS) {
+    const {focusLengthMinutes, plannedRounds, completedRounds, openEnded} = input;
+    const roundLimit = openEnded === true ? completedRounds+1 : Math.min(plannedRounds,completedRounds+1);
+    if (!Number.isSafeInteger(focusLengthMinutes) || focusLengthMinutes < 5 || focusLengthMinutes > 180 ||
+      !Number.isSafeInteger(completedRounds) || completedRounds < 0 ||
+      (openEnded !== true && (!Number.isSafeInteger(plannedRounds) || plannedRounds < 1 || plannedRounds > 8 || completedRounds > plannedRounds)) ||
+      secs > focusLengthMinutes*60*roundLimit) {
+      throw new HttpsError("invalid-argument", "Long study sessions require a valid Pomodoro plan.");
+    }
   }
   const entry = { sessionId, subject, secs, ts: startTs, startTs, endTs, aggregationVersion: 2 };
+  if (input.openEnded === true && input.timerMode === "pomodoro") entry.openEnded = true;
   for (const key of textFields) if (typeof input[key] === "string") entry[key] = input[key].slice(0, 180);
   for (const key of numberFields) if (Number.isSafeInteger(input[key]) && input[key] >= 0) entry[key] = input[key];
   if (input.avatar && typeof input.avatar === "object" && JSON.stringify(input.avatar).length < 6000) entry.avatar = input.avatar;
@@ -84,11 +87,12 @@ function writeSessionParts(tx, history, entry) {
   for (const part of splitSessionParts(entry)) tx.create(collection.doc(part.sessionId), part);
 }
 
-function createLaunchSessions(db) {
+function createLaunchSessions(db, readPremium = readRevenueCatPremium) {
   return {
     saveLaunchSession: onCall(async request => {
       const now = Date.now();
       const entry = sessionEntry(request.data?.entry, now, false);
+      let entitlement;
       return db.runTransaction(async tx => {
         const { uid, username } = await launchIdentity(db, request, false, tx);
         const history = db.collection("history").doc(username);
@@ -101,7 +105,15 @@ function createLaunchSessions(db) {
         const weekKey = getStudyWeekKey(entry.ts);
         if (existing || receiptDoc.exists) return { ok: true, alreadySaved: true, coinBalance: coins, weekKey, entry: existing || entry };
         if (entry.secs < 300) throw new HttpsError("invalid-argument", "At least five minutes of focus are required.");
-        if (entry.startTs < now - 7 * DAY) throw new HttpsError("invalid-argument", "Outside the seven-day sync window.");
+        const isLong = entry.secs > FREE_SESSION_SECONDS || entry.openEnded;
+        if ((isLong ? entry.endTs : entry.startTs) < now - 7 * DAY) throw new HttpsError("invalid-argument", "Outside the seven-day sync window.");
+        if (isLong) {
+          const billingMode = request.data?.entry?.billingMode === "test" ? "test" : "production";
+          entitlement ||= readPremium(uid, billingMode).catch(() => null);
+          const premium = await entitlement;
+          if (!premium) throw new HttpsError("unavailable", "Premium verification is temporarily unavailable.");
+          if (!premium.active) throw new HttpsError("failed-precondition", "This session requires Lumora Premium.");
+        }
         if (sessions.some(item => !item.admin && item.endTs && item.endTs > entry.startTs
           && (item.startTs || item.ts) < entry.endTs - 10000
           && Math.min(item.endTs, entry.endTs) - Math.max(item.startTs || item.ts, entry.startTs) > 10000)) {

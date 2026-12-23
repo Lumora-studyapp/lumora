@@ -1,3 +1,5 @@
+import {STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
+
 export const POMODORO_PRESETS = Object.freeze([
   { id:"25-5", label:"25 / 5", focusMinutes:25, breakMinutes:5 },
   { id:"50-10", label:"50 / 10", focusMinutes:50, breakMinutes:10 },
@@ -15,6 +17,7 @@ export function sanitizePomodoroConfig(raw={}) {
     focusLengthMinutes:clampInt(raw.focusLengthMinutes,5,180,25),
     breakLengthMinutes:clampInt(raw.breakLengthMinutes,1,60,5),
     plannedRounds:clampInt(raw.plannedRounds,1,8,4),
+    openEnded:raw.openEnded===true,
     autoStartNext:raw.autoStartNext===true,
     intervalCues:raw.intervalCues!==false,
   };
@@ -34,8 +37,9 @@ export function createPomodoroState(config) {
 
 export function sanitizePomodoroState(raw={},fallbackConfig={}) {
   const config=sanitizePomodoroConfig({...fallbackConfig,...raw});
-  const completedRounds=clampInt(raw.completedRounds,0,config.plannedRounds,0);
-  const round=clampInt(raw.round,1,config.plannedRounds,Math.min(config.plannedRounds,completedRounds+1));
+  const roundLimit=config.openEnded ? Number.MAX_SAFE_INTEGER : config.plannedRounds;
+  const completedRounds=clampInt(raw.completedRounds,0,roundLimit,0);
+  const round=clampInt(raw.round,1,roundLimit,Math.min(roundLimit,completedRounds+1));
   return {
     ...config,
     phase:raw.phase==="break"?"break":"focus",
@@ -52,23 +56,41 @@ export const pomodoroPhaseSeconds = state =>
 // Advances a wall-clock interval, including delayed mobile/background ticks.
 // Focus is credited only up to each focus boundary. If auto-start is disabled,
 // the clock stops at the end of the break and waits for an explicit action.
-export function advancePomodoroClock(rawState,rawElapsed) {
+export function advancePomodoroClock(rawState,rawElapsed,focusLimit=Infinity) {
   let state=sanitizePomodoroState(rawState);
   let elapsed=Math.max(0,Math.trunc(Number(rawElapsed)||0));
   let boundary=null;
   let guard=0;
   while(guard++<24){
+    if(state.awaitingNext) break;
     const phaseSeconds=pomodoroPhaseSeconds(state);
-    if(elapsed<phaseSeconds || state.awaitingNext) break;
+    const remaining=focusLimit-state.completedFocusSeconds;
+    if(state.phase==="focus"&&remaining<=phaseSeconds&&elapsed>=remaining){
+      return {
+        state:{...state,completedFocusSeconds:focusLimit,completedRounds:state.completedRounds+Number(remaining===phaseSeconds)},
+        elapsed:0,finished:true,boundary:"focus",overshootSeconds:Math.max(0,elapsed-remaining),
+      };
+    }
+    if(state.openEnded&&state.autoStartNext&&focusLimit===Infinity&&state.phase==="focus"){
+      const cycle=phaseSeconds+state.breakLengthMinutes*60;
+      const cycles=Math.floor(elapsed/cycle);
+      if(cycles>0){
+        elapsed-=cycles*cycle;
+        state={...state,round:state.round+cycles,completedRounds:state.completedRounds+cycles,
+          completedFocusSeconds:state.completedFocusSeconds+cycles*phaseSeconds};
+        boundary="break";
+      }
+    }
+    if(elapsed<phaseSeconds) break;
     elapsed-=phaseSeconds;
     if(state.phase==="focus"){
-      const completedRounds=Math.min(state.plannedRounds,state.completedRounds+1);
+      const completedRounds=state.openEnded?state.completedRounds+1:Math.min(state.plannedRounds,state.completedRounds+1);
       state={
         ...state,
         completedRounds,
         completedFocusSeconds:state.completedFocusSeconds+phaseSeconds,
       };
-      if(completedRounds>=state.plannedRounds){
+      if(!state.openEnded&&completedRounds>=state.plannedRounds){
         return {state:{...state,awaitingNext:false},elapsed:0,finished:true,boundary:"focus",overshootSeconds:elapsed};
       }
       boundary="focus";
@@ -82,7 +104,7 @@ export function advancePomodoroClock(rawState,rawElapsed) {
       };
     }else{
       boundary="break";
-      state={...state,phase:"focus",round:Math.min(state.plannedRounds,state.completedRounds+1),awaitingNext:false};
+      state={...state,phase:"focus",round:state.openEnded?state.completedRounds+1:Math.min(state.plannedRounds,state.completedRounds+1),awaitingNext:false};
     }
   }
   return {state,elapsed,finished:false,boundary};
@@ -93,7 +115,7 @@ export function startNextPomodoroFocus(rawState) {
   return {
     ...state,
     phase:"focus",
-    round:Math.min(state.plannedRounds,state.completedRounds+1),
+    round:state.openEnded?state.completedRounds+1:Math.min(state.plannedRounds,state.completedRounds+1),
     awaitingNext:false,
   };
 }
@@ -106,3 +128,10 @@ export function validPomodoroFocusSeconds(rawState,currentPhaseElapsed=0) {
   return state.completedFocusSeconds+current;
 }
 
+
+export function pomodoroBoundarySeconds(state,premium){
+  const duration=pomodoroPhaseSeconds(state);
+  return !premium&&state.phase==="focus"
+    ? Math.max(0,Math.min(duration,STANDARD_MAX_SESSION_SECONDS-state.completedFocusSeconds))
+    : duration;
+}

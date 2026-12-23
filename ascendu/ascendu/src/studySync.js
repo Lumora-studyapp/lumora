@@ -13,8 +13,8 @@ export async function uploadStudyRows(rows, {current, send, remove, reject, conf
     if (result.ok) {
       await remove(entry.sessionId);
       if (current()) await confirmed(result, entry);
-    } else if (result.code === "functions/invalid-argument" || result.error?.includes("overlaps")) {
-      const expired = now() - entry.startTs > 7 * 86400000;
+    } else if (result.code === "functions/invalid-argument" || result.error?.includes("overlaps") || result.error?.includes("requires Lumora Premium")) {
+      const expired = now() - (entry.billingMode ? entry.endTs : entry.startTs) > 7 * 86400000;
       // Old callables reject otherwise valid long Pomodoro entries generically.
       // Preserve their frozen payload until the compatible backend is deployed.
       if (!expired && entry.timerMode === "pomodoro" && entry.secs > 6 * 3600 &&

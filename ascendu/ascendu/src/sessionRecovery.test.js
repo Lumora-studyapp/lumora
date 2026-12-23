@@ -12,10 +12,11 @@ test("running recovery credits wall time, but never time before its start",()=>{
 });
 
 test("recovery credit is capped and malformed snapshots fail closed",()=>{
-  assert.equal(getRecoverableSeconds({base:5*3600,paused:true},0),5*3600);
-  assert.equal(getRecoverableSeconds({base:6*3600+1,paused:true},0),6*3600);
+  assert.equal(getRecoverableSeconds({base:2*3600,paused:true},0),2*3600);
+  assert.equal(getRecoverableSeconds({base:3*3600+1,paused:true},0),3*3600);
   assert.equal(getRecoverableSeconds({base:8*3600,paused:true},0,24*3600),8*3600);
   assert.equal(parseActiveSnapshot("not-json"),null);
+  assert.equal(getRecoverableSeconds({base:31*3600,paused:true},0,Infinity),31*3600);
   assert.equal(parseActiveSnapshot("null"),null);
   assert.equal(parseActiveSnapshot("[]"),null);
 });

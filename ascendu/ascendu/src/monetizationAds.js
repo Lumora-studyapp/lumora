@@ -1,3 +1,5 @@
+import { MIN_SESSION_SECONDS } from './sessionDuration.js';
+
 let initialized = false;
 let busy = false;
 let presenting = false;
@@ -5,15 +7,16 @@ let presenting = false;
 export const adsBusy = () => busy;
 export const adPresentationBlocking = () => presenting;
 
-export function reserveInterstitial(storage, uid, mode, sessionId) {
-  if (!sessionId || !uid) return false;
+export function reserveInterstitial(storage, uid, mode, sessionId, focusSeconds) {
+  if (!sessionId || !uid || !Number.isSafeInteger(focusSeconds) || focusSeconds < MIN_SESSION_SECONDS) return false;
   const key = 'lumora-ad-frequency:' + mode + ':' + uid;
   try {
     const value = JSON.parse(storage.getItem(key) || '{}');
     const ids = Array.isArray(value.ids) ? value.ids : [];
     if (ids.includes(sessionId)) return false;
-    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId]}));
-    return true;
+    const nextDue = value.nextDue !== true;
+    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId], nextDue}));
+    return !nextDue;
   } catch { return false; }
 }
 

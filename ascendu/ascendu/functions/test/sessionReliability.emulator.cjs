@@ -40,6 +40,17 @@ async function call(name, data, idToken = token) {
   return { httpStatus: response.status, ...result };
 }
 
+// Use a controlled RevenueCat response with the real Firestore transaction.
+const {saveLaunchSession: premiumSave} = require("../launchSessions").createLaunchSessions(db, async () => ({active:true}));
+async function savePremium(entry) {
+  const decoded=await auth.verifyIdToken(token);
+  try {
+    return {result:await premiumSave.run({auth:{uid:decoded.uid,token:decoded},data:{entry}})};
+  } catch (error) {
+    return {error:{status:String(error.code).toUpperCase().replaceAll("-","_"),message:error.message}};
+  }
+}
+
 async function fixture() {
   const user = await auth.createUser({ email, password });
   await Promise.all([
@@ -84,10 +95,10 @@ test("long Pomodoro saves atomically, preserves its one-second tail and reconcil
   };
   assert.equal((await call("saveLaunchSession", { entry }, null)).error.status, "UNAUTHENTICATED");
   const invalidStandard = await call("saveLaunchSession", { entry: { ...entry, timerMode: "standard" } });
-  assert.equal(invalidStandard.error.status, "INVALID_ARGUMENT");
+  assert.match(invalidStandard.error.status, /^(UNAVAILABLE|FAILED_PRECONDITION)$/);
   const invalidShort = await call("saveLaunchSession", { entry: { ...entry, secs: 299, subjectSegments: [] } });
   assert.equal(invalidShort.error.status, "INVALID_ARGUMENT");
-  const writes = await Promise.all([call("saveLaunchSession", { entry }), call("saveLaunchSession", { entry })]);
+  const writes = await Promise.all([savePremium(entry), savePremium(entry)]);
   assert.ok(writes.every(write => write.result?.ok), JSON.stringify(writes));
   assert.equal(writes.filter(write => write.result.alreadySaved === true).length, 1);
   assert.equal(await balance(), Math.floor(total / 60));
@@ -111,7 +122,7 @@ test("long Pomodoro saves atomically, preserves its one-second tail and reconcil
   assert.equal(all.subjects.english, 1);
 
   // A duplicated or changed payload must never credit a second overlapping session.
-  const overlap = await call("saveLaunchSession", { entry: { ...entry, sessionId: entry.sessionId + "-overlap" } });
+  const overlap = await savePremium({ ...entry, sessionId: entry.sessionId + "-overlap" });
   assert.equal(overlap.error.status, "FAILED_PRECONDITION");
   const receipt = await call("saveLaunchSession", { entry });
   assert.equal(receipt.result.alreadySaved, true);
@@ -180,7 +191,7 @@ test("long Pomodoro saves atomically, preserves its one-second tail and reconcil
     startTs: endTs - (86400 + 7 * 300) * 1000, plannedRounds: 8,
     completedRounds: 8, focusLengthMinutes: 180, subjectSegments: [],
   };
-  assert.ok((await call("saveLaunchSession", { entry: next })).result?.ok);
+  assert.ok((await savePremium(next)).result?.ok);
   const finalParts = (await partRows()).filter(part => part.logicalSessionId === next.sessionId);
   assert.deepEqual(finalParts.map(part => part.secs), [21600, 21600, 21600, 21600]);
   assert.equal((await savedRows()).length, 1);

@@ -9,13 +9,15 @@ import { deletionPath, isNativeApp } from "./accountDeletion.js";
 import "./launchSafety.css";
 
 export const LAUNCH_SERVICES_ENABLED = import.meta.env.VITE_LUMORA_LAUNCH_FUNCTIONS === "true";
+export const STUDY_SAVING_ENABLED = import.meta.env.VITE_LUMORA_SESSION_SAVING === "true" || LAUNCH_SERVICES_ENABLED;
+const studyCallables = new Set(["saveLaunchSession","editLaunchSession"]);
 export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
 export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
 export async function launchCall(name, data = {}) {
   try {
-    if (!LAUNCH_SERVICES_ENABLED) return {ok:false,error:"This feature is temporarily unavailable."};
+    if (!(studyCallables.has(name) ? STUDY_SAVING_ENABLED : LAUNCH_SERVICES_ENABLED)) return {ok:false,error:"This feature is temporarily unavailable."};
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
     return { ok: false, code:error?.code, reason:error?.details?.reason, error: error?.code === "functions/internal" || !error?.message

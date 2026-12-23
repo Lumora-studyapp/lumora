@@ -44,7 +44,7 @@ Lumora usernames allowed to see the admin interface. Firestore additionally
 requires `roles/{firebaseUid}` with `{ admin: true }` for privileged writes.
 
 `VITE_LUMORA_AUTH_FUNCTIONS` controls the optional recovery-question UI.
-Set `VITE_LUMORA_LAUNCH_FUNCTIONS=true` only when the session, group and reward functions are deployed. Enable `VITE_LUMORA_APPLE_SIGN_IN` after configuring the Apple provider in Firebase. Set
+After verifying the session save and edit callables on staging, set `VITE_LUMORA_SESSION_SAVING=true` in the Firebase environment group used by the Codemagic preview and signed beta. This enables session uploads without enabling community features. Set `VITE_LUMORA_LAUNCH_FUNCTIONS=true` when the session, group and reward functions are deployed. Server-side Premium verification uses the RevenueCat credentials described in [MONETIZATION.md](MONETIZATION.md). Enable `VITE_LUMORA_APPLE_SIGN_IN` after configuring the Apple provider in Firebase. Set
 `VITE_LUMORA_PUBLIC_URL` to the official HTTPS origin in release builds.
 
 Never use StudyGrove's Firebase values in Lumora.

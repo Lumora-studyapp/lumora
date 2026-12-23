@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { POMODORO_PRESETS } from "./pomodoro.js";
 
 const MODES = [
-  { id: "timer", label: "Timer", description: "Count down and plant when done" },
-  { id: "stopwatch", label: "Stopwatch", description: "Count up freely, plant anytime" },
+  { id: "timer", label: "Countdown", description: "Save when your selected time ends" },
+  { id: "stopwatch", label: "Stopwatch", description: "Count up until you end the session" },
   { id: "pomodoro", label: "Pomodoro", description: "Focus in timed rounds with short breaks" },
 ];
 
@@ -140,10 +140,11 @@ export default function FocusSelectors({
   </div>;
 }
 
-export function PomodoroSettings({ pomodoro, onChange }) {
+export function PomodoroSettings({ pomodoro, onChange, premium }) {
+  const openEnded=premium&&pomodoro.openEnded;
   return <details className="lm-pomodoro-setup">
-    <summary aria-label={`Pomodoro settings: ${pomodoro.plannedRounds} focus rounds, ${pomodoro.breakLengthMinutes} minute breaks`}>
-      {pomodoro.plannedRounds} focus {pomodoro.plannedRounds === 1 ? "round" : "rounds"} · {pomodoro.breakLengthMinutes} min breaks
+    <summary aria-label={`Pomodoro settings: ${openEnded ? "open-ended" : pomodoro.plannedRounds + " focus rounds"}, ${pomodoro.breakLengthMinutes} minute breaks`}>
+      {openEnded?"Open-ended rounds":`${pomodoro.plannedRounds} focus ${pomodoro.plannedRounds===1?"round":"rounds"}`} · {pomodoro.breakLengthMinutes} min breaks
       <span className="lm-pomodoro-edit">Edit</span>
     </summary>
     <div className="lm-pomodoro-fields">
@@ -171,8 +172,9 @@ export function PomodoroSettings({ pomodoro, onChange }) {
         </div>
         <div className="sg-pomo-field">
           <label htmlFor="sg-pomo-rounds">Rounds</label>
-          <select id="sg-pomo-rounds" value={pomodoro.plannedRounds} aria-label="Number of focus rounds"
-            onChange={event => onChange({ plannedRounds: event.target.value })}>
+          <select id="sg-pomo-rounds" value={openEnded?"open":pomodoro.plannedRounds} aria-label="Number of focus rounds"
+            onChange={event => onChange(event.target.value==="open" ? {openEnded:true} : {openEnded:false,plannedRounds:event.target.value})}>
+            {premium&&<option value="open">Until I stop</option>}
             {[1, 2, 3, 4, 5, 6, 7, 8].map(round => <option key={round} value={round}>{round}</option>)}
           </select>
         </div>
