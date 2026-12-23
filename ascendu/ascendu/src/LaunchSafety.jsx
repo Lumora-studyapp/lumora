@@ -62,7 +62,7 @@ export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
         onStart={()=>{if(!muted)sounds.unlock();}} onTick={()=>{if(!muted)sounds.tick();}}/>
       <div className="lm-age-note">{error
         ? <p role="alert">{error}</p>
-        : age===null&&<p>Drag the scale to select your age.</p>}
+        : age===null&&<p>Swipe or tap the ruler to select your age.</p>}
       </div>
       <footer>
         <button type="submit" className="lm-age-continue" disabled={age===null||busy} aria-busy={busy}>

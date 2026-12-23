@@ -1,0 +1,71 @@
+.lm-swipe-ruler {
+  position: relative;
+  min-width: 0;
+  height: 74px;
+  border-block: 1px solid var(--lm-ruler-line);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+}
+
+.lm-swipe-ruler[data-dragging="true"] { cursor: grabbing; }
+.lm-swipe-ruler[data-disabled="true"] { cursor: default; }
+.lm-swipe-ruler:has(input:focus-visible) { outline: 2px solid var(--lm-ruler-marker); outline-offset: 3px; }
+.lm-swipe-ruler input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lm-ruler-window {
+  position: absolute;
+  inset: 13px 0 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  pointer-events: none;
+}
+.lm-ruler-track {
+  position: absolute;
+  inset: 0;
+  transform: translateX(var(--lm-ruler-offset));
+}
+.lm-ruler-tick {
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 14px;
+  background: var(--lm-ruler-tick);
+  transform: translateX(var(--lm-ruler-tick-offset));
+}
+.lm-ruler-tick[data-major="true"] { height: 25px; background: var(--lm-ruler-major); }
+.lm-ruler-tick > span {
+  position: absolute;
+  top: 33px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--lm-ruler-label);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lm-ruler-marker {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 8px;
+  width: 3px;
+  height: 33px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: var(--lm-ruler-marker);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.lumora-onboarding-slide, .lm-age-screen)[data-motion="on"] .lm-swipe-ruler[data-dragging="false"] .lm-ruler-track {
+    transition: transform 130ms cubic-bezier(.2,.75,.25,1);
+  }
+}

@@ -8385,10 +8385,9 @@ function OnboardingWelcome({ onNext, onSignIn }) {
     <main style={S.onboardingWelcome}>
       <section style={S.onboardingWelcomeInner} aria-labelledby="onboarding-welcome-title">
         <div style={S.onboardingWelcomeCopy}>
-          <span style={S.onboardingEyebrow}>WELCOME TO</span>
           <h1 id="onboarding-welcome-title" style={S.onboardingTitle}>Lumora</h1>
           <p style={S.onboardingBody}>
-            Please answer a few quick questions to personalise your experience.
+            Make time for study and start with a plan that fits your week.
           </p>
         </div>
 
@@ -8397,8 +8396,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
         </div>
 
         <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
-          <span>Next</span>
-
+          Build my plan
         </button>
         {onSignIn&&<button type="button" style={{...S.linkBtn,marginTop:10}} onClick={onSignIn}>I already have an account</button>}
       </section>
@@ -9645,9 +9643,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const studySetupDark=[2,4,7].includes(onboardingStep)&&window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-    const pageBackground=studySetupDark?"#202a24":needsOnboardingAge?"#163329":accountSurface?"#faf7fc":onboardingStep?"#fff":shade(renderedBackgroundAppearance.baseColor,.68);
-    document.documentElement.setAttribute("data-theme", studySetupDark?"dark":"light");
+    const pageBackground=needsOnboardingAge?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
+    document.documentElement.setAttribute("data-theme","light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content",pageBackground);
@@ -11327,7 +11324,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)} data-account={onboardingStep===8&&!user}>
+      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)} data-account={onboardingStep===8&&!user} data-study-setup={onboardingStep<8}>
         {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
@@ -11338,7 +11335,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           {[1,2,4,6,7,8].map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
         </div>
       </div>
-      <div className="lumora-onboarding-stage">
+      <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8}>
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
         ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>setOnboardingStep(0)}/>
@@ -11353,7 +11350,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             navigateOnboarding(6);
           }}/>
         : onboardingStep===6
-        ? <CharacterEditor initialValue={characterAvatar} onBack={()=>navigateOnboarding(4)} onSave={async value=>{
+        ? <CharacterEditor onboarding initialValue={characterAvatar} onBack={()=>navigateOnboarding(4)} onSave={async value=>{
             const next=normalizeCharacter(value);
             if(user&&!onboardingReplayRef.current)await saveCharacterAvatar(next);
             if(!onboardingMotion.isCurrentStep(6,user))return;
@@ -11833,15 +11830,14 @@ const S = {
   boardRowMe:{border:"2px solid var(--sg-theme-accent,#56B68B)",background:"var(--sg-theme-accent-wash,#F0FBF6)"},
   boardRank:{width:32,fontSize:18,textAlign:"center"},
   empty:{textAlign:"center",color:"#aaa",fontSize:14,marginTop:40},
-  onboardingWelcome:{minHeight:"100dvh",background:"#fff",color:"#2B1D2F",display:"flex",justifyContent:"center",fontFamily:"inherit"},
+  onboardingWelcome:{minHeight:"100dvh",background:"var(--lm-onboarding-paper)",color:"var(--lm-onboarding-ink)",display:"flex",justifyContent:"center",fontFamily:"inherit"},
   onboardingWelcomeInner:{width:"100%",maxWidth:520,minHeight:"100dvh",boxSizing:"border-box",padding:"max(clamp(42px,8dvh,76px),calc(env(safe-area-inset-top) + 14px)) max(24px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left))",display:"flex",flexDirection:"column",alignItems:"center",overflow:"hidden"},
   onboardingWelcomeCopy:{width:"100%",maxWidth:410,textAlign:"center",position:"relative",zIndex:1},
-  onboardingEyebrow:{display:"block",fontSize:12,fontWeight:800,letterSpacing:"0.18em",color:"#9A5CAF",marginBottom:10},
   onboardingTitle:{fontSize:"clamp(42px,11vw,58px)",lineHeight:.98,fontWeight:850,letterSpacing:"-0.055em",color:"#3B0A4A",margin:"0 0 20px"},
   onboardingBody:{fontSize:"clamp(14px,3.7vw,16px)",lineHeight:1.55,fontWeight:500,color:"#75677A",margin:0},
   onboardingMascotWrap:{flex:"1 1 260px",minHeight:220,width:"min(100%,410px)",display:"flex",alignItems:"flex-end",justifyContent:"center",margin:"18px 0 8px",overflow:"hidden"},
   onboardingMascot:{display:"block",width:"min(100%,390px)",height:"100%",maxHeight:390,objectFit:"contain",objectPosition:"center bottom",mixBlendMode:"multiply"},
-  onboardingNextButton:{flex:"0 0 auto",width:"100%",maxWidth:410,minHeight:56,padding:"0 21px",border:0,borderRadius:16,background:"linear-gradient(135deg,#5B1B6B,#7C3E8E)",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",gap:10,fontSize:17,fontWeight:800,letterSpacing:"0.01em",cursor:"pointer",boxShadow:"0 10px 24px rgba(91,27,107,.2)",WebkitTapHighlightColor:"transparent"},
+  onboardingNextButton:{flex:"0 0 auto",width:"100%",maxWidth:410,minHeight:56,padding:"0 21px",border:0,borderRadius:16,background:"var(--lm-onboarding-accent)",color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",gap:10,fontSize:17,fontWeight:750,cursor:"pointer",WebkitTapHighlightColor:"transparent"},
   onboardingNextButtonDisabled:{background:"#E8DEE9",color:"#9A8D9D",cursor:"not-allowed",boxShadow:"none"},
   onboardingActions:{width:"100%",maxWidth:410,display:"flex",alignItems:"stretch",gap:10,marginTop:16},
   onboardingBackButton:{flex:"0 0 clamp(88px,27vw,116px)",minHeight:56,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"0 16px",border:"1.5px solid #D9C7DE",borderRadius:16,background:"#fff",color:"#5B1B6B",fontSize:15,fontWeight:800,cursor:"pointer",WebkitTapHighlightColor:"transparent"},

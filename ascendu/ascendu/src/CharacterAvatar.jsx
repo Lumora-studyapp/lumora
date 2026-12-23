@@ -111,7 +111,7 @@ export function CharacterPortrait({skinId,value,size=72}){
   return <CharacterFullBody skinId={id} value={{...value,model}} stage={id.startsWith('lumora-scholar-')?0:4} portrait style={{width:size,height:size,borderRadius:'50%'}}/>;
 }
 
-export function CharacterEditor({initialValue,initialSkinId,ownedSkins=[],onSave,onBack,title='Make your character'}){
+export function CharacterEditor({initialValue,initialSkinId,ownedSkins=[],onSave,onBack,title='Make your character',onboarding=false}){
   const [value,setValue]=useState(()=>normalizeCharacter({...initialValue,...(initialSkinId==='lumora-scholar-woman'?{model:'woman'}:initialSkinId==='lumora-scholar-man'?{model:'man'}:{})}));
   const choices=TREE_SKINS.filter(skin=>skin.characterImage&&(skin.id.startsWith('lumora-scholar-')||ownedSkins.includes(skin.id)));
   const [selectedId,setSelectedId]=useState(()=>choices.some(skin=>skin.id===initialSkinId)?initialSkinId:'lumora-scholar-'+normalizeCharacter(initialValue).model);
@@ -129,10 +129,10 @@ export function CharacterEditor({initialValue,initialSkinId,ownedSkins=[],onSave
     try{await onSave(value,selectedId);}catch(e){setError(e.message||'Could not save your character. Please try again.');}
     finally{setSaving(false);}
   };
-  return <main style={{minHeight:'100dvh',display:'grid',placeItems:'center',background:'linear-gradient(145deg,#F9F4FC,#EDE1F4)',padding:18,boxSizing:'border-box',color:'#34203D'}}>
+  return <main className={onboarding?'lm-character-setup':undefined} style={{minHeight:'100dvh',display:'grid',placeItems:'center',background:onboarding?'var(--lm-onboarding-paper)':'linear-gradient(145deg,#F9F4FC,#EDE1F4)',padding:18,boxSizing:'border-box',color:'#34203D'}}>
     <section style={{boxSizing:'border-box',width:'min(100%,440px)',maxHeight:'calc(100dvh - 36px)',overflowY:'auto',background:'#FFFCFF',border:'1px solid #E9DDEA',borderRadius:24,padding:22,boxShadow:'0 18px 48px #50305A22'}}>
       <h1 style={{fontSize:25,margin:'0 0 5px'}}>{title}</h1>
-      <p style={{fontSize:13,color:'#756B7B',margin:'0 0 12px'}}>Your character, your profile.</p>
+      {!onboarding&&<p style={{fontSize:13,color:'#756B7B',margin:'0 0 12px'}}>Your character, your profile.</p>}
       <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 100px',gap:6,alignItems:'center',height:'min(38dvh,300px)',padding:10,background:PORTRAIT_BACKGROUND,borderRadius:20,marginBottom:16}}>
         <div style={{height:'100%',minHeight:0,display:'flex',alignItems:'center',justifyContent:'center'}}><CharacterFullBody skinId={selectedId} value={value} stage={scholar?0:4} style={{height:'100%',width:'100%'}}/></div>
         <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:9}}><CharacterPortrait skinId={selectedId} value={value} size={100}/><span style={{fontSize:11,fontWeight:650,color:'#695471'}}>Profile picture</span></div>
