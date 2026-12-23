@@ -9,7 +9,6 @@ const obstacleTips = [
   "Give each session a regular place in your week.",
   "Make fewer, longer blocks when your schedule allows.",
 ];
-const countSessions = count => `${count} ${count===1?"session":"sessions"}`;
 const clockTime = minutes => {
   const hours = Math.floor(minutes/60);
   const remainder = minutes%60;
@@ -36,21 +35,6 @@ function StudyNumber({value}) {
   </span>;
 }
 
-function WeekPreview({plan}) {
-  return <section className="lm-study-week" aria-label="Suggested week">
-    <div className="lm-study-week-heading">
-      <h2>A week of study</h2>
-      <span>{countSessions(plan.sessions)}</span>
-    </div>
-    <ol className="lm-study-sessions">
-      {plan.sessionMinutes.map((minutes,index)=><li key={index}>
-        <span>{index===0 ? "First session" : `Session ${index+1}`}</span>
-        <strong>{clockTime(minutes)}</strong>
-      </li>)}
-    </ol>
-  </section>;
-}
-
 export function StudyObstacle({initialValue,onBack,onNext}) {
   const [choice,setChoice]=useState(studyObstacles.includes(initialValue)?initialValue:studyObstacles[2]);
   return <Page title="What gets in the way of studying?" onBack={onBack} action="Continue" onNext={()=>onNext(choice)}>
@@ -65,38 +49,44 @@ export function StudyObstacle({initialValue,onBack,onNext}) {
 
 export function StudyTime({answers,onBack,onNext}) {
   const [minutes,setMinutes]=useState(()=>getWeeklyMinutes(answers));
-  const plan=getStudyPlan({...answers,weeklyMinutes:minutes});
   const maximum=getWeeklyMinutes(answers)>240?2400:240;
-  return <Page title="How much time can you make for study?" onBack={onBack} action="Continue" onNext={()=>onNext(minutes)}>
-    <div className="lm-study-time">
-      <div className="lm-study-readout" aria-hidden="true"><StudyNumber value={minutes}/><span>min per week</span></div>
-      <SwipeRuler className="lm-study-ruler" min={15} max={maximum} step={15}
-        value={minutes} label="Weekly study time" valueText={`${clockTime(minutes)} per week`} onChange={setMinutes}
-        labelTick={tick=>tick===15||tick%60===0 ? clockTime(tick) : null}/>
-      <p className="lm-study-ruler-hint">Swipe or tap to adjust.</p>
-    </div>
-    <WeekPreview plan={plan}/>
-  </Page>;
+  const hours=minutes/60;
+  return <main className="lm-age-screen" aria-labelledby="lm-weekly-time-title">
+    <form className="lm-age-form" onSubmit={event=>{event.preventDefault();onNext(minutes);}}>
+      <header>
+        <button type="button" className="lm-picker-back" onClick={onBack}>Back</button>
+        <h1 id="lm-weekly-time-title">How much time can you make for study?</h1>
+      </header>
+      <div className="lm-age-picker">
+        <div className="lm-age-readout" aria-hidden="true">
+          <strong>{hours}</strong>
+          <span>{hours===1?"hour":"hours"} per week</span>
+        </div>
+        <SwipeRuler className="lm-age-ruler" min={15} max={maximum} step={15}
+          value={minutes} label="Weekly study time" valueText={`${clockTime(minutes)} per week`} onChange={setMinutes}
+          labelTick={tick=>tick===15||tick%60===0||tick===maximum ? `${tick/60} h` : null}/>
+      </div>
+      <div className="lm-age-note"><p>Swipe or tap the ruler to adjust.</p></div>
+      <footer><button className="lm-age-continue" type="submit">Continue</button></footer>
+    </form>
+  </main>;
 }
 
 export function StudyPlan({answers,onBack,onTime,onNext,isReplay}) {
   const plan=getStudyPlan(answers);
-  const fourWeekMinutes=plan.weeklyMinutes*4;
-  const hours=fourWeekMinutes/60;
-  const inHours=Number.isInteger(hours);
-  const unit=inHours ? (hours===1?"hour":"hours") : "minutes";
+  const hours=Number((plan.weeklyMinutes*4/60).toFixed(2));
   return <Page title="Your first four weeks" onBack={onBack} action={isReplay?"Finish preview":"Use this plan"} onNext={()=>onNext(plan)}>
     <div className="lm-study-plan-hero">
+      <div className="lm-study-plan-projection">
+        <p className="lm-study-total"><StudyNumber value={hours}/></p>
+        <p className="lm-study-total-unit">{hours===1?"hour":"hours"} of study</p>
+        <p className="lm-study-basis">At {clockTime(plan.weeklyMinutes)} a week.</p>
+      </div>
       <picture aria-hidden="true">
         <source media="(min-width: 530px)" srcSet="/backgrounds/study-corner.webp"/>
         <img src="/backgrounds/study-corner-mobile.webp" alt=""/>
       </picture>
-      <div className="lm-study-plan-projection">
-        <p className="lm-study-total"><StudyNumber value={inHours?hours:fourWeekMinutes}/> <strong>{unit} of study</strong></p>
-        <p className="lm-study-basis">At {clockTime(plan.weeklyMinutes)} a week.</p>
-      </div>
     </div>
-    <WeekPreview plan={plan}/>
     <div className="lm-study-edit"><button type="button" onClick={onTime}>Edit study time</button></div>
   </Page>;
 }

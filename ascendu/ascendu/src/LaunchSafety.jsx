@@ -25,11 +25,10 @@ export async function launchCall(name, data = {}) {
   }
 }
 
-export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
-  const [age, setAge] = useState(null);
+export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=null, initialError="", motionDisabled }) {
+  const [age, setAge] = useState(initialAge);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [muted, setMuted] = useState(false);
+  const [error, setError] = useState(initialError);
   const [sounds] = useState(createSoundEffects);
   const submitting = useRef(false);
   useEffect(() => () => sounds.close(), [sounds]);
@@ -37,6 +36,7 @@ export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
   async function submit(event) {
     event.preventDefault();
     if (age === null || submitting.current) return;
+    if (onContinue) { onContinue(age); return; }
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -55,11 +55,12 @@ export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
   return <main className="lm-age-screen" data-motion={motionDisabled?"off":"on"}>
     <form className="lm-age-form" onSubmit={submit} aria-labelledby="lumora-age-title">
       <header>
+        {onBack&&<button type="button" className="lm-picker-back" onClick={onBack}>Back</button>}
         <h1 id="lumora-age-title">How old are you?</h1>
         <p>Lumora uses your age to check eligibility and saves only the results.</p>
       </header>
       <AgeRuler age={age} disabled={busy} onChange={next=>{setAge(next);setError("");}}
-        onStart={()=>{if(!muted)sounds.unlock();}} onTick={()=>{if(!muted)sounds.tick();}}/>
+        onStart={()=>sounds.unlock()} onTick={()=>sounds.tick()}/>
       <div className="lm-age-note">{error
         ? <p role="alert">{error}</p>
         : age===null&&<p>Swipe or tap the ruler to select your age.</p>}
@@ -68,10 +69,6 @@ export function OnboardingAgeStep({ onVerified, onSignOut, motionDisabled }) {
         <button type="submit" className="lm-age-continue" disabled={age===null||busy} aria-busy={busy}>
           {busy?"Checking…":"Continue"}
         </button>
-        <div className="lm-age-actions">
-          <button type="button" aria-pressed={!muted} onClick={()=>{sounds.stop();setMuted(value=>!value);}}>Sound {muted?"off":"on"}</button>
-          <button type="button" disabled={busy} onClick={onSignOut}>Sign out</button>
-        </div>
         <nav className="lm-age-actions" aria-label="Account options">
           <a href={privacyPath()}>Privacy policy</a>
           <a href={deletionPath()}>Delete account</a>

@@ -119,6 +119,17 @@
 .lm-age-note { min-height: 2.9em; margin-block: 14px 8px; font-size: 14px; }
 .lm-age-note p[role="alert"] { color: #ffd0c5; }
 .lm-age-form footer { margin-top: auto; }
+.lm-picker-back {
+  min-height: 44px;
+  padding: 0 8px;
+  margin-inline-start: -8px;
+  border: 0;
+  background: transparent;
+  color: #f0ce94;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
 .lm-age-continue {
   width: 100%;
   min-height: 50px;
@@ -132,7 +143,7 @@
 }
 .lm-age-continue:disabled { opacity: .55; cursor: default; }
 .lm-age-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 18px; }
-.lm-age-actions :is(a,button) {
+.lm-age-actions a {
   display: inline-flex;
   align-items: center;
   padding: 0;

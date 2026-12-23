@@ -9347,6 +9347,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [onboardingStep,setOnboardingStep]=useState(()=>
     !lsRaw(LS_USER,lsRaw("ascendu_username",""))&&lsRaw(LS_ONBOARDING_COMPLETE,"")!=="1"?1:0
   );
+  const onboardingAgeDraft=useRef(null);
+  const [ageVerificationError,setAgeVerificationError]=useState("");
   const onboardingStepRef=useRef(onboardingStep);
   onboardingStepRef.current=onboardingStep;
   const acceptedStudyPlan=useRef(lsGet(LS_ACCEPTED_STUDY_PLAN,null));
@@ -9587,7 +9589,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setNeedsOnboardingAge(false);
       setRedirectSocialUser(null);
       try{
-        const account=await accountRequest(firebaseUser,"status");
+        let account=await accountRequest(firebaseUser,"status");
+        if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
+        const age=onboardingStepRef.current===9?onboardingAgeDraft.current:null;
+        if(!account.eligible&&age!==null){
+          try{
+            await accountRequest(firebaseUser,"confirmAge",{age});
+            account=await accountRequest(firebaseUser,"status");
+          }catch(error){
+            if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
+            setAgeVerificationError(error.message);
+          }
+        }
         if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
         if(isIOSWebView&&(!account.eligible||!account.username))lsRemove(studyProfileKey(firebaseUser.uid));
         if(!account.eligible){
@@ -9595,6 +9608,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           scopeStudyTimer("");
           setUser(null);setNeedsOnboardingAge(true);setAccountHydrationError("");return;
         }
+        onboardingAgeDraft.current=null;
+        setAgeVerificationError("");
         if(account.username){
           completeSignInMethod(firebaseUser.uid);
           const canonical=canonUsername(account.username);
@@ -9643,7 +9658,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const pageBackground=needsOnboardingAge?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
+    const pageBackground=needsOnboardingAge||onboardingStep===4||onboardingStep===8?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme","light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
@@ -11316,26 +11331,32 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     {showComplete&&<p role="status">{fmtMins(showComplete.secs)} saved on this iPhone</p>}<button onClick={startSession} disabled={loading}>Start session</button><button type="button" onClick={()=>setShowSessions(true)}>My Sessions</button>
     {showSessions&&<MySessionsPanel user={user} history={[]} queueRows={queueRows} subjects={subjects} onClose={()=>setShowSessions(false)}/>}
     <p role="status">{toast}</p>{nativeNotificationsAvailable&&<button type="button" onClick={()=>setShowNotificationSettings(true)}>Notifications</button>}<button onClick={()=>requestSignOut(handleLogout)}>Sign out</button>{signOutConfirmation}</main>;
-  if(needsOnboardingAge)return <><OnboardingAgeStep onVerified={()=>{setNeedsOnboardingAge(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
-    onSignOut={requestAuthSignOut} motionDisabled={onboardingMotionDisabled}/>{signOutConfirmation}</>;
+  if(needsOnboardingAge)return <OnboardingAgeStep
+    initialAge={onboardingStep===9?onboardingAgeDraft.current:null} initialError={ageVerificationError}
+    onVerified={()=>{setNeedsOnboardingAge(false);setAuthReady(false);setAuthHydrationAttempt(attempt=>attempt+1);}}
+    motionDisabled={onboardingMotionDisabled}/>;
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
+  const replayingOnboarding=Boolean(user&&onboardingReplayRef.current);
+  const onboardingSteps=replayingOnboarding?[1,2,4,6,7]:[1,2,4,6,7,8,9];
+  const onboardingPosition=onboardingSteps.indexOf(onboardingStep)+1;
+  const showingRuler=onboardingStep===4||onboardingStep===8;
   if(onboardingStep)return (
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={Boolean(user&&onboardingReplayRef.current)} data-account={onboardingStep===8&&!user} data-study-setup={onboardingStep<8}>
+      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={replayingOnboarding} data-account={onboardingStep===9&&!user} data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
         {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
         </button>}
         <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
-          aria-valuemin={0} aria-valuemax={6} aria-valuenow={[1,2,4,6,7,8].indexOf(onboardingStep)+1}
-          aria-valuetext={`Step ${[1,2,4,6,7,8].indexOf(onboardingStep)+1} of 6`}>
-          {[1,2,4,6,7,8].map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
+          aria-valuemin={0} aria-valuemax={onboardingSteps.length} aria-valuenow={onboardingPosition}
+          aria-valuetext={`Step ${onboardingPosition} of ${onboardingSteps.length}`}>
+          {onboardingSteps.map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
         </div>
       </div>
-      <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8}>
+      <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
         ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>setOnboardingStep(0)}/>
@@ -11369,7 +11390,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               acceptedStudyPlan.current=plan;lsSet(LS_ACCEPTED_STUDY_PLAN,plan);
               navigateOnboarding(8);
             }}/>
-        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(7)}
+        : onboardingStep===8
+        ? <OnboardingAgeStep initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(7)}
+            onContinue={age=>{onboardingAgeDraft.current=age;navigateOnboarding(9);}}
+            motionDisabled={onboardingMotionDisabled}/>
+        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(8)}
             onDone={async()=>{
               if(onboardingReplayRef.current)await fbSavePrefs(user,{onboardingAnswers});
               onboardingReplayRef.current=false;
