@@ -4,11 +4,12 @@ import SlideOut from './SlideOut.jsx';
 import {customerHasPremium} from './monetizationBilling.js';
 import './premium.css';
 
-export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding=false}) {
-  const [selected,setSelected] = useState('yearly');
+export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding=false, lead}) {
+  const [selected,setSelected] = useState(onboarding ? 'monthly' : 'yearly');
   const [action,setAction] = useState('');
   const plans = [...billing.plans].sort((first,second)=>Number(second.id==='yearly')-Number(first.id==='yearly'));
   const activePlan = plans.find(plan=>plan.id===selected) || plans[0];
+  const trial = activePlan?.offers?.[0]?.free ? activePlan.offers[0] : null;
   const web = billing.config?.platform === 'web';
   const ios = billing.config?.platform === 'ios';
   let storeSettings = ios ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions?package=com.lumora.app';
@@ -49,6 +50,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
           ? <button className="lumora-premium-back" type="button" disabled={dismissDisabled} onClick={dismiss}>Back</button>
           : <DialogCloseButton aria-label="Close subscriptions" disabled={dismissDisabled} onClick={dismiss}/>}
         {canGoBack&&<span>Subscriptions</span>}
+        {onboarding&&<progress className="lm-end-progress" aria-label="Onboarding" max={21} value={20}/>}
       </header>
       <div className="lumora-premium-body">
         <picture className="lumora-premium-art" aria-hidden="true">
@@ -58,10 +60,10 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         <div className="lumora-premium-hero">
           <h2 id="lumora-premium-title">Lumora Premium</h2>
           {!billing.premium&&(onboarding
-            ? <p className="lumora-premium-intro">Study ad-free with unlimited Focus sessions and unlimited study groups of up to 100 members each.</p>
+            ? <p className="lumora-premium-intro">{lead || 'Study ad-free, go beyond three hours per Focus session and join unlimited groups of up to 100 members.'}</p>
             : <ul className="lumora-premium-benefits">
               <li>Ad-free study</li>
-              <li>Unlimited Focus sessions</li>
+              <li>Focus beyond three hours per session</li>
               <li>Unlimited study groups with up to 100 members each</li>
             </ul>)}
         </div>
@@ -80,8 +82,8 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
           </div> : plans.length>0&&<div className="lumora-premium-plans" role="group" aria-label="Subscription plans">
             {plans.map(plan=><button key={plan.id} type="button" className={'lumora-premium-plan'+(activePlan?.id===plan.id?' is-selected':'')}
               aria-pressed={activePlan?.id===plan.id} onClick={()=>setSelected(plan.id)} disabled={busy}>
-              <span><strong>{plan.id==='yearly'?'Yearly':plan.name}</strong></span>
-              <span className="lumora-premium-price">{plan.pkg.product.priceString}<small> / {plan.period}</small></span>
+              <span><strong>{plan.id==='yearly'?'Yearly':plan.name}</strong>{plan.offers?.[0]?.free && <small> · {plan.offers[0].duration} free</small>}</span>
+              <span className="lumora-premium-price">{plan.price}<small> / {plan.period}</small></span>
               <span className="lumora-premium-plan-check" aria-hidden="true">{activePlan?.id===plan.id?'✓':''}</span>
             </button>)}
           </div>}
@@ -93,10 +95,15 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
               offerUnavailable?<p className="lumora-premium-note">Subscriptions are temporarily unavailable. Reopen Subscriptions to try again.</p>:null}
           </div>
           {(activePlan||loadingPlans)&&<div className="lumora-premium-checkout">
+            {activePlan?.offers?.length > 0 && <p role="status" className="lumora-premium-note">
+              {activePlan.offers.map((offer,index)=>offer.free ? 'Free for '+offer.duration+(index===0?' (nothing due today)':'') :
+                offer.price+(offer.cycles>1?' per billing cycle':'')+' for '+offer.duration).join(', then ')}.
+              {' '}Then {activePlan.price} per {activePlan.period} until cancelled.
+            </p>}
             <button className="lumora-premium-primary" type="button" disabled={!canBuy||busy}
               aria-busy={purchasing} onClick={()=>run('purchase',()=>billing.buy(activePlan))}>
               {purchasing ? <span className="lumora-premium-pending"><i aria-hidden="true"/>Contacting store…</span>
-                : activePlan ? `Subscribe · ${activePlan.pkg.product.priceString} / ${activePlan.period}` : 'Continue'}
+                : trial ? 'Start free trial' : activePlan ? `Subscribe · ${activePlan.price} / ${activePlan.period}` : 'Continue'}
             </button>
             <p className="lumora-premium-note">Charged to your store account. Renews automatically unless cancelled at least 24 hours before the period ends. Manage or cancel in store settings.</p>
           </div>}
@@ -110,7 +117,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
           {billing.message&&<p className="lumora-premium-message">{billing.message}</p>}
         </div>
         {onboarding&&<button type="button" className="lumora-premium-skip" disabled={dismissDisabled} onClick={dismiss}>
-          {billing.premium?'Continue to Focus':'Keep using Lumora free'}
+          {billing.premium?'Continue to Focus':'Continue free'}
         </button>}
         {(billing.nativeStore||(!onboarding&&billing.adsPrivacyAvailable))&&<div className="lumora-premium-links">
           {billing.nativeStore&&<button type="button" disabled={busy} onClick={()=>run('restore',billing.restore)}>Restore purchases</button>}

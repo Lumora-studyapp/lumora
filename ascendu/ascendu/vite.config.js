@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -235,10 +236,24 @@ function copyReleaseAssets() {
   return {
     name: 'lumora-release-assets',
     apply: 'build',
-    writeBundle({ dir }) {
+    writeBundle({ dir }, bundle) {
       const sourceDir = realpathSync(PUBLIC_ROOT)
       const unusedImages = path.join(sourceDir, 'Unused images')
       cpSync(sourceDir, dir, { recursive: true, filter: source => source !== unusedImages })
+      const shell = [
+        '/', '/index.html', '/apple-touch-icon.png', '/manifest.json', '/favicon-32.png', '/favicon-48.png', ...Object.keys(bundle).filter(name=>name.startsWith('assets/')).map(name=>'/'+name),
+        '/Logo/Lumora default logo.png', '/backgrounds/study-corner-mobile.webp',
+        '/Images/Lumora Scholar Woman (1) - First Day.webp', '/Images/Lumora Scholar Man (1) - First Day.webp',
+        ...['sounds','mascot'].flatMap(folder=>readdirSync(path.join(sourceDir,folder))
+          .filter(name=>/\.(webp|mp3|wav)$/.test(name)).map(name=>'/'+folder+'/'+name)),
+      ]
+      const worker = readFileSync(path.join(PROJECT_ROOT,'src/offlineWorker.js'),'utf8')
+      const fingerprint = createHash('sha256').update(worker).update(JSON.stringify(shell))
+      for (const asset of shell) {
+        if (asset !== '/' && !asset.startsWith('/assets/')) fingerprint.update(readFileSync(path.join(dir,asset)))
+      }
+      const buildId = fingerprint.digest('hex').slice(0, 16)
+      writeFileSync(path.join(dir,'offline.js'), 'self.buildId='+JSON.stringify(buildId)+';self.shell='+JSON.stringify(shell)+';\n'+worker)
       const publisher = process.env.LUMORA_ADMOB_PUBLISHER_ID?.trim()
       if (publisher) {
         if (!/^pub-\d{16}$/.test(publisher) || publisher === 'pub-3940256099942544') throw new Error('Set the actual AdMob publisher ID for app-ads.txt.')

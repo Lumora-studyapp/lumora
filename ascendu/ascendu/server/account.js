@@ -35,12 +35,13 @@ export async function resolveAccount(db, identity, input) {
     if (mappings.size > 1 || (state.get('username') && state.get('username') !== username)) {
       throw new AccountError(409, 'Your profile needs review. Contact Lumora support before changing your username.');
     }
-    if (username || action === 'status') return { ok: true, eligible: true, username };
+    if (action === 'status') return { ok: true, eligible: true, username };
+    if (username) return { ok: true, eligible: true, username, alreadyRegistered: true };
     const ref = names.doc(requested);
     const reserved = await tx.getAll(ref, db.collection('prefs').doc(requested), db.collection('history').doc(requested), db.collection('study_profiles').doc(requested));
     if (reserved.some(doc => doc.exists)) throw new AccountError(409, 'That username is unavailable. Choose another.');
     tx.create(ref, { uid, email: email ?? null, displayName: requested, createdAt: Date.now(), authVersion: 3 });
-    tx.set(account, { username: requested }, { merge: true });
+    tx.set(account, { username: requested, welcomeAvailable: true }, { merge: true });
     return { ok: true, eligible: true, username: requested };
   });
 }

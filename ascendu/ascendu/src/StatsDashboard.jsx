@@ -27,7 +27,7 @@ export default function StatsPage({user,initialHistory,...props}) {
   </>;
 }
 
-export function StatsDashboard({user,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,now=Date.now()}) {
+export function StatsDashboard({user,plan,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,now=Date.now()}) {
   const [view,setView]=useState('overview'),[period,setPeriod]=useState('week');
   const [monthOffset,setMonthOffset]=useState(0),[selected,setSelected]=useState(null);
   const sessions=useMemo(()=>cleanSessions(history,now),[history,now]);
@@ -42,7 +42,7 @@ export function StatsDashboard({user,history=[],subjects=[],targets={},milestone
   const next=milestones.find(stage=>records.total<stage.max*3600);
   const completed=milestones.filter(stage=>Number.isFinite(stage.max)&&records.total>=stage.max*3600);
   const progress=next?Math.max(0,Math.min(100,(records.total/3600-next.min)/(next.max-next.min)*100)):100;
-  const suggestions=studySuggestions(sessions,subjects,targets,now);
+  const suggestions=studySuggestions(sessions,subjects,targets,now,plan);
   const subjectName=id=>subjects.find(s=>s.id===id)?.label||'Archived subject';
   return <div className="sg-stats-dashboard">
     <header className="sg-stats-page-heading"><h1>Your progress</h1></header>

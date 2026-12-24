@@ -42,12 +42,20 @@ function badgeRewards(history, prefs, zone, now = new Date()) {
 function createLaunchEconomy(db) {
   return {
     updateLaunchWallet: onCall(async request => db.runTransaction(async tx => {
-      const { uid, username } = await launchIdentity(db, request, false, tx);
+      const { uid, username, account } = await launchIdentity(db, request, false, tx);
       const { action, type, id, index, expectedTier, timeZone, amount } = request.data || {};
       const ref = db.collection("prefs").doc(username);
       const prefs = (await tx.get(ref)).data() || {};
       const coins = Number(prefs.coins) || 0;
       const save = patch => tx.set(ref, { ...patch, ownerUid: uid }, { merge: true });
+
+      if (action === "welcome") {
+        if (account.welcomeAvailable !== true) return {ok:true, alreadyClaimed:true, coinBalance:coins};
+        if (prefs.studyPlan?.version !== 1) return {ok:false, reason:"missing-plan"};
+        tx.update(db.collection("launch_accounts").doc(uid), {welcomeAvailable:false});
+        save({coins:coins+10});
+        return {ok:true, coinBalance:coins+10, reward:10};
+      }
 
       if (action === "purchase") {
         const field = Object.hasOwn(ownedField, type) ? ownedField[type] : "";

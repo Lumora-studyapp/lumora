@@ -1,0 +1,801 @@
+.lm-journey,
+.lm-week {
+  --ink: #361c40;
+  --accent: #632477;
+  --line: #ded1e5;
+  --lm-ruler-line: #e1d5e5;
+  --lm-ruler-tick: #ae97b6;
+  --lm-ruler-label: #614569;
+  --lm-ruler-major: #81568e;
+  --lm-ruler-marker: var(--accent);
+  color: var(--ink);
+  font-family: inherit;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.lm-journey *,
+.lm-week * {
+  box-sizing: border-box;
+}
+.lm-journey {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #faf7fc;
+  overflow: auto;
+  z-index: 200;
+  min-height: 0;
+  padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.lm-journey > header,
+.lm-journey > footer,
+.lm-step {
+  width: min(100%, 442px);
+  flex: none;
+}
+.lm-journey > header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-height: 48px;
+}
+.lm-journey [role='progressbar'] {
+  flex: 1;
+  height: 7px;
+  border-radius: 7px;
+  background: #e9dfed;
+  overflow: hidden;
+}
+.lm-journey [role='progressbar'] i {
+  display: block;
+  height: 100%;
+  background: #804093;
+  border-radius: 7px;
+  transition: width 0.26s ease;
+}
+.lm-journey button,
+.lm-week button,
+.lm-journey input:not([type='range']),
+.lm-journey select,
+.lm-week input,
+.lm-week select {
+  appearance: auto;
+  color: var(--ink);
+  font: inherit;
+  min-height: 46px;
+  padding: 10px 15px;
+  border-radius: 12px;
+  background: white;
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.lm-journey button,
+.lm-week button {
+  cursor: pointer;
+  font-weight: 650;
+  transition:
+    transform 0.15s,
+    background 0.16s;
+}
+.lm-journey button:active,
+.lm-week button:active {
+  transform: scale(0.976);
+}
+.lm-journey button:disabled,
+.lm-week button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lm-journey button:focus-visible,
+.lm-week button:focus-visible {
+  outline: 3px solid #986a2d;
+  outline-offset: 3px;
+}
+.lm-journey > header button,
+.lm-journey > footer button:not(.lm-primary) {
+  border: none;
+  background: none;
+  padding: 6px;
+  color: #684b71;
+  min-width: 44px;
+  font-size: 15px;
+}
+.lm-journey > header button[aria-label='Back'] {
+  font: 32px/1 sans-serif;
+}
+.lm-journey > header .lm-signin,
+button.lm-signin {
+  min-height: 44px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: #66616b;
+  font: 500 13px/1.4 system-ui, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lm-step {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  gap: 18px;
+  text-align: center;
+  margin: auto 0;
+  padding: 22px 0;
+  animation: lm-slide-in 0.28s cubic-bezier(0.2, 0.65, 0.25, 1);
+}
+.lm-step > * {
+  flex-shrink: 0;
+}
+.lm-step button:focus-visible {
+  outline-offset: -4px;
+}
+.lm-step[data-back='true'] {
+  --direction: -18px;
+}
+.lm-step h1,
+.lm-step h2,
+.lm-week h2 {
+  font-size: clamp(27px, 6.9vw, 35px);
+  letter-spacing: -0.045em;
+  line-height: 1.11;
+  margin: 0;
+  text-wrap: balance;
+  outline: none;
+}
+.lm-step h2,
+.lm-week h2 {
+  font-size: 21px;
+}
+.lm-step p,
+.lm-week p {
+  font-size: 16px;
+  line-height: 1.48;
+  color: #674f6e;
+  margin: 0;
+  text-wrap: pretty;
+}
+.lm-step > canvas,
+.lm-demo-win canvas {
+  align-self: center;
+  animation: lm-breathe 4s ease-in-out infinite;
+}
+.lm-step > input {
+  width: 100%;
+  padding: 17px !important;
+}
+.lm-step > label,
+.lm-week label,
+.lm-step dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 600;
+  flex-wrap: wrap;
+}
+.lm-step dl {
+  margin: 0;
+}
+.lm-step dl div {
+  border-bottom: 1px solid var(--line);
+}
+.lm-step dd {
+  margin: 0;
+  font-weight: 400;
+}
+.lm-step input,
+.lm-week input {
+  accent-color: var(--accent);
+}
+.lm-step input[type='checkbox'],
+.lm-week input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+}
+.lm-step input[type='range'] {
+  width: 55%;
+  min-height: 44px;
+}
+.lm-journey > footer {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+}
+.lm-journey button.lm-primary {
+  width: 100%;
+  background: var(--accent);
+  color: white;
+  font-size: 17px;
+  font-weight: 700;
+  min-height: 55px;
+  border: 0;
+  border-bottom: 3px solid #451755;
+  border-radius: 15px;
+}
+.lm-journey button.lm-primary:active {
+  transform: translateY(2px);
+  border-bottom-color: transparent;
+}
+.lm-guide {
+  display: block;
+  margin: 0 auto;
+  width: min(100%, 240px);
+  height: clamp(118px, 22dvh, 220px);
+  object-fit: contain;
+  animation:
+    lm-enter 0.32s ease-out,
+    lm-breathe 4.5s 0.32s ease-in-out infinite;
+}
+.lm-wordmark {
+  font-size: 24px;
+  letter-spacing: -0.055em;
+  font-weight: 800;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.lm-wordmark img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.lm-s1 .lm-guide {
+  width: min(100%, 350px);
+  height: clamp(180px, 38dvh, 360px);
+}
+.lm-s1 h1 {
+  font-size: clamp(34px, 8vw, 44px);
+  max-width: 350px;
+  align-self: center;
+}
+.lm-s1 p {
+  max-width: 320px;
+  align-self: center;
+}
+.lm-options {
+  display: grid;
+  gap: 9px;
+}
+.lm-options button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  min-height: 54px;
+  animation: lm-enter 0.24s calc(var(--i) * 28ms) both;
+}
+.lm-options i {
+  border-radius: 50%;
+  height: 22px;
+  flex: 0 0 22px;
+  display: grid;
+  place-content: center;
+  font: 600 14px sans-serif;
+  border: 1px solid #cab6d2;
+}
+.lm-journey button[aria-pressed='true'],
+.lm-week button[aria-pressed='true'] {
+  background: #f1e5f5;
+  border-color: #814b93;
+  color: #4b145c;
+}
+.lm-options button[aria-pressed='true'] i {
+  background: var(--accent);
+  color: #fff;
+  animation: lm-check 0.23s cubic-bezier(0.16, 0.84, 0.33, 1.3);
+}
+.lm-days,
+.lm-custom,
+.lm-pair {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.lm-days button {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.lm-custom input {
+  flex: 1;
+}
+.lm-pair button {
+  flex: 1 1 40%;
+  padding: 10px;
+}
+.lm-pair button[aria-pressed='true'] canvas {
+  animation: lm-check 0.35s ease-out;
+}
+.lm-goal {
+  display: grid;
+  gap: 22px;
+  text-align: center;
+}
+.lm-goal strong,
+.lm-clock,
+.lm-preview strong {
+  font-size: 48px;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.lm-goal small {
+  font-size: 24px;
+}
+.lm-graph,
+.lm-week,
+.lm-week form {
+  display: grid;
+  gap: 15px;
+}
+.lm-bars {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  padding: 28px 0;
+}
+.lm-bars div {
+  width: 9%;
+  height: 142px;
+  background: #eee6f1;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  line-height: 0;
+  font-size: 0;
+}
+.lm-bars i {
+  display: block;
+  background: #884d9a;
+  border-radius: 9px;
+  animation: lm-rise 0.55s calc(var(--i) * 35ms) both;
+  transform-origin: bottom;
+  transition: height 0.3s;
+}
+.lm-totals {
+  display: flex;
+  justify-content: space-around;
+  font-size: 13px;
+}
+.lm-totals b {
+  display: block;
+  font-size: 23px;
+}
+.lm-preview {
+  padding: 18px;
+  background:
+    linear-gradient(#ffffffe0, #ffffffcf),
+    url('/backgrounds/study-corner-mobile.webp') center/cover;
+  border-radius: 20px;
+}
+.lm-preview[data-scene='Quiet plum'] {
+  color: white;
+  background: #381e44;
+}
+.lm-preview button {
+  margin: 4px;
+}
+.lm-demo-win {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.lm-burst {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(280px, 100%);
+  aspect-ratio: 1;
+  z-index: 2;
+}
+.lm-board-demo > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 68px;
+  background: white;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  transition: transform 0.45s ease;
+}
+.lm-board-demo strong {
+  margin-right: auto;
+}
+.lm-board-demo > div:last-child {
+  background: #efe4f5;
+}
+.lm-week {
+  background: var(--sg-theme-panel-solid, #fff);
+  padding: 20px;
+  border-radius: 18px;
+  margin: 12px 0;
+  text-align: left;
+}
+.lm-week progress,
+.lm-step progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.lumora-duration-control {
+  width: min(100%, 350px);
+  margin: 0 auto;
+}
+.lumora-duration-control input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--sg-theme-accent, #632477);
+  cursor: pointer;
+  margin: 0;
+}
+.lumora-duration-control div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-top: -6px;
+}
+.lm-sync,
+.lumora-premium-active-mark,
+.lumora-toast,
+.lm-board-items > li,
+.lm-week progress,
+.sg-stats-suggestion {
+  animation: lm-enter 0.28s ease-out;
+}
+.lm-journey[data-still='true'] *,
+.lm-no-motion * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-journey *,
+  .lm-week *,
+  .lumora-premium-active-mark,
+  .lumora-toast,
+  .lm-board-items > li,
+  .sg-stats-suggestion {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@keyframes lm-slide-in {
+  from {
+    opacity: 0.1;
+    transform: translateX(var(--direction, 18px));
+  }
+}
+@keyframes lm-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes lm-check {
+  from {
+    transform: scale(0.9);
+  }
+}
+@keyframes lm-breathe {
+  50% {
+    transform: translateY(-5px) scale(1.01);
+  }
+}
+@keyframes lm-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@media (max-height: 700px) {
+  .lm-step {
+    gap: 12px;
+    padding: 12px 0;
+  }
+  .lm-options button {
+    min-height: 46px;
+  }
+  .lm-s1 .lm-guide {
+    height: 29dvh;
+  }
+}
+
+.lm-goal .lm-days {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.lm-goal .lm-days button {
+  padding-inline: 3px;
+  font-size: 14px;
+}
+.lm-s11 > .lm-days,
+.lm-week form > .lm-days {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.lm-s11 > .lm-days button,
+.lm-week form > .lm-days button {
+  padding-inline: 4px;
+}
+.lm-s13 label:has(input[type='range']) {
+  display: grid;
+  grid-template-columns: 1fr 43%;
+  font-size: 15px;
+}
+.lm-s13 input[type='range'] {
+  width: 100%;
+}
+.lm-bars div {
+  position: relative;
+}
+.lm-bars span {
+  position: absolute;
+  bottom: -14px;
+  font-size: 14px;
+  left: 0;
+  right: 0;
+}
+.lm-preview strong {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 10px;
+  height: 134px;
+  width: 134px;
+  border-radius: 50%;
+  font-size: 34px;
+  position: relative;
+}
+.lm-preview strong:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--progress), #997fa744 0);
+  mask: radial-gradient(closest-side, transparent 91%, black 92%);
+  -webkit-mask: radial-gradient(closest-side, transparent 91%, black 92%);
+}
+.sg-shell[data-quiet='true'] .sg-background-art--focus {
+  background: #ede3f1 !important;
+}
+.sg-shell[data-quiet='true'] .sg-background-art--focus > * {
+  display: none !important;
+}
+.lm-plan-link {
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--sg-theme-text, #46234f);
+  cursor: pointer;
+}
+
+/* Both eyes are anchored to the square waving illustration. */
+.lm-wave {
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.lm-wave > div {
+  position: relative;
+  width: 100%;
+  width: min(100cqh, 100cqw);
+  aspect-ratio: 1;
+}
+.lm-wave img {
+  width: 100%;
+  display: block;
+}
+.lm-wave i {
+  position: absolute;
+  left: 45.9%;
+  top: 15.7%;
+  width: 4.4%;
+  height: 4.2%;
+  border-radius: 50%;
+  background: #d6ab8d;
+  box-shadow: inset 0 -2px #472d2b;
+  transform: rotate(16deg) scaleY(0);
+  animation: lm-blink 5.3s infinite;
+}
+.lm-wave i + i {
+  left: 52%;
+  top: 17.2%;
+}
+@keyframes lm-blink {
+  0%,
+  70%,
+  75%,
+  100% {
+    transform: rotate(16deg) scaleY(0);
+  }
+  72%,
+  73% {
+    transform: rotate(16deg) scaleY(1);
+  }
+}
+.lm-journey > header:not(:has(> button:last-child))::after {
+  content: '';
+  width: 44px;
+}
+.lm-journey[data-scene='Quiet plum'] {
+  background: #381e44;
+  color: white;
+}
+.lm-journey[data-scene='Quiet plum'] p {
+  color: #f5eaf9;
+}
+.lm-journey[data-scene='Study Corner'] {
+  background:
+    linear-gradient(#faf7fcdf, #faf7fce0),
+    url('/backgrounds/study-corner-mobile.webp') center/cover;
+}
+.lm-s19 dl div {
+  animation: lm-enter 0.32s ease-out both;
+}
+.lm-s19 dl div:nth-child(2) {
+  animation-delay: 0.05s;
+}
+.lm-s19 dl div:nth-child(3) {
+  animation-delay: 0.1s;
+}
+.lm-s19 dl div:nth-child(4) {
+  animation-delay: 0.15s;
+}
+.lm-step dl dd {
+  margin: 0;
+  max-width: 65%;
+}
+.lm-days button[aria-pressed='true'],
+.lm-pair button[aria-pressed='true'] {
+  animation: lm-check 0.25s cubic-bezier(0.2, 0.9, 0.35, 1.25);
+}
+.lumora-duration-control input.sg-duration-slider {
+  height: 44px;
+  width: 100%;
+  background-size: 100% 5px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.lm-week {
+  --ink: var(--sg-theme-text, #34223b);
+  --accent: var(--sg-theme-accent, #632477);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  background: var(--sg-theme-panel-solid, #fff);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.lm-week p,
+.lm-week h2 {
+  color: var(--ink);
+}
+.lm-week progress {
+  display: block;
+  appearance: none;
+  height: 8px;
+  border: none;
+  border-radius: 9px;
+  background: #fff9;
+  overflow: hidden;
+}
+.lm-week progress::-webkit-progress-bar {
+  background: transparent;
+}
+.lm-week progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 9px;
+  transition: width 0.32s;
+}
+.lm-week progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.lm-week button.lm-next-block {
+  color: #fff;
+  background: var(--sg-theme-heading, #334c3d);
+  border-color: transparent;
+}
+.lm-week form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lm-week input[type='number'] {
+  width: 82px;
+}
+.lm-week input[type='checkbox'] {
+  min-height: 22px;
+}
+.lm-week label:has([type='checkbox']) {
+  justify-content: start;
+}
+.lm-week button,
+.lm-week input,
+.lm-week select {
+  color: #34223b;
+}
+.lumora-premium-overlay[data-entry='onboarding'] {
+  background: #381e44;
+  --lm-text: #361c40;
+  --lm-muted: #674f6e;
+  --lm-accent-text: #632477;
+  --lm-panel: #faf7fc;
+}
+.lumora-premium-overlay[data-entry='onboarding'] .lumora-premium-primary {
+  background: #632477;
+  border-bottom: 3px solid #451755;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lm-board-message,
+  .sg-stats-empty,
+  .lm-board-empty,
+  .lumora-study-coins > span:last-child {
+    animation: lm-enter 0.25s ease-out;
+  }
+}
+
+.lm-week progress[value]::-webkit-progress-value {
+  transition: width 0.3s ease;
+}
+.sg-challenge-checkpoints [data-complete='true'] {
+  animation: lm-check 0.24s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-challenge-checkpoints [data-complete='true'] {
+    animation: none;
+  }
+}
+@media (max-height: 660px) {
+  .lm-step .lm-demo-win canvas {
+    height: clamp(136px, 37dvh, 234px) !important;
+    width: auto !important;
+  }
+  .lm-pair button canvas {
+    height: clamp(130px, 35dvh, 220px) !important;
+  }
+}
+
+.lm-end-progress {
+  display: block;
+  width: min(100%, 442px);
+  height: 8px;
+  accent-color: #804093;
+  appearance: none;
+  background: #e9dfed;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.lumora-premium-overlay[data-entry='onboarding'] .lumora-premium-header {
+  grid-template-columns: 1fr 1fr 52px;
+}
+.lumora-premium-header > .lm-end-progress {
+  grid-area: 1/1/2/3;
+}
+.lm-end-progress::-webkit-progress-bar {
+  background: transparent;
+}
+.lm-end-progress::-webkit-progress-value {
+  background: #804093;
+  border-radius: 6px;
+}
+.lm-end-progress::-moz-progress-bar {
+  background: #804093;
+}
+.lm-step input,
+.lm-journey button {
+  scroll-margin-block: 90px;
+}

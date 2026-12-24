@@ -19,6 +19,7 @@ export function notificationPreferences(value = {}) {
     ...Object.fromEntries(NOTIFICATION_KINDS.map(([key]) => [key, input[key] === true])),
     tones: normalizeNotificationTones(input.tones),
     liveTimer: input.liveTimer !== false,
+    studyDays: Array.isArray(input.studyDays) ? [...new Set(input.studyDays.filter(d=>Number.isInteger(d)&&d>=0&&d<7))] : [],
     dailyTime: validTime(input.dailyTime, '19:00'),
     streakTime: validTime(input.streakTime, '21:00'),
   };
@@ -87,7 +88,15 @@ export function reminderNotifications(preferences, {studyDates = [], exams = [],
   const reminders = [];
   if (preferences.daily) {
     const [hour, minute] = preferences.dailyTime.split(':').map(Number);
-    reminders.push(alert(16, preferences.dailyTime, 'daily', 'Time to study', 'Ready for a focus session?', {on: {hour, minute, second: 0}}));
+    const selected = preferences.studyDays || [];
+    if (selected.length && selected.length < 7) {
+      selected.forEach((day,index) => {
+        const weekday = (day+1)%7+1;
+        reminders.push(alert(index===0?16:18+index, 'study-'+day, 'daily', 'Time to study', 'Ready for a focus session?', {on:{weekday,hour,minute,second:0}}));
+      });
+    } else {
+      reminders.push(alert(16, preferences.dailyTime, 'daily', 'Time to study', 'Ready for a focus session?', {on: {hour, minute, second: 0}}));
+    }
   }
   if (preferences.streak) {
     const reminder = streakAlert(studyDates, preferences.streakTime, now);
@@ -115,11 +124,9 @@ export function reminderNotifications(preferences, {studyDates = [], exams = [],
     }
   }
   planner.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
-  planner.slice(0, 40).forEach(({key, kind, title, body, at}, index) => {
-    reminders.push(alert(19 + index, key, kind, title, body, {at}));
+  const extraDays = Math.max(0, reminders.filter(item=>item.kind==='daily').length-1);
+  planner.slice(0, 40-extraDays).forEach(({key, kind, title, body, at}, index) => {
+    reminders.push(alert(19 + extraDays + index, key, kind, title, body, {at}));
   });
   return reminders;
 }
-
-export const completedSessionNotification = (sessionId, at) =>
-  alert(18, sessionId, 'timer', 'Study session complete', 'Your focus time was recorded on this device.', {at});

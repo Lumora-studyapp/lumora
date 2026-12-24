@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   androidNotifications, LocalNotifications, NativeApp, nativeNotificationsAvailable, reconcileNotifications,
 } from './nativeNotifications.js';
-import {completedSessionNotification, notificationPreferences, reminderNotifications, timerNotifications} from './notificationSchedule.js';
+import {notificationPreferences, reminderNotifications, timerNotifications} from './notificationSchedule.js';
 
 const key = uid => 'lumora.notifications.preferences:' + uid;
 
@@ -22,7 +22,6 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
   const [preferencesByUser, setPreferences] = useState(null);
   const [permission, setPermission] = useState({display:'unknown', exact:false});
   const [status, setStatus] = useState('');
-  const [completion, setCompletion] = useState(null);
   const permissionRequest = useRef(null);
   const tap = useRef(null);
   const latest = useRef(null);
@@ -30,11 +29,11 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
 
   const storedPreferences = useMemo(() => loadPreferences(uid), [uid]);
   const preferences = preferencesByUser && preferencesByUser.uid === uid ? preferencesByUser.value : storedPreferences;
-  latest.current = {uid, ready, preferences, completion, getSchedule, onOpen, beforeRefresh};
+  latest.current = {uid, ready, preferences, getSchedule, onOpen, beforeRefresh};
 
   const refresh = useCallback(async () => {
     const version = ++refreshRevision.current;
-    const {uid, ready, preferences, getSchedule, completion, beforeRefresh} = latest.current;
+    const {uid, ready, preferences, getSchedule, beforeRefresh} = latest.current;
     if (!nativeNotificationsAvailable || !uid || !ready || permissionRequest.current) return;
     try {
       const current = await nativePermission();
@@ -47,7 +46,6 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
       const desired = current.display !== 'granted' ? [] : [
         ...(preferences.timer ? timerNotifications(source.timer, now) : []),
         ...reminderNotifications(preferences, source, now),
-        ...(preferences.timer && completion?.owner === uid && completion.item.at > now ? [completion.item] : []),
       ];
       await reconcileNotifications({owner:uid, desired, tones:preferences.tones, exact:current.exact,
         timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
@@ -71,7 +69,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
       tap.current = null;
       if (pending.owner === uid) latest.current.onOpen(pending.kind);
     }
-  }, [uid, ready, preferencesByUser, revision, completion, refresh]);
+  }, [uid, ready, preferencesByUser, revision, refresh]);
 
   useEffect(() => {
     if (!nativeNotificationsAvailable) return;
@@ -130,16 +128,5 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     await refresh();
   }
 
-  const notifyCompletion = useCallback(async (owner, sessionId) => {
-    if (!nativeNotificationsAvailable || !owner || owner !== latest.current.uid || !sessionId ||
-        !latest.current.preferences.timer) return;
-    try {
-      const {isActive} = await NativeApp.getState();
-      if (isActive || owner !== latest.current.uid) return;
-      setCompletion(previous => previous?.owner === owner && previous.item.key === sessionId ? previous :
-        {owner, item:completedSessionNotification(sessionId, Date.now() + 2000)});
-    } catch { /* Session recording succeeds independently of notifications. */ }
-  }, []);
-
-  return {preferences, permission, status, saveTones:tones=>save({tones}), saveLiveTimer:liveTimer=>save({liveTimer}), change, enablePermission, requestExact, refresh, clearForAccount, notifyCompletion};
+  return {preferences, permission, status, saveTones:tones=>save({tones}), saveLiveTimer:liveTimer=>save({liveTimer}), change, enablePermission, requestExact, refresh, clearForAccount};
 }

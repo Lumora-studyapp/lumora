@@ -1,7 +1,8 @@
+import {track} from './journeyEvents.js';
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
 import {loadMonetizationConfig, BONUS_COINS} from './monetizationConfig.js';
-import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
+import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, currentPlans, purchaseMessage} from './monetizationBilling.js';
 import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, refreshAdConsent, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 
 const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], working:false, loading:true, message:''});
@@ -24,15 +25,16 @@ function updatePendingRewards(uid, claims) {
 const eligibleForAds = (status, customerInfo) => Boolean(status?.adsEnabled && status.adult === true &&
   status.premium?.active === false && !customerHasPremium(customerInfo));
 
-export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, subscriptionsOpen}) {
+export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, onboarding, subscriptionsOpen}) {
   const uid = identity?.uid || null;
   const [state,setState] = useState(() => empty(uid));
   const refs = useRef({});
-  refs.current = {identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, subscriptionsOpen};
+  refs.current = {identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, onboarding, subscriptionsOpen};
   const stateRef = useRef(state);
   stateRef.current = state;
   const working = useRef(false);
   const statusRevision = useRef(0);
+  const pendingConversion = useRef(null);
   const active = owner => Boolean(owner && refs.current.identity?.uid === owner && refs.current.getIdentity()?.uid === owner);
   const safeSet = (owner, patch) => {
     if (active(owner)) setState(previous => previous.uid === owner ? {...previous,...patch} : previous);
@@ -45,6 +47,10 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     const revision = ++statusRevision.current;
     const result = await request(refs.current.identity, config, 'status').catch(() => null);
     if (!active(owner) || revision !== statusRevision.current) return null;
+    if (result?.premium?.active && pendingConversion.current === owner) {
+      pendingConversion.current = null;
+      track('converted');
+    }
     safeSet(owner, {server:result});
     return result;
   }
@@ -74,13 +80,14 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       const {customerInfo} = await Purchases.getCustomerInfo();
       safeSet(owner, {customerInfo});
       if (loadPlans) {
-        const offering = (await Purchases.getOfferings()).current;
-        safeSet(owner, {plans:plansFromOffering(offering)});
+        const plans = await currentPlans(Purchases, config.platform);
+        safeSet(owner, {plans});
       }
     }).catch(() => { if (loadPlans) safeSet(owner, {plans:[]}); });
   }
 
   useEffect(() => {
+    pendingConversion.current = null;
     setState(empty(uid));
     if (!uid) { void logoutBilling(); return; }
     let disposed = false;
@@ -91,7 +98,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     const refresh = async (loadPlans = false) => {
       if (!current() || !config) return;
       const [statusResult] = await Promise.allSettled([verifyStatus(uid, config), refreshNative(uid, config, loadPlans)]);
-      if (config.ads && current() && statusResult.status === 'fulfilled' &&
+      if (!refs.current.onboarding && config.ads && current() && statusResult.status === 'fulfilled' &&
           eligibleForAds(statusResult.value, stateRef.current.customerInfo)) void refreshAdConsent();
       if (config.backendMode === 'production' && current() && !reconciling) {
         reconciling = true;
@@ -126,7 +133,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     };
     void start();
     const onVisible = () => {
-      if (!document.hidden) void refresh(refs.current.subscriptionsOpen && !stateRef.current.plans.length);
+      if (!document.hidden) void refresh(refs.current.subscriptionsOpen);
     };
     const interval = setInterval(onVisible, 5*60_000);
     document.addEventListener('visibilitychange', onVisible);
@@ -136,10 +143,10 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   }, [uid]);
 
   useEffect(() => {
-    const {config, loading, plans, uid:owner} = stateRef.current;
+    const {config, loading, uid:owner} = stateRef.current;
     if (!subscriptionsOpen || loading || owner !== uid || !config || !active(uid)) return;
     safeSet(uid, {message:''});
-    void Promise.allSettled([verifyStatus(uid,config),refreshNative(uid,config,!plans.length)]);
+    void Promise.allSettled([verifyStatus(uid,config),refreshNative(uid,config,true)]);
   }, [subscriptionsOpen, uid]);
 
   async function storeAction(action, displayedPlan) {
@@ -164,17 +171,20 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
         if (!canShow(uid)) return;
         try {
           if (action === 'purchase') {
-            const plans = plansFromOffering((await Purchases.getOfferings()).current);
+            const plans = await currentPlans(Purchases, config.platform);
             const plan = plans.find(item => item.id === displayedPlan?.id);
             safeSet(uid, {plans});
             if (!matchingStorePlan(displayedPlan, plan)) {
               message = plan
-                ? 'The store updated this plan. Review the current price before continuing.'
+                ? 'The store updated this plan. Review the current price and offer before continuing.'
                 : 'That plan is no longer available. Check the available plans.';
               return;
             }
             if (!canShow(uid)) return;
-            const result = await Purchases.purchasePackage({aPackage:plan.pkg});
+            const result = plan.option
+              ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
+              : await Purchases.purchasePackage({aPackage:plan.pkg});
+            if (active(uid) && refs.current.onboarding) pendingConversion.current = uid;
             safeSet(uid, {customerInfo:result.customerInfo});
             message = 'Purchase received. Checking premium access.';
           } else if (action === 'restore') {

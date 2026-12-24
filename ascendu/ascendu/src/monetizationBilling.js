@@ -49,7 +49,7 @@ export function plansFromOffering(offering) {
 }
 
 export function matchingStorePlan(displayed, latest) {
-  return Boolean(displayed && latest && displayed.id === latest.id &&
+  return Boolean(displayed && latest && displayed.terms === latest.terms && displayed.id === latest.id &&
     displayed.offeringId === latest.offeringId && displayed.pkg.identifier === latest.pkg.identifier &&
     displayed.pkg.product.identifier === latest.pkg.product.identifier &&
     displayed.pkg.product.priceString === latest.pkg.product.priceString &&
@@ -61,4 +61,45 @@ export function purchaseMessage(error, codes) {
   if (error?.userCancelled || String(error?.code) === String(codes.PURCHASE_CANCELLED_ERROR)) return 'Purchase cancelled.';
   if (String(error?.code) === String(codes.PAYMENT_PENDING_ERROR)) return 'Payment is pending approval. Premium will update when it is verified.';
   return 'The store could not complete your request. Please try again.';
+}
+
+function phaseLength(unit, count, cycles = 1) {
+  const label = unit?.toLowerCase();
+  const total = count * (cycles ?? 1);
+  if (!['day', 'week', 'month', 'year'].includes(label) || !Number.isInteger(total) || total < 1) return '';
+  if (label === 'week' && total === 1) return '7 days';
+  return total + ' ' + label + (total === 1 ? '' : 's');
+}
+
+// Use the SDK's selected Play option throughout. Eligibility on Apple is
+// evaluated per product and can change while a sheet is open.
+export async function currentPlans(Purchases, platform) {
+  const plans = plansFromOffering((await Purchases.getOfferings()).current);
+  let eligibility = {};
+  if (platform === 'ios' && plans.length) {
+    const productIdentifiers = plans.map(({pkg}) => pkg.product.identifier);
+    eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({productIdentifiers}).catch(() => ({}));
+  }
+  return plans.map(plan => {
+    const product = plan.pkg.product;
+    const option = platform === 'android' ? product.defaultOption : null;
+    const eligible = eligibility[product.identifier]?.status === 2;
+    const intro = eligible ? product.introPrice : null;
+    const phases = option?.pricingPhases || [];
+    const offers = option ? phases.slice(0, -1).map(phase => ({
+      duration: phaseLength(phase.billingPeriod.unit, phase.billingPeriod.value, phase.billingCycleCount),
+      free: phase.price.amountMicros === 0, price: phase.price.formatted,
+      cycles: phase.billingCycleCount || 1,
+    })) : intro ? [{
+      duration: phaseLength(intro.periodUnit, intro.periodNumberOfUnits, intro.cycles),
+      free: intro.price === 0, price: intro.priceString, cycles: intro.cycles,
+    }] : [];
+    const price = option?.fullPricePhase?.price.formatted || product.priceString;
+    const terms = JSON.stringify([product.subscriptionPeriod, eligible, option?.id, price,
+      intro && [intro.periodUnit, intro.periodNumberOfUnits, intro.cycles, intro.price, intro.priceString],
+      phases.map(({billingPeriod, billingCycleCount, price, recurrenceMode}) =>
+        [billingPeriod.unit, billingPeriod.value, billingCycleCount, recurrenceMode, price.amountMicros, price.currencyCode, price.formatted]),
+    ]);
+    return {...plan, option, price, terms, offers: offers.filter(offer => offer.duration)};
+  });
 }

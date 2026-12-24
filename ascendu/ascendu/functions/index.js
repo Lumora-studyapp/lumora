@@ -213,3 +213,5 @@ exports.purchaseWardrobe = onCall(async request => {
 });
 
 exports.submitFeedback = onCall(require("./feedback.cjs").createSubmitFeedback({db, ErrorType: HttpsError, authorize: (request, tx) => launchIdentity(db, request, false, tx)}));
+
+Object.assign(exports, require("./journey").createJourney(db));

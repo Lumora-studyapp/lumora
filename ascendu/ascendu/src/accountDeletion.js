@@ -68,7 +68,7 @@ export function clearLocalAccountData(uid) {
           const active=parseActiveSnapshot(storage.getItem(key));
           if(active?.ownerUid?active.ownerUid!==uid:active?.username&&(!username||!activeBelongsToUser(active,username)))continue;
         }
-        if (/^(lumora[_:-]|studygrove[_:-]|ascendu[_:-])/i.test(key || "")) storage.removeItem(key);
+        if (/^(lumora[_.:-]|studygrove[_:-]|ascendu[_:-])/i.test(key || "")) storage.removeItem(key);
       }
     } catch {
       // Firebase sign-out still runs when a browser blocks web storage.

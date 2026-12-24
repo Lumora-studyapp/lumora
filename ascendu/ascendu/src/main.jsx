@@ -97,3 +97,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <StartupBoundary><Route /></StartupBoundary>
   </React.StrictMode>,
 )
+
+if (import.meta.env.PROD && !window.Capacitor?.isNativePlatform?.() && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/offline.js').catch(() => {})
+}

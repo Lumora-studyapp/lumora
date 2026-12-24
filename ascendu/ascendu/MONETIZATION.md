@@ -19,6 +19,24 @@ Firebase Auth supplies the immutable user UID and ID token through the app's exi
 
 The application queries RevenueCat's v2 environment-filtered subscription API on sign-in, foreground, subscription changes, restoration, periodically during use, and before forced ads. It uses RevenueCat's `gives_access` decision for cancellation, expiry, grace periods, pending payments and refunds. Cancellation may leave access active through the paid period. Every response is tied to the server-authenticated account. An unavailable server leaves premium status unknown and prevents forced ads. No client writes a premium grant to Firestore.
 
+## iOS trial experiment
+
+The app uses the current RevenueCat offering. Assignment and trial activation happen in the store and RevenueCat dashboards. The client has no local trial clock and cannot grant free access.
+
+1. In App Store Connect, configure two monthly subscriptions in the same subscription group at the same level. Match renewal prices and availability across storefronts. Give one a one-week free trial and the other a one-month free trial. Leave existing subscriber terms unchanged.
+2. Attach both products to `lumora_premium`. In RevenueCat create two offerings with identical Annual packages. Map each Monthly package to its respective iOS product. Keep other platforms on their current products. Preserve the default offering outside the experiment.
+3. In RevenueCat Experiments target new iOS customers on the trial-aware build. Split traffic equally. Verify that the existing App User ID keeps its assignment across launches. Keep pricing, copy, presentation order and other benefits constant. The store determines individual eligibility within the subscription group.
+4. Verify both assignments on TestFlight with fresh sandbox accounts. Check the localized renewal amount, duration, zero due today, renewal disclosure, restore, cancellation, free exit, and an already-used introduction. Reopen checkout after changing eligibility or the current offer. A stale tap must require a new review. Check Android using a Play test subscription with a trial and a paid phase.
+5. Compare paid conversion and revenue per assigned customer using equally mature cohorts in RevenueCat. Allow the full month plus renewal reporting time. Keep trial starts separate from paid renewals. Stop assignment in RevenueCat to return to the default offer.
+
+## Setup rollout and measurement
+
+- Ship the account endpoint and `updateLaunchWallet` together. A newly claimed username gets one welcome grant of 10 coins once a study plan exists. Deploy the existing session endpoints and enable `VITE_LUMORA_LAUNCH_FUNCTIONS` for the wallet and session sync. The guest import uses the existing seven-day session window and the original session ID.
+- New setup defaults on. `VITE_LUMORA_NEW_ONBOARDING=false` selects the previous entry flow. Previously registered users keep their profiles. For native builds run the normal Capacitor sync and check notifications, haptics, audio interruptions, safe areas and Reduce Motion on device.
+- Deploy `recordJourney` and the scheduled `reviewJourneys` together before setting `VITE_LUMORA_FUNNEL=true`. The client batches first occurrences under a random installation journey ID. The function writes one private record to `setupJourneys` and updates `setupTotals` by UTC start day, platform and build. A daily hash of the request IP limits writes in `setupRates`. No survey replies, names, subjects or Firebase user IDs are stored in these event records.
+- The daily review counts incomplete journeys after seven inactive days at the furthest screen reached. Later progress reverses that count. Raw journeys expire after 30 days and rate counters after one day, with deletion on the next cleanup. Monitor scheduled runs. Only aggregate counts remain long term. Review privacy disclosures before activating collection.
+- Compare `complete` with `step1`, `converted` with `paywall`, and first `saved` and `synced` with `complete`. A conversion is a successful checkout followed by verified Premium access, which can include trial access. The server entitlement remains authoritative. Firebase counts are directional and may include offline retries or missed events.
+
 ## AdMob information required
 
 | Identifier | Meaning |

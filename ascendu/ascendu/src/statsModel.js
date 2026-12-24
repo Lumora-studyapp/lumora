@@ -119,15 +119,21 @@ export function personalBests(history,now=Date.now()) {
   const best=[...days].sort((a,b)=>b[1]-a[1])[0];
   return {longestStreak:longest,bestDay:best?.[1]||0,bestDayKey:best?.[0],longestSession:Math.max(0,...sessions.map(s=>s.secs)),activeDays:days.size,count:sessions.length,total:sessions.reduce((n,s)=>n+s.secs,0)};
 }
-export function studySuggestions(history,subjects,targets={},now=Date.now()) {
+export function studySuggestions(history,subjects,targets={},now=Date.now(),plan=null) {
   const sessions=cleanSessions(history,now),week=getStudyWeek(now);
   const summary=summarize(sessions,week.start,Math.min(+week.endExclusive,now+1));
+  const minutes=plan?.focus||20;
+  if(plan&&!sessions.length){
+    const first=subjects.find(s=>plan.subjectIds.includes(s.id))||subjects[0];
+    return [{title:plan.motivation||'Your first session',body:`Start with ${minutes} minutes of ${first?.label||'study'} toward your ${plan.daily}-minute goal.`,subjectId:first?.id,minutes}];
+  }
   if(!sessions.length)return [{title:'Start with a small win',body:'Choose one subject and try a 15-minute focus session.',subjectId:subjects[0]?.id,minutes:15}];
   const ranked=subjects.map(s=>({...s,done:summary.subjects[s.id]||0,goal:Math.max(0,Number(targets[s.id])||0)*3600}));
   const gap=ranked.filter(s=>s.goal>s.done).sort((a,b)=>(b.goal-b.done)-(a.goal-a.done))[0];
-  const least=[...ranked].sort((a,b)=>a.done-b.done)[0];
+  const planned=ranked.filter(s=>plan?.subjectIds.includes(s.id));
+  const least=(planned.length?planned:[...ranked]).sort((a,b)=>a.done-b.done)[0];
   const chosen=gap||least;const out=[];
-  if(chosen)out.push({title:gap?`A little closer in ${chosen.label}`:`Make room for ${chosen.label}`,body:gap?`${shortTime(gap.goal-gap.done)} remains on your weekly subject goal. Try one 20-minute block.`:`You've logged ${shortTime(chosen.done)} in this subject this week. Try a 20-minute review if it fits your priorities.`,subjectId:chosen.id,minutes:20});
+  if(chosen)out.push({title:gap?`A little closer in ${chosen.label}`:`Make room for ${chosen.label}`,body:gap?`${shortTime(gap.goal-gap.done)} remains on your weekly subject goal. Try one ${minutes}-minute block.`:`You've logged ${shortTime(chosen.done)} in this subject this week. Try a ${minutes}-minute review if it fits your priorities.`,subjectId:chosen.id,minutes});
   const today=summarize(sessions,startOfStudyDay(now),now+1);
   out.push(today.secs?{title:'Turn today’s work into recall',body:'Try a 10-minute recap: close your notes and write three things you remember.',subjectId:chosen?.id,minutes:10}:{title:'Keep the next step manageable',body:'A 15-minute session is a useful start. Pick one task you can finish today.',subjectId:chosen?.id,minutes:15});
   return out;
