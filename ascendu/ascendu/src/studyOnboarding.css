@@ -105,7 +105,7 @@
   from { opacity: .4; transform: translateY(var(--lm-digit-travel,.7em)); }
 }
 
-.lm-first-study-caption,.lm-focus-limit { margin: 0; color: var(--lm-muted); font-size: 13px; text-align: center; }
+.lm-first-study-caption { margin: 0; color: var(--lm-muted); font-size: 13px; text-align: center; }
 
 .sg-shell[data-first-study="true"] .lumora-timer-value { letter-spacing:-.035em !important; }
 .sg-shell.lumora-workspace-shell[data-first-study="true"] {

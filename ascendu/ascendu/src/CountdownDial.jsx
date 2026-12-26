@@ -1,54 +1,52 @@
-import { useId, useRef, useState } from 'react';
-import SlideOut from './SlideOut.jsx';
-import DialogCloseButton from './DialogCloseButton.jsx';
-import SwipeRuler from './SwipeRuler.jsx';
-import { countdownMinuteLimit } from './sessionDuration.js';
+import { useRef } from 'react';
+import { countdownMinuteLimit, MIN_SESSION_SECONDS } from './sessionDuration.js';
+
+const MIN_MINUTES = MIN_SESSION_SECONDS / 60;
+const PIXELS_PER_MINUTE = 8;
+const SWIPE_THRESHOLD = 6;
 
 export default function CountdownDial({ duration, premium, format, disabled, onChange }) {
-  const [minutes, setMinutes] = useState(null);
-  const titleId = useId();
-  const dragStart = useRef(null);
+  const input = useRef(null);
+  const swipe = useRef(null);
   const max = countdownMinuteLimit(premium, duration);
-  const cancel = () => setMinutes(null);
-  const open = (offset = 0) => {
-    const initial = Math.round(duration / 60) + offset;
-    setMinutes(current => current ?? Math.min(max, Math.max(5, initial)));
-  };
+  const minutes = Math.min(max, Math.max(MIN_MINUTES, Math.round(duration / 60)));
 
-  return <>
-    <button type="button" className="lumora-timer-value lm-countdown-dial"
-      aria-label={format(duration) + ', choose countdown duration'} aria-haspopup="dialog"
-      disabled={disabled} onClick={() => open()}
-      onPointerDown={event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        dragStart.current = event.clientX;
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerCancel={() => { dragStart.current = null; }}
-      onPointerUp={event => {
-        if (dragStart.current === null) return;
-        const distance = dragStart.current - event.clientX;
-        dragStart.current = null;
-        if (Math.abs(distance) > 12) open(Math.round(distance / 22));
-      }}>
-      {format(duration)}
-      <span aria-hidden="true">⌄</span>
-    </button>
-    {minutes !== null && <div className="lm-countdown-overlay sg-overlay-anim" onClick={cancel}>
-      <SlideOut className="lm-countdown-sheet sg-sheet-anim" aria-labelledby={titleId} onDismiss={cancel}>
-        <header className="lumora-sheet-header">
-          <h2 id={titleId}>Countdown</h2>
-          <DialogCloseButton onClick={cancel} aria-label="Cancel duration change"/>
-        </header>
-        <p className="lm-countdown-preview" aria-hidden="true">{format(minutes * 60)}</p>
-        <SwipeRuler min={5} max={max} value={minutes} label="Countdown duration in minutes"
-          valueText={minutes + ' minutes'} onChange={setMinutes}
-          labelTick={value => value === 5 || value % 5 === 0 ? String(value) : null}/>
-        <button type="button" className="lm-countdown-confirm" onClick={() => {
-          onChange(minutes * 60);
-          cancel();
-        }}>Set countdown</button>
-      </SlideOut>
-    </div>}
-  </>;
+  function begin(event) {
+    if (disabled || !event.isPrimary || event.button !== 0) return;
+    swipe.current = { id: event.pointerId, x: event.clientX, minutes, value: minutes };
+    input.current.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function move(event) {
+    const gesture = swipe.current;
+    if (!gesture || gesture.id !== event.pointerId) return;
+    const distance = event.clientX - gesture.x;
+    const offset = Math.abs(distance) < SWIPE_THRESHOLD ? 0 : Math.round(distance / PIXELS_PER_MINUTE);
+    const value = Math.min(max, Math.max(MIN_MINUTES, gesture.minutes + offset));
+    if (value !== gesture.value) {
+      gesture.value = value;
+      onChange(value * 60);
+    }
+  }
+
+  function end(event, canceled = false) {
+    const gesture = swipe.current;
+    if (gesture?.id !== event.pointerId) return;
+    if (canceled && gesture.value !== gesture.minutes) onChange(gesture.minutes * 60);
+    else if (!canceled) move(event);
+    swipe.current = null;
+  }
+
+  return (
+    <div className="lm-countdown-dial" onPointerDown={begin} onPointerMove={move}
+      onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
+      onLostPointerCapture={event => end(event, true)}>
+      <input ref={input} type="range" min={MIN_MINUTES} max={max} step={1} value={minutes}
+        disabled={disabled} aria-label="Countdown duration" aria-valuetext={minutes + ' minutes'}
+        onChange={event => onChange(Number(event.target.value) * 60)}/>
+      <span className="lumora-timer-value" aria-hidden="true">{format(minutes * 60)}</span>
+      <span className="lm-countdown-grip" aria-hidden="true"/>
+    </div>
+  );
 }

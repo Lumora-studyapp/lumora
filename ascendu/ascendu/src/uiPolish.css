@@ -1086,89 +1086,79 @@ button.lm-board-rank-row { cursor: pointer; }
   gap: 3px;
 }
 .sg-shell[data-native-study] .lumora-today-wrap {
-  align-items: baseline !important;
-  margin: 2px 0 !important;
+  align-items: center !important;
+  gap: 6px;
+  margin: 3px 0 4px !important;
+}
+.lumora-today-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .sg-shell[data-native-study] .lumora-today-wrap .lumora-today-time {
-  font-size: clamp(22px, 3.4svh, 31px) !important;
-  font-weight: 800;
-  letter-spacing: -.045em;
-  line-height: 1.05 !important;
+  font-size: clamp(17px, 2.6svh, 22px) !important;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.15 !important;
+}
+.sg-shell[data-native-study] .lumora-today-streak {
+  padding: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  color: var(--lm-muted) !important;
 }
 .sg-shell[data-native-study] .lm-plan-link {
   min-height: 32px;
   font-size: 12px;
 }
+/* The clock itself is the swipe target. A single grip hints at the gesture. */
 .sg-shell[data-native-study] .lm-countdown-dial {
   position: relative;
+  display: grid;
+  justify-items: center;
+  width: min(240px, calc(100vw - 48px));
   min-height: 48px;
-  padding: 0 23px;
-  border: none;
-  background: transparent;
-  font: inherit;
-  font-weight: 800;
-  letter-spacing: -.055em;
-  line-height: 1.05;
-  cursor: pointer;
-  touch-action: pan-y;
-}
-.lm-countdown-dial > span {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 18px;
-  color: var(--lm-muted);
-}
-.lm-countdown-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 465;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  background: rgb(20 15 31 / 24%);
-}
-.lm-countdown-sheet {
-  --lm-ruler-line: var(--lm-border);
-  --lm-ruler-marker: var(--lm-accent-text);
-  --lm-ruler-major: var(--lm-accent-text);
-  --lm-ruler-tick: var(--lm-muted);
-  --lm-ruler-label: var(--lm-text);
-  box-sizing: border-box;
-  width: min(100%, 420px);
-  padding: 12px 18px;
-  border-radius: 22px 22px 0 0;
-  color: var(--lm-text);
-}
-.lm-countdown-sheet > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.lm-countdown-sheet h2 {
-  margin: 0;
-  font-size: 17px;
-}
-.lm-countdown-preview {
-  margin: 12px 0 16px;
-  font-size: clamp(36px, 10vw, 50px);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.055em;
-  text-align: center;
-}
-.lm-countdown-confirm {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  margin: 14px 0 0;
-  border: 0;
+  margin-inline: auto;
+  padding: 1px 10px 5px;
   border-radius: 12px;
-  background: var(--lm-accent-text);
-  color: var(--lm-surface);
-  font: inherit;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+}
+.sg-shell[data-native-study] .lm-countdown-dial .lumora-timer-value,
+.sg-shell[data-native-study] .sg-session-time[data-countdown] {
+  color: color-mix(in srgb, var(--sg-theme-text) 86%, var(--sg-theme-accent)) !important;
   font-weight: 700;
+  letter-spacing: -.045em;
+  line-height: 1.05;
+}
+.lm-countdown-dial input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.lm-countdown-dial:has(input:focus-visible) {
+  outline: 2px solid var(--lm-accent-text);
+  outline-offset: 2px;
+}
+.lm-countdown-dial:has(input:disabled) {
+  cursor: default;
+}
+.lm-countdown-grip {
+  display: block;
+  width: 32px;
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 99px;
+  background: var(--lm-accent-text);
+  opacity: .55;
+}
+.lm-countdown-dial:active .lm-countdown-grip,
+.lm-countdown-dial:focus-within .lm-countdown-grip {
+  opacity: 1;
 }
 
 .sg-shell[data-native-study][data-background] :is(.lm-disclosure-content, .sg-sheet-anim, .lm-settings-sheet, .lumora-sound-panel, .lumora-notification-sheet, .lumora-premium-sheet) {
@@ -1177,7 +1167,7 @@ button.lm-board-rank-row { cursor: pointer; }
   backdrop-filter: blur(18px);
   box-shadow: 0 9px 28px rgb(15 10 25 / 12%) !important;
 }
-.sg-shell[data-native-study] .sg-overlay-anim:has(> [role="dialog"]):not(.lm-countdown-overlay) {
+.sg-shell[data-native-study] .sg-overlay-anim:has(> [role="dialog"]) {
   background: rgb(20 15 31 / 26%) !important;
 }
 .sg-shell[data-native-study][data-background] [role="dialog"] > .lumora-sheet-header {
@@ -1196,9 +1186,6 @@ button.lm-board-rank-row { cursor: pointer; }
 }
 .sg-shell[data-native-study][data-background] .lm-disclosure-content {
   background: color-mix(in srgb, var(--lm-surface) 82%, transparent) !important;
-}
-.sg-shell[data-native-study][data-background] .lm-countdown-sheet {
-  background: color-mix(in srgb, var(--lm-surface) 94%, transparent) !important;
 }
 .sg-shell[data-native-study] .lumora-sheet-header button[aria-label="Back"] {
   min-width: 44px;

@@ -528,8 +528,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
     />
   );
   const obstaclesSelected = a.obstacles || [];
-  const summary = buildPlan(a);
-  const name = summary.name;
+  const name = a.name?.trim() || '';
   const auto = [3, 7, 8].includes(step);
   async function next() {
     if (busy) return;
@@ -779,13 +778,8 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
               <p><strong>{plan.days.map((i) => days[i]).join(' · ')}</strong></p>
               <p>{plan.period}{plan.remind ? ' · Reminder at ' + plan.time : ''}</p>
               <p>{plan.focus} min focus <span aria-hidden="true">·</span> {plan.rest} min Pomodoro break</p>
-              <p>{summary.motivation}</p>
             </div>
             {a.subjects?.length ? <SubjectLegend subjects={a.subjects} /> : <p>General study</p>}
-            <p>
-              {obstacles[obstaclesSelected[0]] ||
-                'Start with one ' + plan.focus + '-minute block, then check your progress in Planner.'}
-            </p>
           </>
         )}
       </article>

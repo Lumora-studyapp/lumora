@@ -5092,7 +5092,7 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
       </div>
       {task&&<div className="sg-focus-task" title={task.title}>Task · {task.title}</div>}
       <div style={fs.focusProgressGroup}>
-      <div className="sg-session-time" style={{...fs.time,color:bigColor}} aria-live="off">{bigTime}</div>
+      <div className="sg-session-time" data-countdown={!isPomodoro&&mode==="timer"&&!paused&&!overtime||undefined} style={{...fs.time,color:bigColor}} aria-live="off">{bigTime}</div>
       {showModeLabel&&<div className="sg-session-mode" style={fs.modeLabel}>
         {isBreak&&pomodoro.awaitingNext ? "Break complete — begin when you’re ready"
           : isBreak&&paused ? "Break paused"
@@ -5130,7 +5130,11 @@ export function FocusScreen({ subject, subjects=[], onChangeSubject, mode, elaps
           </button>
           <button style={fs.endBtn} onClick={onEnd}>{isPomodoro?"Finish focus":"End session"}</button>
         </div>}
-      <p className="sg-session-warning" style={fs.warning}>{isBreak?"Start the next round only when you’re ready.":"You can leave this screen safely, but your focused time matters."}</p>
+      <p className="sg-session-warning" style={fs.warning}>
+        {isBreak?"Start the next round only when you’re ready.":!premiumSession
+          ?"Free sessions save at 3 hours of focus."
+          :"You can leave this screen safely, but your focused time matters."}
+      </p>
     </div>
     {subjectPickerOpen&&<div className="lm-session-subject-overlay sg-overlay-anim" onClick={()=>setSubjectPickerOpen(false)}>
       <SlideOut className="lm-session-subject-sheet sg-sheet-anim" aria-labelledby="lm-session-subject-title"
@@ -12136,12 +12140,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 {/* Today total + streak flame — the two numbers that matter daily */}
                 <div style={S.todayWrap} className="lumora-today-wrap">
                   <div style={S.todayLabel}>Today</div>
-                  <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <div className="lumora-today-total">
                     <div className="lumora-today-time" style={S.todayTime}>
                       {todaySecs>0?fmtMins(todaySecs):"0 min"}
                     </div>
                     {streak>0 && (
-                      <span style={{...S.streakChip,...(todaySecs>0?S.streakChipLit:{})}} title={`${streak}-day streak`}>
+                      <span className="lumora-today-streak" style={{...S.streakChip,...(todaySecs>0?S.streakChipLit:{})}} title={`${streak}-day streak`}>
                         🔥{streak}
                       </span>
                     )}
@@ -12214,9 +12218,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
                 onClick={startSession} disabled={otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)}
                 aria-describedby={otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)?"lumora-study-status":selectedTask?"lm-focus-next-task":undefined}>
-                <span className="timer-state" key={timerStyle}>{timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}</span>
+                <span className="timer-state" key={timerStyle}>Start focusing</span>
               </button>
-              {!monetization.premium&&<small className="lm-focus-limit">Free sessions save at 3 hours of focus.</small>}
             </div>
           </>}
 
