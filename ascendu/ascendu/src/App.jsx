@@ -4,6 +4,8 @@ import {buildPlan,validPlan,nextBlock,planProgress} from "./weeklyPlan.js";
 import {track,bindJourney,clearJourney} from "./journeyEvents.js";
 import { StudyObstacle, StudyTime, StudyPlan } from "./StudyOnboarding.jsx";
 import SlideOut from "./SlideOut.jsx";
+import CountdownDial from "./CountdownDial.jsx";
+import { isNativeApp } from "./accountDeletion.js";
 import { AuthMethodIcon, AuthScene, PasswordField } from "./AuthScene.jsx";
 import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
 import MenuIcon from "./MenuIcon.jsx";
@@ -6397,7 +6399,7 @@ function MySessionsPanel({ user, history, queueRows, subjects, onEdit, onClose, 
             {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
             <div>
               <h3 style={ms.title}>My Sessions</h3>
-              <div style={ms.subtitle}>View your saved study sessions</div>
+              <div className="lm-sheet-subtitle" style={ms.subtitle}>View your saved study sessions</div>
             </div>
           </div>
           {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close my sessions"/>}
@@ -9199,7 +9201,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   </section>;
 }
 
-function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onOpenProfile,visible}){
+function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onOpenProfile,visible,onSharingChanged}){
   const [view,setView]=useState("weekly");
   const [weekOffset,setWeekOffset]=useState(1);
   const [rows,setRows]=useState([]);
@@ -9231,7 +9233,7 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
   async function changeSharing(){
     setUpdating(true);setPreferenceError("");
     const result=await launchCall("setLaunchGlobalRanking",{enabled:!enrolled});
-    if(result.ok){setSharingOpen(false);reload();}else setPreferenceError(result.error);
+    if(result.ok){setSharingOpen(false);onSharingChanged();reload();}else setPreferenceError(result.error);
     setUpdating(false);
   }
 
@@ -9262,7 +9264,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     const params=new URLSearchParams(location.search);
     return params.has("group")||params.has("groupInvite")?"groups":"global";
   });
-  return <><CommunityAccess>{account=><>
+  return <><CommunityAccess visible={visible}>{(account, reloadAccount)=><>
     <div className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
       {[["global","Global"],["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
@@ -9270,7 +9272,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
         </button>)}
     </div>
     {section==="global"?<GlobalLeaderboardPanel currentUser={currentUser} account={account} subjects={subjects}
-      currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible}/>
+      currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible} onSharingChanged={reloadAccount}/>
       :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
         onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
@@ -11921,7 +11923,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!prefsReady)return <LoadingBrand message="Loading your saved workspace"/>;
 
   return (
-    <div ref={onboardingMotion.ref} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
+    <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <Rain playing={weeklyPlan?.rain&&running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
@@ -12049,7 +12051,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           <header className="sg-main-header" style={S.header}>
-            <span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>
+            {!isNativeApp()&&<span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>}
             <div className="lumora-study-header-actions">
               {tab==="timer"&&<button type="button" id="lumora-header-coins" className="lumora-study-coins" title="Coin balance and rewards" aria-label={walletCoins+" coins, view coin rewards"} onClick={()=>{coinOrigin.current="header";setShowCoinRewards(true);}}>
                 <span className="lumora-study-coin-icon" aria-hidden="true">🪙</span>
@@ -12190,12 +12192,15 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               </div>
             </div>
             <div className="lumora-focus-action">
-              {!firstStudyPlan&&timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" className="lumora-stage-progress">Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
+              {!isNativeApp()&&!firstStudyPlan&&timerStyle==="standard"&&mode==="timer"&&loginStageImage&&<div role="status" aria-live="polite" className="lumora-stage-progress">Stage {durationStageIndex+1} of 5 · {loginSkin.progressionStages?.[durationStageIndex]} <span style={{opacity:.75}}>· {FOCUS_STAGE_RANGES[durationStageIndex]}</span></div>}
               <div className="lumora-timer-copy">
                 {firstStudyPlan&&timerStyle==="standard"&&mode==="timer"&&<p className="lm-first-study-caption">First session from your plan</p>}
-                <div className="lumora-timer-value" style={S.timerDisplay}>
-                  {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
-                </div>
+                {isNativeApp()&&timerStyle==="standard"&&mode==="timer"
+                  ? <CountdownDial duration={duration} premium={monetization.premium} format={fmt}
+                      disabled={otherTabActive} onChange={seconds=>{setDuration(seconds);setElapsed(0);}}/>
+                  : <div className="lumora-timer-value" style={S.timerDisplay}>
+                      {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
+                    </div>}
                 {firstStudyPlan&&timerStyle==="standard"&&mode==="timer"&&<p className="lm-first-study-caption">{firstStudyPlan.weeklyMinutes} min weekly goal</p>}
                 {selectedTask&&<div id="lm-focus-next-task" className="lm-focus-next-task" title={selectedTask.title}>Next task · {selectedTask.title}</div>}
                 {otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)
@@ -12204,21 +12209,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   </div>
                   : null}
               </div>
-              {timerStyle==="standard"&&mode==="timer"&&<CountdownSlider duration={duration} onChange={seconds=>{setDuration(seconds);setElapsed(0)}}/>}
-              {timerStyle==="standard"&&mode==="timer"&&<details className="lm-duration-edit">
-                <summary>Edit duration</summary>
-                <form key={duration} onSubmit={event=>{
-                  event.preventDefault();
-                  const minutes=Number(new FormData(event.currentTarget).get("minutes"));
-                  if(!Number.isSafeInteger(minutes)||minutes<5||(!monetization.premium&&minutes>180))return;
-                  event.currentTarget.closest("details").open=false;
-                  setDuration(minutes*60);setElapsed(0);
-                }}>
-                  <label>Minutes <input name="minutes" type="number" inputMode="numeric" min="5"
-                    max={monetization.premium?undefined:180} step="1" required defaultValue={Math.round(duration/60)}/></label>
-                  <button type="submit">Set duration</button>
-                </form>
-              </details>}
+              {!isNativeApp()&&timerStyle==="standard"&&mode==="timer"&&<CountdownSlider duration={duration} premium={monetization.premium} onChange={seconds=>{setDuration(seconds);setElapsed(0)}}/>}
 
               <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
                 onClick={startSession} disabled={otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)}
@@ -12226,9 +12217,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <span className="timer-state" key={timerStyle}>{timerStyle==="pomodoro"?"Start Pomodoro":"Start Learning"}</span>
               </button>
               {!monetization.premium&&<small className="lm-focus-limit">Free sessions save at 3 hours of focus.</small>}
-              {queueRows.length>0&&<p role="status" style={{fontSize:13,padding:"8px 0"}}>
-                {queueRows.length===1?"Session saved on this device.":"Sessions saved on this device."}
-              </p>}
             </div>
           </>}
 

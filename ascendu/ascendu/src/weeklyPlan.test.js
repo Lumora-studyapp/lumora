@@ -160,3 +160,13 @@ test('Stats suggests the configured block and a planned subject without overwrit
   }
   assert.equal(studySuggestions(history, subjects, { chem: 1 }, now, plan)[0].subjectId, 'chem');
 });
+
+test('a ten-hour daily goal saves with a separate three-hour focus limit', () => {
+  const plan = buildPlan({ daily: 600, focus: 240, days: [0, 1, 2, 3, 4, 5, 6] });
+  assert.equal(plan.focus, 180);
+  assert.ok(validPlan(plan));
+  assert.equal(validPlan({ ...plan, daily: 605 }), false);
+  assert.equal(validPlan({ ...plan, focus: 185 }), false);
+  assert.deepEqual(projection(plan), [70, 303.33, 3640]);
+  assert.deepEqual(projection({ ...plan, daily: 160 }).map(Math.round), [19, 81, 971]);
+});

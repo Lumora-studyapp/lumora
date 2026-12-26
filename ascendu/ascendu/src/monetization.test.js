@@ -259,3 +259,24 @@ test('reward requests require a real eligible adult and are rate limited before 
   db.records.set('launch_accounts/owner',{eligible:true,adsAdultEligible:false});
   await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+600000,freeAccount),/unavailable/);
 });
+
+test('account status returns only the signed-in learner’s community settings when requested', async () => {
+  const db = fakeDb({
+    'launch_accounts/owner': {
+      eligible: true, termsVersion: 1, communitySuspended: true, friendCode: 'OWNER_CODE',
+      globalRankingUsername: 'learner', adsAdultEligible: true, welcomeAvailable: true,
+    },
+    'launch_accounts/other': {eligible: true, friendCode: 'OTHER_CODE'},
+    'usernames/learner': {uid: 'owner'},
+    'usernames/other': {uid: 'other'},
+  });
+  assert.deepEqual(await resolveAccount(db, {uid:'owner'}, {action:'status'}), {
+    ok:true, eligible:true, username:'learner',
+  });
+  const request = {action:'status', includeCommunity:true, uid:'other'};
+  assert.deepEqual((await resolveAccount(db, {uid:'owner'}, request)).community, {
+    termsVersion:1, communitySuspended:true, friendCode:'OWNER_CODE', globalRankingUsername:'learner',
+  });
+  db.records.set('accountDeletionLocks/owner', {locked:true});
+  await assert.rejects(resolveAccount(db, {uid:'owner'}, request), error => error.status === 403);
+});

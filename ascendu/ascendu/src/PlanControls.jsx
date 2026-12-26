@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { days, defaultPlan, nextBlock, planProgress, validPlan } from './weeklyPlan.js';
+import { days, defaultPlan, goalDuration, MAX_DAILY_GOAL_MINUTES, MAX_PLAN_FOCUS_MINUTES, nextBlock, planProgress, validPlan } from './weeklyPlan.js';
 import { nativeNotificationsAvailable } from './nativeNotifications.js';
 import SwipeRuler from './SwipeRuler.jsx';
+import { createSoundEffects } from './soundEffects.js';
+import { countdownMinuteLimit } from './sessionDuration.js';
 
 export function Days({ selected, change }) {
   return (
@@ -31,54 +33,52 @@ export function Days({ selected, change }) {
   );
 }
 export function Goal({ value, change }) {
+  const [sounds] = useState(createSoundEffects);
+  useEffect(() => () => sounds.close(), [sounds]);
+
   return (
     <div className="lm-goal">
-      <strong>
-        {value} <small>min</small>
-      </strong>
+      <strong aria-hidden="true">{goalDuration(value)}</strong>
       <SwipeRuler
         min={5}
-        max={180}
+        max={MAX_DAILY_GOAL_MINUTES}
         step={5}
+        tickSpacing={15}
         value={value}
         label="Minutes per study day"
-        valueText={value + ' minutes'}
+        valueText={goalDuration(value)}
         onChange={change}
-        labelTick={(n) => (n % 15 === 0 || n === 5 ? String(n) : null)}
+        onStart={sounds.unlock}
+        onTick={sounds.tick}
+        labelTick={(n) => n % 30 === 0 || n === 5 ? goalDuration(n) : null}
       />
-      <div className="lm-days">
-        {[15, 25, 45, 60].map((n) => (
-          <button type="button" key={n} aria-pressed={n === value} onClick={() => change(n)}>
-            {n} min
-          </button>
-        ))}
-      </div>
+      <div className="lm-ruler-limits" aria-hidden="true"><span>5 min</span><span>10 hr</span></div>
     </div>
   );
 }
-export function CountdownSlider({ duration, onChange }) {
-  const minutes = duration / 60;
-  const sliderValue = Math.min(180, Math.max(5, Math.round(minutes / 5) * 5));
+export function CountdownSlider({ duration, onChange, premium = false }) {
+  const max = countdownMinuteLimit(premium, duration);
+  const minutes = Math.min(max, Math.max(5, Math.round(duration / 60)));
   return (
     <div className="lumora-duration-control">
       <input
         className="sg-duration-slider"
         style={{
-          '--sg-slider-progress': ((sliderValue - 5) / 175) * 100 + '%',
+          '--sg-slider-progress': ((minutes - 5) / (max - 5)) * 100 + '%',
           '--sg-slider-color': 'var(--sg-theme-accent,#632477)',
         }}
         aria-label="Study duration in minutes"
         type="range"
         min={5}
-        max={180}
-        step={5}
-        value={sliderValue}
+        max={max}
+        step={1}
+        value={minutes}
         aria-valuetext={minutes + ' minutes'}
         onChange={(e) => onChange(+e.target.value * 60)}
       />
       <div>
         <span>5 min</span>
-        <span>3 hr</span>
+        <span>{goalDuration(max)}</span>
       </div>
     </div>
   );
@@ -168,7 +168,7 @@ export function WeeklyPlan({ plan, subjects, history, queue, onSave, onFocus, re
             <input
               type="number"
               min="5"
-              max={draft.daily}
+              max={Math.min(draft.daily, MAX_PLAN_FOCUS_MINUTES)}
               required
               value={draft.focus || ''}
               onChange={(e) => update({ focus: +e.target.value })}

@@ -2,7 +2,7 @@ import { accountRequest } from "./accountApi.js";
 import AgeRuler from "./AgeRuler.jsx";
 import { createSoundEffects } from "./soundEffects.js";
 import { useEffect, useRef, useState } from "react";
-import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
+import { collection, doc, getDocFromServer, onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions } from "./firebase.js";
 import { deletionPath, isNativeApp } from "./accountDeletion.js";
@@ -95,34 +95,85 @@ export function CommunityRules() {
   </article></main>;
 }
 
-export function CommunityAccess({ children }) {
-  const [account, setAccount] = useState(null);
+export function CommunityAccess({ children, visible }) {
+  const [record, setRecord] = useState(null);
   const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const uid = auth.currentUser?.uid;
+  const account = record?.uid === uid ? record.account : null;
+  const reload = () => setRetry(value => value + 1);
 
   useEffect(() => {
-    if (!uid) return;
-    return onSnapshot(doc(db, "launch_accounts", uid), snapshot => {
-      setAccount(snapshot.data() || {});
+    if (!visible || !uid) return;
+    const user = auth.currentUser;
+    let active = true;
+    let unsubscribe;
+    setReadError("");
+
+    function showAccount(settings) {
+      if (!active || auth.currentUser?.uid !== uid) return;
+      setRecord({ uid, account: settings });
       setReadError("");
-    }, () => setReadError("Community settings could not be loaded."));
-  }, [uid, retry]);
+    }
+
+    function showReadError(error) {
+      if (!active || auth.currentUser?.uid !== uid) return;
+      console.warn("Lumora community settings lookup failed", error?.code || error?.status);
+      setReadError("Community settings could not be loaded.");
+    }
+
+    async function readAccount() {
+      const result = await accountRequest(user, "status", { includeCommunity: true });
+      if (!result.eligible || !result.username) {
+        throw Object.assign(new Error("Account setup required."), { status: 403 });
+      }
+      if (!result.community) throw new Error("Community settings unavailable in the account response.");
+      showAccount(result.community);
+    }
+
+    const accountDoc = doc(db, "launch_accounts", uid);
+    function readSnapshot(snapshot) {
+      if (!snapshot.exists()) {
+        showReadError(new Error("Missing community account."));
+        return;
+      }
+      showAccount(snapshot.data());
+    }
+
+    if (isNativeApp()) {
+      // Use the same authenticated HTTPS transport as native sign-in.
+      // Keep the direct read for builds served by an older account endpoint.
+      void readAccount().catch(error => {
+        if (!active || auth.currentUser?.uid !== uid) return;
+        if ([401, 403, 409].includes(error.status)) return showReadError(error);
+        return getDocFromServer(accountDoc).then(readSnapshot, showReadError);
+      });
+    } else {
+      unsubscribe = onSnapshot(accountDoc, { includeMetadataChanges: true }, snapshot => {
+        if (!snapshot.metadata.fromCache) readSnapshot(snapshot);
+      }, () => void readAccount().catch(showReadError));
+    }
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [uid, visible, retry]);
 
   async function accept() {
     setBusy(true);
     setError("");
     const result = await launchCall("acceptCommunityTerms", { version: 1 });
-    if (!result.ok) setError(result.error);
+    if (result.ok) reload();
+    else setError(result.error);
     setBusy(false);
   }
 
-  if (readError) return <div className="launch-controls"><p role="alert">{readError}</p><button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></div>;
+  if (readError) return <div className="launch-controls"><p role="alert">{readError}</p><button type="button" onClick={reload}>Retry</button></div>;
   if (!account) return <p role="status">Loading community settings…</p>;
   if (account.communitySuspended) return <p role="status">Community access is suspended. <a href="mailto:lumora.studyapp@gmail.com">Contact support</a></p>;
-  if (account.termsVersion === 1) return children(account);
+  if (account.termsVersion === 1) return children(account, reload);
   return <div className="launch-controls">
     <h2>Friends and study groups</h2>
     <p>Read the <a href={communityTermsPath()} target="_blank" rel="noreferrer">community rules</a> before joining.</p>

@@ -1,11 +1,9 @@
 import {useRef,useState} from "react";
 import "./swipeRuler.css";
 
-const tickSpacing = 22;
-
 export default function SwipeRuler({
   value, initialValue=value, min=0, max, step=1, label, valueText,
-  labelTick, onChange, onStart, onTick, disabled=false, className="",
+  tickSpacing=22, labelTick, onChange, onStart, onTick, disabled=false, className="",
 }) {
   const input = useRef(null);
   const drag = useRef(null);

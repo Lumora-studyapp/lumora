@@ -1,6 +1,8 @@
 import { getStudyWeek } from './studyWeek.js';
 import { cleanSessions, summarize } from './statsModel.js';
 
+export const MAX_DAILY_GOAL_MINUTES = 600;
+export const MAX_PLAN_FOCUS_MINUTES = 180;
 export const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const defaultPlan = {
   version: 1,
@@ -23,7 +25,7 @@ export function validPlan(plan) {
       (k) =>
         Number.isInteger(plan[k]) &&
         plan[k] >= (k === 'rest' ? 1 : 5) &&
-        plan[k] <= (k === 'rest' ? 60 : 180),
+        plan[k] <= { daily: MAX_DAILY_GOAL_MINUTES, focus: MAX_PLAN_FOCUS_MINUTES, rest: 60 }[k],
     ) &&
     plan.focus <= plan.daily &&
     ['Morning', 'Afternoon', 'Evening', 'Flexible'].includes(plan.period) &&
@@ -45,9 +47,15 @@ export function validPlan(plan) {
 }
 export function recommendations(answers) {
   const daily = answers.daily ?? Math.min(180, Math.max(15, (answers.baseline ?? 15) + 10));
-  const focus = Math.min(daily, answers.focus ?? answers.attention ?? 25);
+  const focus = Math.min(daily, MAX_PLAN_FOCUS_MINUTES, answers.focus ?? answers.attention ?? 25);
   const rest = answers.rest ?? (focus >= 45 ? 10 : 5);
   return { ...defaultPlan, ...answers, daily, focus, rest };
+}
+export function goalDuration(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return minutes + ' min';
+  return hours + ' hr' + (remainder ? ' ' + remainder + ' min' : '');
 }
 export function buildPlan(answers) {
   const config = recommendations(answers);

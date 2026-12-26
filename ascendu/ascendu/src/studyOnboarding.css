@@ -106,14 +106,6 @@
 }
 
 .lm-first-study-caption,.lm-focus-limit { margin: 0; color: var(--lm-muted); font-size: 13px; text-align: center; }
-.lm-duration-edit { text-align: center; color: var(--lm-accent-text); font-size: 14px; }
-.lm-duration-edit summary { display: grid; place-items: center; min-height: 44px; padding-inline: 12px; cursor: pointer; }
-.lm-duration-edit summary::-webkit-details-marker { display:none; }
-.lm-duration-edit form { display:flex; justify-content:center; align-items:end; flex-wrap:wrap; gap:6px 12px; padding:0 8px 8px; }
-.lm-duration-edit label { display:grid; text-align:left; gap:3px; }
-.lm-duration-edit :is(input,button) { min-height:44px; box-sizing:border-box; font:inherit; }
-.lm-duration-edit input { width:96px; padding:4px 7px; border:1px solid var(--lm-border); border-radius:8px; background:var(--lm-panel); color:var(--lm-text); font-size:16px; }
-.lm-duration-edit button { border:0; background:transparent; color:inherit; cursor:pointer; font-weight:650; }
 
 .sg-shell[data-first-study="true"] .lumora-timer-value { letter-spacing:-.035em !important; }
 .sg-shell.lumora-workspace-shell[data-first-study="true"] {

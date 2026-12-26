@@ -35,7 +35,18 @@ export async function resolveAccount(db, identity, input) {
     if (mappings.size > 1 || (state.get('username') && state.get('username') !== username)) {
       throw new AccountError(409, 'Your profile needs review. Contact Lumora support before changing your username.');
     }
-    if (action === 'status') return { ok: true, eligible: true, username };
+    if (action === 'status') {
+      const result = { ok: true, eligible: true, username };
+      if (input.includeCommunity === true && username) {
+        result.community = {
+          termsVersion: state.get('termsVersion') ?? 0,
+          communitySuspended: state.get('communitySuspended') === true,
+          friendCode: state.get('friendCode') ?? null,
+          globalRankingUsername: state.get('globalRankingUsername') ?? null,
+        };
+      }
+      return result;
+    }
     if (username) return { ok: true, eligible: true, username, alreadyRegistered: true };
     const ref = names.doc(requested);
     const reserved = await tx.getAll(ref, db.collection('prefs').doc(requested), db.collection('history').doc(requested), db.collection('study_profiles').doc(requested));

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Haptics, NotificationType, ImpactStyle } from '@capacitor/haptics';
 import { CharacterFullBody, CharacterPortrait } from './CharacterAvatar.jsx';
 import { Goal, Days, Rain, CountdownSlider } from './PlanControls.jsx';
-import { days, buildPlan, projection, recommendations } from './weeklyPlan.js';
+import { days, buildPlan, goalDuration, MAX_PLAN_FOCUS_MINUTES, projection, recommendations } from './weeklyPlan.js';
 import { nativeNotificationsAvailable, LocalNotifications } from './nativeNotifications.js';
 import { soundEffects } from './soundEffects.js';
 import { track } from './journeyEvents.js';
@@ -28,8 +28,8 @@ const titles = [
   'How much do you study each day?',
   'How long can you concentrate?',
   'Set your daily goal',
-  'See your time add up',
   'Which days work for you?',
+  'See your time add up',
   'When do you study best?',
   'Try your Focus timer',
   'Choose your companion',
@@ -112,42 +112,52 @@ function Choices({ items, selected, onSelect }) {
     </div>
   );
 }
+const subjectKey = (label) => label.trim().toLowerCase();
 function Subjects({ defaults, education, subjects, change }) {
   const [custom, setCustom] = useState('');
-  const [created, setCreated] = useState(() => subjects.map((s) => s.label));
+  const [created, setCreated] = useState(() => subjects);
   const suggested =
     education === 3
       ? ['Professional skills', 'Communication', 'Design', 'Computer science']
       : education === 4
         ? ['Languages', 'Music', 'Reading', 'Design']
         : presets.slice(0, 6);
-  const names = [
-    ...new Set([...defaults.map((s) => s.label), ...suggested, ...created, ...subjects.map((s) => s.label)]),
-  ];
-  function choose(name) {
-    const item = subjects.find((s) => s.label === name);
-    if (item) return change(subjects.filter((s) => s !== item));
-    change([
-      ...subjects,
-      defaults.find((s) => s.label === name) || {
-        id: 'sub_' + newId().slice(0, 12),
-        label: name,
-        color: ['#457C77', '#7353A0', '#B55B42', '#4969B2'][subjects.length % 4],
-        emoji: '📖',
-      },
-    ]);
+  const options = new Map();
+  for (const subject of [...subjects, ...defaults, ...created]) {
+    const key = subjectKey(subject.label);
+    if (!options.has(key)) options.set(key, subject);
+  }
+  suggested.forEach((label, index) => {
+    const key = subjectKey(label);
+    if (!options.has(key)) options.set(key, {
+      id: 'sub_' + key.replaceAll(' ', '-'),
+      label,
+      color: subjectPalette[index % subjectPalette.length],
+      emoji: '📖',
+    });
+  });
+  function choose(subject) {
+    const key = subjectKey(subject.label);
+    if (subjects.some((item) => subjectKey(item.label) === key)) {
+      change(subjects.filter((item) => subjectKey(item.label) !== key));
+    } else {
+      change([...subjects, subject]);
+    }
   }
   return (
     <>
       <p>Pick any number. You can edit these in Focus.</p>
       <div className="lm-days">
-        {names.map((name) => (
+        {[...options].map(([key, subject]) => (
           <button
-            key={name}
-            aria-pressed={subjects.some((s) => s.label === name)}
-            onClick={() => choose(name)}
+            key={key}
+            className="lm-subject-choice"
+            style={{ '--subject-color': subject.color }}
+            aria-pressed={subjects.some((item) => subjectKey(item.label) === key)}
+            onClick={() => choose(subject)}
           >
-            {name}
+            <span className="lm-subject-swatch" aria-hidden="true" />
+            {subject.label}
           </button>
         ))}
       </div>
@@ -157,9 +167,17 @@ function Subjects({ defaults, education, subjects, change }) {
           e.preventDefault();
           const value = custom.trim();
           if (!value) return;
-          const existing = names.find((n) => n.toLowerCase() === value.toLowerCase());
-          if (!existing) setCreated([...created, value]);
-          if (!subjects.some((s) => s.label === existing)) choose(existing || value);
+          const key = subjectKey(value);
+          if (subjects.some((subject) => subjectKey(subject.label) === key)) return;
+          const existing = options.get(key);
+          const subject = existing || {
+            id: 'sub_' + newId().slice(0, 12),
+            label: value,
+            color: subjectPalette[created.length % subjectPalette.length],
+            emoji: '📖',
+          };
+          if (!existing) setCreated([...created, subject]);
+          choose(subject);
           setCustom('');
         }}
       >
@@ -175,56 +193,88 @@ function Subjects({ defaults, education, subjects, change }) {
     </>
   );
 }
-function Projection({ plan, example = false }) {
+const subjectPalette = ['#457C77', '#7353A0', '#B55B42', '#4969B2', '#8B5472', '#887332'];
+
+function Projection({ plan }) {
   const [week, month, year] = projection(plan);
+  const count = plan.days.length;
+  const periods = [
+    { label: 'a week', hours: week },
+    { label: 'a month', hours: month },
+    { label: 'a year', hours: year },
+  ];
+
   return (
-    <div className="lm-graph">
-      <div className="lm-bars" aria-hidden="true">
-        {(example
-          ? [40, 60, 28, 86, 58, 100, 45]
-          : days.map((_, i) => (plan.days.includes(i) ? Math.max(8, plan.daily / 1.8) : 0))
-        ).map((n, i) => (
-          <div key={i}>
-            <i style={{ height: n + '%', '--i': i }} />
-            <span>{days[i][0]}</span>
+    <div className="lm-goal-impact">
+      <p>At <strong>{plan.daily} min a day</strong>, <strong>{count} {count === 1 ? 'day' : 'days'} a week</strong>,
+        that’s about</p>
+      <div className="lm-impact-totals">
+        {periods.map(({ label, hours }) => (
+          <div key={label} className="lm-impact-stat">
+            <strong><Counter value={Math.round(hours)} underOne={hours > 0 && hours < 0.5} /></strong>
+            <span>{Math.round(hours) === 1 || hours < 0.5 ? 'hour' : 'hours'} {label}</span>
           </div>
         ))}
       </div>
-      {!example && (
-        <>
-          <p>
-            At {plan.daily} min a day, {plan.days.length} days a week
-          </p>
-          <div className="lm-totals">
-            {[week, month, year].map((hours, i) => (
-              <span key={i}>
-                <b>
-                  <Counter value={hours} />
-                </b>
-                {['hr / week', 'hr / month', 'hr / year'][i]}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
     </div>
   );
 }
-function Counter({ value }) {
-  const ref = useRef();
+
+function Counter({ value, underOne }) {
+  const ref = useRef(null);
   useEffect(() => {
-    if (ref.current.closest('[data-still="true"]')) return;
+    const element = ref.current;
+    if (underOne || element.closest('[data-still="true"]')) return;
     let frame;
     const start = performance.now();
-    function tick(t) {
-      const p = Math.min(1, Math.max(0, (t - start) / 480));
-      ref.current.textContent = String(Math.round(value * p * 100) / 100);
-      if (p < 1) frame = requestAnimationFrame(tick);
+    function tick(time) {
+      const progress = Math.min(1, Math.max(0, (time - start) / 460));
+      const eased = 1 - (1 - progress) ** 3;
+      element.textContent = Math.round(value * eased).toLocaleString();
+      if (progress < 1) frame = requestAnimationFrame(tick);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [value]);
-  return <span ref={ref}>{value}</span>;
+  }, [value, underOne]);
+  const label = underOne ? '<1' : value.toLocaleString();
+  return <>
+    <span className="lm-visually-hidden">{underOne ? 'Less than 1' : label}</span>
+    <span ref={ref} aria-hidden="true">{label}</span>
+  </>;
+}
+
+function SubjectLegend({ subjects }) {
+  return <ul className="lm-subject-legend">{subjects.map((subject) => (
+    <li key={subject.id} style={{ '--subject-color': subject.color }}>
+      <span className="lm-subject-swatch" aria-hidden="true" />
+      {subject.label}{subject.minutes !== undefined && <b>{subject.minutes} min</b>}
+    </li>
+  ))}</ul>;
+}
+
+function AnalyticsPreview({ subjects, focus }) {
+  const featured = subjects.slice(0, 3);
+  const timeByDay = [25, 40, 20, 55, 35, 60, 25];
+  const totals = featured.map((subject, index) => ({
+    ...subject,
+    minutes: timeByDay.reduce((sum, time, day) => day % featured.length === index ? sum + time : sum, 0),
+  }));
+  const leastStudied = totals.reduce((least, subject) => subject.minutes < least.minutes ? subject : least);
+  return (
+    <div className="lm-graph lm-analytics-example">
+      <p>Example week · 4 hr 20 min</p>
+      <div className="lm-bars" aria-hidden="true">
+        {timeByDay.map((minutes, index) => (
+          <div key={index}>
+            <i style={{ height: minutes / 60 * 100 + '%', backgroundColor: featured[index % featured.length].color, '--i': index }}/>
+            <span>{days[index][0]}</span>
+          </div>
+        ))}
+      </div>
+      <SubjectLegend subjects={totals}/>
+      <p>Try a <strong>{focus}-minute block</strong> of {leastStudied.label} next.</p>
+    </div>
+  );
 }
 function TimerPreview({ plan, update }) {
   const [running, setRunning] = useState(false),
@@ -267,7 +317,7 @@ function TimerPreview({ plan, update }) {
         <input
           type="range"
           min={5}
-          max={plan.daily}
+          max={Math.min(plan.daily, MAX_PLAN_FOCUS_MINUTES)}
           value={plan.focus}
           onChange={(e) => {
             reset();
@@ -431,12 +481,19 @@ function Rewards({ still }) {
 }
 export function Journey({ defaults, replay, initial, still, onExit, onSignIn, onAccount, onApply }) {
   const [state, set] = useState(() => {
-    if (replay) return { step: 1, answers: initial };
+    if (replay) {
+      const subjects = new Map();
+      for (const subject of initial.subjects || []) {
+        const key = subjectKey(subject.label);
+        if (!subjects.has(key)) subjects.set(key, subject);
+      }
+      return { step: 1, answers: { ...initial, subjects: [...subjects.values()] } };
+    }
     const saved = readSetup();
     return Number.isInteger(saved.step) &&
       ((saved.step >= 1 && saved.step <= 19) || saved.step === 21) &&
       saved.answers
-      ? saved
+      ? { ...saved, step: [10, 11].includes(saved.step) && saved.scheduleFirst !== true ? 10 : saved.step }
       : { step: 1, answers: {} };
   });
   const { step, answers: a } = state;
@@ -452,7 +509,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
   useEffect(() => {
     if (!replay) {
       try {
-        localStorage.setItem(draftKey, JSON.stringify(state));
+        localStorage.setItem(draftKey, JSON.stringify({ ...state, scheduleFirst: true }));
       } catch {
         setError('Device storage is full. Free space to save your progress.');
       }
@@ -492,7 +549,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
     if (step === 19) {
       if (!replay) {
         try {
-          localStorage.setItem(draftKey, JSON.stringify(state));
+          localStorage.setItem(draftKey, JSON.stringify({ ...state, scheduleFirst: true }));
         } catch {
           setError('Free some device storage to save your plan.');
           return;
@@ -513,7 +570,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
   }
   const offline = () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ ...state, step: 21 }));
+      localStorage.setItem(draftKey, JSON.stringify({ ...state, step: 21, scheduleFirst: true }));
       go(21);
     } catch {
       setError('Enable device storage to save your first session.');
@@ -647,20 +704,11 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
         )}
         {step === 10 && (
           <>
-            <Projection plan={plan} />
-            <p>
-              {a.days
-                ? 'Based on your chosen study days.'
-                : 'Assuming five days a week. Choose your days next.'}
-            </p>
-          </>
-        )}
-        {step === 11 && (
-          <>
+            <p>Pick the days you can usually make time to study.</p>
             <Days selected={plan.days} change={(days) => update({ days })} />
-            <Projection plan={plan} />
           </>
         )}
+        {step === 11 && <Projection plan={plan} />}
         {step === 12 && (
           <>
             <Choices
@@ -703,13 +751,10 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
         {step === 15 && <Rewards still={still} />}
         {step === 16 && <BoardDemo plan={plan} />}
         {step === 17 && (
-          <>
-            <p>Example week · 4 hr 20 min · up 12%</p>
-            <Projection plan={plan} example />
-            <p>Biology 50% · Maths 30% · English 20%</p>
-            <h2>Suggested session</h2>
-            <p>English has had the least time this week. Try a {plan.focus}-minute round.</p>
-          </>
+          <AnalyticsPreview
+            subjects={a.subjects?.length ? a.subjects : [{ id: 'general', label: 'General study', color: subjectPalette[1] }]}
+            focus={plan.focus}
+          />
         )}
         {step === 18 && (
           <>
@@ -723,29 +768,20 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
         )}
         {step === 19 && (
           <>
-            <CharacterPortrait value={{ model: plan.model }} size={88} />
-            <h2>
-              {plan.daily} min a day · {plan.daily * plan.days.length} min a week
-            </h2>
-            <p>
-              {plan.days.map((i) => days[i]).join(' · ')}
-              <br />
-              {plan.period}
-              {plan.remind ? ' · Reminder at ' + plan.time : ''}
-            </p>
-            <dl>
-              {[
-                ['Goal', summary.motivation],
-                ['Subjects', a.subjects?.map((s) => s.label).join(', ') || 'General study'],
-                ['Focus', plan.focus + ' min'],
-                ['Pomodoro break', plan.rest + ' min'],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className="lm-plan-overview">
+              <CharacterPortrait value={{ model: plan.model }} size={60} />
+              <div>
+                <h2>{goalDuration(plan.daily)} a day</h2>
+                <p>{goalDuration(plan.daily * plan.days.length)} a week</p>
+              </div>
+            </div>
+            <div className="lm-plan-details">
+              <p><strong>{plan.days.map((i) => days[i]).join(' · ')}</strong></p>
+              <p>{plan.period}{plan.remind ? ' · Reminder at ' + plan.time : ''}</p>
+              <p>{plan.focus} min focus <span aria-hidden="true">·</span> {plan.rest} min Pomodoro break</p>
+              <p>{summary.motivation}</p>
+            </div>
+            {a.subjects?.length ? <SubjectLegend subjects={a.subjects} /> : <p>General study</p>}
             <p>
               {obstacles[obstaclesSelected[0]] ||
                 'Start with one ' + plan.focus + '-minute block, then check your progress in Planner.'}
@@ -759,7 +795,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
           <button
             className="lm-primary"
             onClick={next}
-            disabled={busy || (!plan.days.length && step === 11) || (step === 5 && !a.motivation)}
+            disabled={busy || (!plan.days.length && step === 10) || (step === 5 && !a.motivation)}
           >
             {busy
               ? 'Saving…'

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {canSaveSession,focusSessionLimit,STANDARD_MAX_SESSION_SECONDS} from './sessionDuration.js';
+import {canSaveSession,countdownMinuteLimit,focusSessionLimit,STANDARD_MAX_SESSION_SECONDS} from './sessionDuration.js';
 import {advancePomodoroClock,validPomodoroFocusSeconds,createPomodoroState} from './pomodoro.js';
 
 // Exercise the actual finish button handler, including its save-in-progress
@@ -80,4 +80,10 @@ test("Premium stopwatch and open-ended Pomodoro can run across days",()=>{
 test("countdown saves at the selected duration even after a late wake",()=>{
   assert.deepEqual(runEnd({mode:"timer",duration:720, getTrueElapsed:()=>800}).saves,[720]);
   assert.deepEqual(runEnd({mode:"timer",duration:18000,sessionBillingMode:{current:"production"},getTrueElapsed:()=>18100}).saves,[18000]);
+});
+
+test('countdown sliders preserve the free limit and allow long Premium durations',()=>{
+  assert.equal(countdownMinuteLimit(false, 4*3600),180);
+  assert.equal(countdownMinuteLimit(true, 4*3600),1440);
+  assert.equal(countdownMinuteLimit(true, 25*3600),1500);
 });
