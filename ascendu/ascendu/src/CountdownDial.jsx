@@ -1,52 +1,77 @@
-import { useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { countdownMinuteLimit, MIN_SESSION_SECONDS } from './sessionDuration.js';
+import './countdownDial.css';
 
 const MIN_MINUTES = MIN_SESSION_SECONDS / 60;
-const PIXELS_PER_MINUTE = 8;
-const SWIPE_THRESHOLD = 6;
+const PIXELS_PER_MINUTE = 4;
 
 export default function CountdownDial({ duration, premium, format, disabled, onChange }) {
   const input = useRef(null);
-  const swipe = useRef(null);
+  const scroller = useRef(null);
+  const drag = useRef(null);
+  const lastValue = useRef(null);
   const max = countdownMinuteLimit(premium, duration);
   const minutes = Math.min(max, Math.max(MIN_MINUTES, Math.round(duration / 60)));
 
+  // Ignore our own controlled-value echo so React never interrupts a touch fling.
+  useLayoutEffect(() => {
+    const target = (minutes - MIN_MINUTES) * PIXELS_PER_MINUTE;
+    if (lastValue.current !== minutes || disabled) {
+      scroller.current.scrollLeft = target;
+      lastValue.current = minutes;
+    }
+  }, [minutes, max, disabled]);
+
+  useEffect(() => {
+    if (disabled) drag.current = null;
+  }, [disabled]);
+
+  function scroll() {
+    if (disabled) return;
+    const next = Math.min(max, Math.max(MIN_MINUTES,
+      MIN_MINUTES + Math.round(scroller.current.scrollLeft / PIXELS_PER_MINUTE)));
+    if (next === lastValue.current) return;
+    lastValue.current = next;
+    onChange(next * 60);
+  }
+
   function begin(event) {
-    if (disabled || !event.isPrimary || event.button !== 0) return;
-    swipe.current = { id: event.pointerId, x: event.clientX, minutes, value: minutes };
+    // Touch uses the browser's own scrolling and momentum.
+    if (disabled || event.pointerType === 'touch' || !event.isPrimary || event.button !== 0) return;
     input.current.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, x: event.clientX, left: scroller.current.scrollLeft };
   }
 
   function move(event) {
-    const gesture = swipe.current;
-    if (!gesture || gesture.id !== event.pointerId) return;
-    const distance = event.clientX - gesture.x;
-    const offset = Math.abs(distance) < SWIPE_THRESHOLD ? 0 : Math.round(distance / PIXELS_PER_MINUTE);
-    const value = Math.min(max, Math.max(MIN_MINUTES, gesture.minutes + offset));
-    if (value !== gesture.value) {
-      gesture.value = value;
-      onChange(value * 60);
-    }
+    const origin = drag.current;
+    if (disabled || origin?.id !== event.pointerId) return;
+    scroller.current.scrollLeft = origin.left - (event.clientX - origin.x);
   }
 
-  function end(event, canceled = false) {
-    const gesture = swipe.current;
-    if (gesture?.id !== event.pointerId) return;
-    if (canceled && gesture.value !== gesture.minutes) onChange(gesture.minutes * 60);
-    else if (!canceled) move(event);
-    swipe.current = null;
+  function end(event) {
+    if (drag.current?.id === event.pointerId) drag.current = null;
   }
 
-  return (
-    <div className="lm-countdown-dial" onPointerDown={begin} onPointerMove={move}
-      onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
-      onLostPointerCapture={event => end(event, true)}>
-      <input ref={input} type="range" min={MIN_MINUTES} max={max} step={1} value={minutes}
-        disabled={disabled} aria-label="Countdown duration" aria-valuetext={minutes + ' minutes'}
-        onChange={event => onChange(Number(event.target.value) * 60)}/>
-      <span className="lumora-timer-value" aria-hidden="true">{format(minutes * 60)}</span>
-      <span className="lm-countdown-grip" aria-hidden="true"/>
+  return <div className="lm-countdown-dial lm-countdown-ruler" data-disabled={!!disabled}>
+    <input ref={input} type="range" min={MIN_MINUTES} max={max} step={1} value={minutes}
+      disabled={disabled} aria-label="Countdown duration" aria-valuetext={minutes + ' minutes'}
+      onChange={event => onChange(Number(event.target.value) * 60)}/>
+    <span className="lumora-timer-value" aria-hidden="true">{format(minutes * 60)}</span>
+    <div className="lm-countdown-scale">
+      <div ref={scroller} className="lm-countdown-scroll" aria-hidden="true" onScroll={scroll}
+        onPointerDown={begin} onPointerMove={move} onPointerUp={end}
+        onPointerCancel={end} onLostPointerCapture={end}>
+        <div className="lm-countdown-track" style={{ width: `${(max - MIN_MINUTES) * PIXELS_PER_MINUTE}px` }}>
+          {Array.from({ length: max - MIN_MINUTES + 1 }, (_, index) => {
+            const minute = index + MIN_MINUTES;
+            return <span key={minute} className="lm-countdown-stop" style={{ left: `${index * PIXELS_PER_MINUTE}px` }}>
+              {minute % 5 === 0 && <i className="lm-countdown-tick"/>}
+            </span>;
+          })}
+        </div>
+      </div>
+      <span className="lm-countdown-marker" aria-hidden="true"/>
     </div>
-  );
+  </div>;
 }
