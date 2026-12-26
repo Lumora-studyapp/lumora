@@ -1,0 +1,74 @@
+/* A stationary playhead over a moving, unlabeled five-minute scale. */
+.sg-shell[data-native-study] .lm-countdown-dial.lm-countdown-ruler {
+  width: min(420px, calc(100vw - 48px));
+  padding: 0;
+  border-radius: 0;
+  cursor: default;
+  touch-action: auto;
+}
+.sg-shell[data-native-study] .lm-countdown-dial.lm-countdown-ruler .lumora-timer-value {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .015em;
+}
+.lm-countdown-scale {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  margin-top: 16px;
+  color: var(--sg-theme-text, var(--lm-accent-text));
+}
+.lm-countdown-scroll {
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-inline: 50%;
+  box-sizing: border-box;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  cursor: grab;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+.lm-countdown-scroll::-webkit-scrollbar { display: none; }
+.lm-countdown-scroll:active { cursor: grabbing; }
+.lm-countdown-track {
+  position: relative;
+  height: 100%;
+}
+.lm-countdown-stop {
+  position: absolute;
+  top: 0;
+  width: 0;
+  height: 100%;
+  scroll-snap-align: center;
+}
+.lm-countdown-tick {
+  position: absolute;
+  top: 15px;
+  width: 2px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .24;
+  transform: translateX(-50%);
+}
+.lm-countdown-marker {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  width: 3px;
+  height: 16px;
+  border-radius: 3px;
+  background: currentColor;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.lm-countdown-ruler[data-disabled="true"] .lm-countdown-scroll {
+  overflow-x: hidden;
+  touch-action: pan-y;
+  cursor: default;
+}
+.lm-countdown-ruler[data-disabled="true"] .lm-countdown-scale { opacity: .45; }
