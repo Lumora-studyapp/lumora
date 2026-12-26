@@ -16,11 +16,21 @@ export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revisi
 export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
+const accountBoardCalls = new Set(["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking"]);
+
 export async function launchCall(name, data = {}) {
   try {
     if ((studyCallables.has(name) && !STUDY_SAVING_ENABLED) ||
         (walletCallables.has(name) && !LAUNCH_SERVICES_ENABLED)) {
       return {ok:false,error:"This feature is temporarily unavailable."};
+    }
+    if (accountBoardCalls.has(name)) {
+      try {
+        return await accountRequest(auth.currentUser, name, data);
+      } catch (error) {
+        // Older API deployments do not recognize the new account actions yet.
+        if (error.status !== 400 || error.message !== "Unknown account action.") throw error;
+      }
     }
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {

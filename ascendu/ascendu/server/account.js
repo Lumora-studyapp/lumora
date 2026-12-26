@@ -1,12 +1,45 @@
+import globalBoard from '../functions/globalBoard.cjs';
 import { eligibilityForAgeInput } from '../functions/accountEligibility.cjs';
 
 export class AccountError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+const { createGlobalBoard, TERMS_VERSION } = globalBoard;
+const boardActions = new Set(['acceptCommunityTerms', 'getLaunchGlobalBoard', 'setLaunchGlobalRanking']);
+
+class BoardError extends AccountError {
+  constructor(code, message) {
+    super({ 'invalid-argument': 400, 'permission-denied': 403, 'failed-precondition': 409 }[code] ?? 503, message);
+  }
+}
+
+function resolveBoard(db, uid, action, data) {
+  async function identify(_request, community, reader) {
+    const read = ref => reader ? reader.get(ref) : ref.get();
+    const [lock, snapshot, mapping] = await Promise.all([
+      read(db.collection('accountDeletionLocks').doc(uid)),
+      read(db.collection('launch_accounts').doc(uid)),
+      read(db.collection('usernames').where('uid', '==', uid).limit(2)),
+    ]);
+    const account = snapshot.data();
+    const username = mapping.docs[0]?.id;
+    if (lock.exists || !account?.eligible || !username || mapping.size !== 1 ||
+        (account.username && account.username !== username)) {
+      throw new AccountError(403, 'Complete your account setup first.');
+    }
+    if (community && account.communitySuspended) throw new AccountError(403, 'Community access is suspended.');
+    if (community && account.termsVersion !== TERMS_VERSION) throw new AccountError(409, 'Accept the Lumora community rules first.');
+    return { uid, username, account };
+  }
+
+  return createGlobalBoard(db, BoardError, identify)[action]({ data });
+}
+
 export async function resolveAccount(db, identity, input) {
   const { uid, email } = identity;
   const action = input?.action;
+  if (boardActions.has(action)) return resolveBoard(db, uid, action, input);
   if (!['status', 'confirmAge', 'claimUsername'].includes(action)) throw new AccountError(400, 'Unknown account action.');
   const eligibility = action === 'confirmAge' ? eligibilityForAgeInput(input) : null;
   if (eligibility && !eligibility.eligible) throw new AccountError(422, 'This account cannot continue. Contact Lumora support for help.');

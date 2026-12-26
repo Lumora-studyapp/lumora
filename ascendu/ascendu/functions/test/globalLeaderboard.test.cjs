@@ -37,7 +37,7 @@ function fixture() {
       get: async () => {
         const docs = [...documents.keys()].filter(key => key.slice(0, key.lastIndexOf("/")) === path)
           .map(snapshot).filter(doc => operator === "in" ? value.includes(doc.data()[field]) : value === doc.data()[field]);
-        return { empty: docs.length === 0, docs };
+        return { empty: docs.length === 0, size: docs.length, docs };
       },
     }),
   });
@@ -46,10 +46,11 @@ function fixture() {
     getAll: async (...refs) => Promise.all(refs.filter(ref => typeof ref.get === "function").map(ref => ref.get())),
     runTransaction: async action => action({
       get: ref => ref.get(),
+      set: (ref, data, options) => documents.set(ref.path, options?.merge ? {...documents.get(ref.path), ...data} : data),
       update: (ref, changes) => Object.assign(documents.get(ref.path), changes),
     }),
   };
-  return { ...createLaunchAccess(db), documents };
+  return { ...createLaunchAccess(db), db, documents };
 }
 
 const request = data => ({ auth: { uid: "viewer" }, data });
@@ -100,4 +101,27 @@ test("global ranks require community access and a valid period", async () => {
   await assert.rejects(service.getLaunchGlobalBoard.run(request({ view: "past", weekKey: getStudyWeekKey() })), { code: "invalid-argument" });
   delete service.documents.get("launch_accounts/viewer").termsVersion;
   await assert.rejects(service.getLaunchGlobalBoard.run(request({ view: "weekly" })), { code: "failed-precondition" });
+});
+
+test("the account API accepts terms and loads rankings through the same privacy checks", async () => {
+  const { resolveAccount } = await import("../../server/account.js");
+  const { db, documents } = fixture();
+  const call = (action, data = {}) => resolveAccount(db, { uid: "viewer" }, { action, ...data });
+  documents.get("launch_accounts/viewer").termsVersion = 0;
+  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 409 });
+  await assert.rejects(call("acceptCommunityTerms", { version: 0 }), { status: 400 });
+  await call("acceptCommunityTerms", { version: 1 });
+  const firstCode = documents.get("launch_accounts/viewer").friendCode;
+  await call("acceptCommunityTerms", { version: 1 });
+  assert.match(firstCode, /^[A-F0-9]{20}$/);
+  assert.equal(documents.get("launch_accounts/viewer").friendCode, firstCode);
+  assert.deepEqual((await call("getLaunchGlobalBoard", { view: "weekly" })).rows.map(row => row.username), ["optin"]);
+  await call("setLaunchGlobalRanking", { enabled: true });
+  assert.deepEqual((await call("getLaunchGlobalBoard", { view: "weekly" })).rows.map(row => row.username), ["optin", "viewer"]);
+  documents.get("launch_accounts/viewer").communitySuspended = true;
+  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 403 });
+  await assert.rejects(call("acceptCommunityTerms", { version: 1 }), { status: 403 });
+  await call("setLaunchGlobalRanking", { enabled: false });
+  documents.set("accountDeletionLocks/viewer", {});
+  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 403 });
 });

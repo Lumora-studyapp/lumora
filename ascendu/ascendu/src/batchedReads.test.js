@@ -35,6 +35,11 @@ test("community calls work when wallet and study saving are disabled", async () 
     LAUNCH_SERVICES_ENABLED: false,
     STUDY_SAVING_ENABLED: false,
     functions: {},
+    auth: { currentUser: {} },
+    accountRequest: async (_, action) => {
+      calls.push(action);
+      return { ok: true };
+    },
     httpsCallable: (_, name) => async () => {
       calls.push(name);
       return { data: { ok: true } };
@@ -42,7 +47,7 @@ test("community calls work when wallet and study saving are disabled", async () 
   });
   for (const node of ast.program.body) {
     if (node.type === "VariableDeclaration" &&
-        ["studyCallables", "walletCallables"].includes(node.declarations[0].id.name)) {
+        ["studyCallables", "walletCallables", "accountBoardCalls"].includes(node.declarations[0].id.name)) {
       vm.runInContext(source.slice(node.start, node.end), context);
     }
     if (node.declaration?.id?.name === "launchCall") {
@@ -56,4 +61,15 @@ test("community calls work when wallet and study saving are disabled", async () 
     assert.equal((await context.launchCall(name)).ok, false, name);
   }
   assert.deepEqual(calls, community);
+  context.accountRequest = async () => {
+    throw Object.assign(new Error("Unknown account action."), { status: 400 });
+  };
+  assert.equal((await context.launchCall("getLaunchGlobalBoard")).ok, true);
+  assert.equal(calls.at(-1), "getLaunchGlobalBoard");
+  const count = calls.length;
+  context.accountRequest = async () => {
+    throw Object.assign(new Error("Community access is suspended."), { status: 403 });
+  };
+  assert.equal((await context.launchCall("getLaunchGlobalBoard")).ok, false);
+  assert.equal(calls.length, count);
 });
