@@ -1208,3 +1208,17 @@ button.lm-board-rank-row { cursor: pointer; }
   border: 0;
   box-shadow: none;
 }
+
+.sg-shell[data-native-study][data-background] .lm-sheet-done {
+  display: block;
+  width: auto !important;
+  min-width: 96px;
+  min-height: 44px;
+  margin-inline: auto !important;
+  padding: 6px 18px !important;
+  background: transparent !important;
+  border: 1px solid var(--lm-border) !important;
+  border-radius: 12px !important;
+  color: var(--lm-text) !important;
+  box-shadow: none !important;
+}

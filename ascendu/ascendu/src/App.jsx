@@ -5833,7 +5833,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
             })}
           </div>
         )}
-        <button style={sh.closeBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={sh.closeBtn} onClick={onClose}>Done</button>
       </SlideOut>
       {enhSkin && (
         <EnhanceModal skin={enhSkin} tier={enhancements[enhSkin.id]||0} coins={coins}
@@ -5988,7 +5988,7 @@ function EnhanceModal({ skin, tier, coins, onUpgrade, onClose, onBack }) {
           <div style={em.maxedCard}>✨ Fully enhanced — every {skin.name} you plant is Radiant.</div>
         )}
 
-        <button style={em.doneBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={em.doneBtn} onClick={onClose}>Done</button>
       </SlideOut>
     </div>
   );
@@ -6059,7 +6059,7 @@ export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, 
             );
           })}
         </div>
-        <button style={bg.closeBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={bg.closeBtn} onClick={onClose}>Done</button>
       </SlideOut>
     </div>
   );
@@ -6321,7 +6321,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
           </button>
         </div>
 
-        <button style={ap.doneBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={ap.doneBtn} onClick={onClose}>Done</button>
       </SlideOut>
       {showSessionEditor && (
         <AdminSessionEditor admin={admin.user} username={target}
@@ -6460,7 +6460,7 @@ function MySessionsPanel({ user, history, queueRows, subjects, onEdit, onClose, 
           </div>
         )}
 
-        <button style={ms.closeBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={ms.closeBtn} onClick={onClose}>Done</button>
       </SlideOut>
     </div>
   );
@@ -6625,7 +6625,7 @@ function AdminSessionEditor({ admin, username, onClose, onBack }) {
           </>
         )}
 
-        <button style={ms.closeBtn} onClick={onClose}>Done</button>
+        <button className="lm-sheet-done" style={ms.closeBtn} onClick={onClose}>Done</button>
       </SlideOut>
     </div>
   );
