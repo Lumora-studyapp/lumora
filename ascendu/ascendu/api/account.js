@@ -32,6 +32,6 @@ export default async function account(req, res) {
     const invalidSession = ['auth/argument-error','auth/id-token-expired','auth/id-token-revoked','auth/user-disabled','auth/user-not-found','auth/invalid-id-token'].includes(error.code);
     res.statusCode = error instanceof AccountError ? error.status : invalidSession ? 401 : 503;
     if (res.statusCode === 503) console.error('Account service unavailable', error.code || error.name);
-    res.end(JSON.stringify({ok:false,error: error instanceof AccountError ? error.message : invalidSession ? 'Your session expired. Sign in again.' : 'Lumora could not check your account. Please try again.'}));
+    res.end(JSON.stringify({ok:false,...(error instanceof AccountError && error.details ? {details:error.details} : {}),error: error instanceof AccountError ? error.message : invalidSession ? 'Your session expired. Sign in again.' : 'Lumora could not check your account. Please try again.'}));
   }
 }

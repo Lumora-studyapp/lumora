@@ -1,3 +1,4 @@
+import communityBoard from "../functions/communityBoard.cjs";
 import globalBoard from '../functions/globalBoard.cjs';
 import { eligibilityForAgeInput } from '../functions/accountEligibility.cjs';
 
@@ -6,11 +7,13 @@ export class AccountError extends Error {
 }
 
 const { createGlobalBoard, TERMS_VERSION } = globalBoard;
-const boardActions = new Set(['acceptCommunityTerms', 'getLaunchGlobalBoard', 'setLaunchGlobalRanking']);
+const boardActions = new Set(['acceptCommunityTerms', 'getLaunchGlobalBoard', 'setLaunchGlobalRanking',
+  'getLaunchFriends', 'getLaunchFriendBoard', 'sendLaunchFriendRequest', 'getLaunchGroups', 'getLaunchGroupBoard', 'updateLaunchGroup', 'launchUserSafety']);
 
 class BoardError extends AccountError {
-  constructor(code, message) {
-    super({ 'invalid-argument': 400, 'permission-denied': 403, 'failed-precondition': 409 }[code] ?? 503, message);
+  constructor(code, message, details) {
+    super({ 'invalid-argument': 400, 'not-found': 404, 'already-exists': 409, 'permission-denied': 403, 'failed-precondition': 409 }[code] ?? 503, message);
+    this.details = details;
   }
 }
 
@@ -33,7 +36,8 @@ function resolveBoard(db, uid, action, data) {
     return { uid, username, account };
   }
 
-  return createGlobalBoard(db, BoardError, identify)[action]({ data });
+  const handler = createGlobalBoard(db, BoardError, identify)[action] ?? communityBoard.createCommunityBoard(db, BoardError, identify)[action];
+  return handler({ data });
 }
 
 export async function resolveAccount(db, identity, input) {

@@ -123,4 +123,4 @@ function createGlobalBoard(db, HttpsError, identify) {
   };
 }
 
-module.exports = { createGlobalBoard, TERMS_VERSION, rankingPortraits, validRankingUsername };
+module.exports = { globalRankingCandidates, sharesGlobalRanking, createGlobalBoard, TERMS_VERSION, rankingPortraits, validRankingUsername };

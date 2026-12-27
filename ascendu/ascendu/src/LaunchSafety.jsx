@@ -16,7 +16,8 @@ export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revisi
 export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
-const accountBoardCalls = new Set(["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking"]);
+const accountBoardCalls = new Set(["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking",
+  "getLaunchFriends", "getLaunchFriendBoard", "sendLaunchFriendRequest", "getLaunchGroups", "getLaunchGroupBoard", "updateLaunchGroup", "launchUserSafety"]);
 
 export async function launchCall(name, data = {}) {
   try {
