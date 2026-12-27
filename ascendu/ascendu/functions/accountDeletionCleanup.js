@@ -268,8 +268,10 @@ async function cleanupPage({ db, bucket, uid, state, pageSize }) {
       await bucket.deleteFiles({ prefix: `study_profiles/${key}/`, versions: true });
     }
     const launchAccount = db.collection("launch_accounts").doc(uid);
-    const friendCode = (await launchAccount.get()).data()?.friendCode;
-    if (validKey(friendCode)) await db.collection("launch_friend_codes").doc(friendCode).delete();
+    const account = (await launchAccount.get()).data();
+    for (const code of new Set([account?.friendCode, account?.shortFriendCode])) {
+      if (validKey(code)) await db.collection("launch_friend_codes").doc(code).delete();
+    }
     await launchAccount.delete();
     await db.collection("feedback_limits").doc(createHash("sha256").update(uid).digest("hex")).delete();
     await db.collection("roles").doc(uid).delete();

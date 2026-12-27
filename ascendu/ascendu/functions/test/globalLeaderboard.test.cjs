@@ -46,6 +46,8 @@ function fixture() {
     getAll: async (...refs) => Promise.all(refs.filter(ref => typeof ref.get === "function").map(ref => ref.get())),
     runTransaction: async action => action({
       get: ref => ref.get(),
+      getAll: (...refs) => db.getAll(...refs),
+      create: (ref, data) => { assert.ok(!documents.has(ref.path)); documents.set(ref.path, data); },
       set: (ref, data, options) => documents.set(ref.path, options?.merge ? {...documents.get(ref.path), ...data} : data),
       update: (ref, changes) => Object.assign(documents.get(ref.path), changes),
     }),
@@ -124,4 +126,27 @@ test("the account API accepts terms and loads rankings through the same privacy 
   await call("setLaunchGlobalRanking", { enabled: false });
   documents.set("accountDeletionLocks/viewer", {});
   await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 403 });
+});
+
+test("the account API lists groups, enforces private ranks, and preserves old friend codes", async () => {
+  const { resolveAccount } = await import("../../server/account.js");
+  const { db, documents } = fixture();
+  const call = (uid, action, data = {}) => resolveAccount(db, { uid }, { action, ...data });
+  documents.set("leaderboard_group_memberships/viewer", { groupIds: ["test-group"] });
+  assert.equal((await call("viewer", "getLaunchGroups")).groups[0].id, "test-group");
+  const period = { groupId: "test-group", view: "weekly", weekKey: getStudyWeekKey() };
+  assert.deepEqual((await call("viewer", "getLaunchGroupBoard", period)).rows.map(row => row.username), ["optin", "viewer"]);
+  await assert.rejects(call("private", "getLaunchGroupBoard", period), { status: 403 });
+
+  const legacyCode = "0123456789ABCDEF0123";
+  documents.get("launch_accounts/viewer").friendCode = legacyCode;
+  documents.set("launch_friend_codes/" + legacyCode, { uid: "viewer" });
+  const { friendCode } = await call("viewer", "getLaunchFriends");
+  assert.match(friendCode, /^[A-HJ-NP-Z2-9]{8}$/);
+  assert.equal((await call("viewer", "getLaunchFriends")).friendCode, friendCode);
+  await call("optin", "sendLaunchFriendRequest", { code: friendCode.toLowerCase() });
+  await call("private", "sendLaunchFriendRequest", { code: legacyCode });
+  assert.equal((await call("viewer", "getLaunchFriends")).connections.length, 2);
+  documents.get("friend_connections/optin__viewer").status = "accepted";
+  assert.deepEqual((await call("viewer", "getLaunchFriendBoard")).rows.map(row => row.username), ["optin", "viewer"]);
 });

@@ -1,0 +1,299 @@
+const { randomBytes } = require("node:crypto");
+const { readRevenueCatPremium } = require("./revenueCat.cjs");
+const { getStudyWeekKey } = require("./studyWeek");
+const { TERMS_VERSION, validRankingUsername, rankingPortraits, sharesGlobalRanking, globalRankingCandidates } = require("./globalBoard.cjs");
+
+const FREE_GROUP_LIMIT = 3;
+const FREE_MEMBER_LIMIT = 20;
+const PREMIUM_MEMBER_LIMIT = 100;
+const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
+const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
+const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.members.map(canonical).filter(Boolean))] : [];
+const pairId = (a, b) => [a, b].sort().join("__");
+const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function blockRef(db, owner, target) {
+  return db.collection("launch_blocks").doc(owner).collection("blocked").doc(target);
+}
+
+async function blocked(db, a, b, reader = db) {
+  const refs = [blockRef(db, a, b), blockRef(db, b, a)];
+  return (await reader.getAll(...refs)).some(snapshot => snapshot.exists);
+}
+
+function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenueCatPremium) {
+  const groups = db.collection("leaderboard_groups");
+  const memberships = db.collection("leaderboard_group_memberships");
+  const invites = db.collection("leaderboard_group_invites");
+  const accounts = db.collection("launch_accounts");
+  const friendCodes = db.collection("launch_friend_codes");
+  const reports = db.collection("launch_reports");
+  const usernames = db.collection("usernames");
+
+  const groupTier = uid => readPremium(uid, process.env.LUMORA_GROUP_BILLING_MODE === "test" ? "test" : "production").catch(() => null);
+
+  const groupCard = (snap, username, visible) => {
+    const data = snap.data();
+    const owner = canonical(data.owner);
+    return {
+      id: snap.id,
+      name: GROUP_LABELS.includes(data.name) ? data.name : GROUP_LABELS[0],
+      owner: visible.includes(owner) ? owner : "",
+      members: visible,
+      ...(membersOf(data).includes(username) && data.inviteCode ? { inviteCode: data.inviteCode } : {}),
+    };
+  };
+  const visibleMembers = async (group, username, checks = new Map()) => {
+    async function check(member) {
+      const mapping = await db.collection("usernames").doc(member).get();
+      const uid = mapping.data()?.uid;
+      if (!uid || await blocked(db, username, member)) return null;
+      const [account, lock] = await db.getAll(accounts.doc(uid), db.collection("accountDeletionLocks").doc(uid));
+      return account.data()?.eligible && !account.data()?.communitySuspended && !lock.exists ? member : null;
+    }
+    const allowed = await Promise.all(membersOf(group).map(member => {
+      if (member === username) return member;
+      if (!checks.has(member)) checks.set(member, check(member));
+      return checks.get(member);
+    }));
+    return allowed.filter(Boolean);
+  };
+
+  const withRankingPortraits = rows => rankingPortraits(db, rows);
+
+  return {
+    getLaunchFriends: async request => {
+      const { uid, account } = await identify(request, true);
+      const connections = db.collection("friend_connections");
+      const snapshots = await Promise.all(["requesterUid", "recipientUid"].map(field => connections.where(field, "==", uid).get()));
+      const records = new Map(snapshots.flatMap(snapshot => snapshot.docs.map(doc => [doc.id, { ...doc.data(), id: doc.id }])));
+      let friendCode = account.shortFriendCode;
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(friendCode || "")) {
+        friendCode = await db.runTransaction(async tx => {
+          const { account: latest } = await identify(request, true, tx);
+          if (/^[A-HJ-NP-Z2-9]{8}$/.test(latest.shortFriendCode || "")) return latest.shortFriendCode;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const code = Array.from(randomBytes(8), byte => codeAlphabet[byte % codeAlphabet.length]).join("");
+            const ref = friendCodes.doc(code);
+            if ((await tx.get(ref)).exists) continue;
+            tx.create(ref, { uid });
+            tx.update(accounts.doc(uid), { shortFriendCode: code });
+            return code;
+          }
+          throw new HttpsError("unavailable", "Could not create your friend code. Try again.");
+        });
+      }
+      return { ok: true, connections: [...records.values()], friendCode };
+    },
+    getLaunchFriendBoard: async request => {
+      const { uid, username } = await identify(request, true);
+      const connections = db.collection("friend_connections");
+      const snapshots = await Promise.all(["requesterUid", "recipientUid"].map(field => connections.where(field, "==", uid).get()));
+      const friends = snapshots.flatMap(snapshot => snapshot.docs.filter(doc => doc.data().status === "accepted").map(doc => {
+        const link = doc.data();
+        return link.requesterUid === uid ? link.recipientUsername : link.requesterUsername;
+      })).filter(validRankingUsername);
+      const visible = await visibleMembers({ members: [username, ...friends] }, username);
+      const board = (await db.collection("leaderboard_weekly").doc(getStudyWeekKey()).get()).data() || {};
+      const totals = new Map(globalRankingCandidates(board).map(row => [row.username, row]));
+      const rows = visible.map(name => totals.get(name) ?? { username: name, totalSecs: 0, sessions: 0 }).sort((a,b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
+      return { ok: true, rows: await withRankingPortraits(rows) };
+    },
+    sendLaunchFriendRequest: async request => {
+      const code = String(request.data?.code || "").trim().toUpperCase();
+      if (!/^(?:[0-9A-F]{20}|[A-HJ-NP-Z2-9]{8})$/.test(code)) throw new HttpsError("invalid-argument", "Enter a valid friend code.");
+      return db.runTransaction(async tx => {
+        const { uid, username } = await identify(request, true, tx);
+        const target = (await tx.get(friendCodes.doc(code))).data()?.uid;
+        if (!target || target === uid) throw new HttpsError("not-found", "That friend code is unavailable.");
+        const [mapping, targetAccount, lock] = await Promise.all([
+          tx.get(db.collection("usernames").where("uid", "==", target).limit(1)),
+          tx.get(accounts.doc(target)),
+          tx.get(db.collection("accountDeletionLocks").doc(target)),
+        ]);
+        if (mapping.empty || !targetAccount.data()?.eligible || targetAccount.data()?.termsVersion !== TERMS_VERSION || targetAccount.data()?.communitySuspended || lock.exists || await blocked(db, username, mapping.docs[0].id, tx)) {
+          throw new HttpsError("not-found", "That friend code is unavailable.");
+        }
+        const ref = db.collection("friend_connections").doc(pairId(uid, target));
+        if ((await tx.get(ref)).exists) throw new HttpsError("already-exists", "You already have a connection or a pending request.");
+        const now = Date.now();
+        tx.create(ref, { requesterUid: uid, requesterUsername: username, recipientUid: target,
+          recipientUsername: mapping.docs[0].id, userUids: [uid, target], status: "pending", createdAt: now, updatedAt: now });
+        return { ok: true };
+      });
+    },
+
+    launchUserSafety: async request => {
+      const { action, groupId, reason, source } = request.data || {};
+      const target = canonical(request.data?.username);
+      const validTarget = source === "global" ? validRankingUsername(target) : /^[a-z0-9_]{2,20}$/.test(target);
+      if (!validTarget || !["block", "report"].includes(action)) {
+        throw new HttpsError("invalid-argument", "Choose a user and an action.");
+      }
+      if (action === "report" && !["harassment", "inappropriate", "other"].includes(reason)) {
+        throw new HttpsError("invalid-argument", "Choose a reason for the report.");
+      }
+      return db.runTransaction(async tx => {
+        const { uid, username } = await identify(request, true, tx);
+        if (target === username) throw new HttpsError("invalid-argument", "Choose another user.");
+        const targetUid = (await tx.get(db.collection("usernames").doc(target))).data()?.uid;
+        if (!targetUid) throw new HttpsError("not-found", "That account is unavailable.");
+        const connection = db.collection("friend_connections").doc(pairId(uid, targetUid));
+        const friend = await tx.get(connection);
+        const group = typeof groupId === "string" && /^[\w-]{1,100}$/.test(groupId) ? await tx.get(groups.doc(groupId)) : null;
+        if (!friend.exists && ![username, target].every(member => membersOf(group?.data()).includes(member))) {
+          const fromGlobalBoard = source === "global" && sharesGlobalRanking((await tx.get(accounts.doc(targetUid))).data(), target);
+          if (!fromGlobalBoard) throw new HttpsError("permission-denied", "This user is outside your study circle.");
+          await assertAccountActive(db, targetUid, tx);
+        }
+        if (action === "block") {
+          tx.set(blockRef(db, username, target), { target, createdAt: Date.now() });
+          tx.delete(connection);
+          tx.delete(db.collection("friend_access").doc(username).collection("viewers").doc(targetUid));
+          tx.delete(db.collection("friend_access").doc(target).collection("viewers").doc(uid));
+        } else {
+          const ref = reports.doc(pairId(uid, targetUid) + "__" + uid);
+          const previous = await tx.get(ref);
+          if (!previous.exists || previous.data().status !== "open") {
+            tx.set(ref, { reporterUid: uid, targetUid, reason, status: "open", createdAt: Date.now() });
+          }
+        }
+        return { ok: true };
+      });
+    },
+
+    getLaunchGroups: async request => {
+      const { username } = await identify(request, true);
+      const ids = (await memberships.doc(username).get()).data()?.groupIds || [];
+      const checks = new Map();
+      const cards = [];
+      for (let offset = 0; offset < ids.length; offset += 5) {
+        const batch = await db.getAll(...ids.slice(offset, offset + 5).map(id => groups.doc(id)));
+        cards.push(...await Promise.all(batch.filter(snap => membersOf(snap.data()).includes(username))
+          .map(async snap => groupCard(snap, username, await visibleMembers(snap.data(), username, checks)))));
+      }
+      return { ok: true, groups: cards };
+    },
+
+    getLaunchGroupBoard: async request => {
+      const { username } = await identify(request, true);
+      const { groupId, view, weekKey } = request.data || {};
+      if (!/^[\w-]{1,100}$/.test(groupId || "") || (view !== "allTime" && !/^\d{4}-W\d{2}$/.test(weekKey || ""))) {
+        throw new HttpsError("invalid-argument", "Choose a valid ranking period.");
+      }
+      const group = (await groups.doc(groupId).get()).data();
+      if (!membersOf(group).includes(username)) throw new HttpsError("permission-denied", "This ranking is private.");
+      const board = (await (view === "allTime" ? db.collection("leaderboard_alltime").doc("data") : db.collection("leaderboard_weekly").doc(weekKey)).get()).data() || {};
+      const visible = await visibleMembers(group, username);
+      const totals = new Map(visible.map(member => [member, { username: member, totalSecs: 0, sessions: 0, subjects: {} }]));
+      for (const [raw, entry] of Object.entries(board)) {
+        const item = totals.get(canonical(raw));
+        if (!item) continue;
+        item.totalSecs += Number(entry?.totalSecs) || 0;
+        item.sessions += Number(entry?.sessions) || 0;
+      }
+      const rows = [...totals.values()].sort((a, b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
+      return { ok: true, rows: await withRankingPortraits(rows) };
+    },
+
+    updateLaunchGroup: async request => {
+      const { action, groupId, label } = request.data || {};
+      const target = canonical(request.data?.username);
+      const inputCode = String(request.data?.code || "").trim().toUpperCase();
+      const newCode = Array.from(randomBytes(8), byte => codeAlphabet[byte % codeAlphabet.length]).join("");
+      // Reuse a lookup on transaction retry, but re-read the group owner and UID inside the transaction.
+      const tiers = new Map();
+      const tier = uid => {
+        if (!uid) return null;
+        if (!tiers.has(uid)) tiers.set(uid, groupTier(uid));
+        return tiers.get(uid);
+      };
+      const checkMembershipLimit = async (ids, uid) => {
+        if (ids.length < FREE_GROUP_LIMIT) return;
+        const premium = await tier(uid);
+        if (premium?.active) return;
+        if (!premium) throw new HttpsError("unavailable", "We couldn't verify your subscription. Try again shortly.");
+        throw new HttpsError("failed-precondition", "Your Free plan includes three groups total.", { reason: "group-limit" });
+      };
+      return db.runTransaction(async tx => {
+        const { uid, username } = await identify(request, true, tx);
+        const membership = memberships.doc(username);
+        const ids = (await tx.get(membership)).data()?.groupIds || [];
+        const now = Date.now();
+        if (action === "create") {
+          if (!GROUP_LABELS.includes(label)) throw new HttpsError("invalid-argument", "Choose a preset group label.");
+          await checkMembershipLimit(ids, uid);
+          const group = groups.doc();
+          tx.create(invites.doc(newCode), { kind: "code", groupId: group.id, createdAt: now });
+          tx.create(group, { name: label, owner: username, members: [username], inviteCode: newCode, createdAt: now, updatedAt: now });
+          tx.set(membership, { groupIds: [...ids, group.id], updatedAt: now });
+          return { ok: true, group: { id: group.id } };
+        }
+        if (action === "join" && !/^[A-HJ-NP-Z2-9]{8}$/.test(inputCode)) throw new HttpsError("invalid-argument", "Enter the eight-character group code.");
+        const invite = action === "join" ? (await tx.get(invites.doc(inputCode))).data() : null;
+        const id = action === "join" ? invite?.groupId : groupId;
+        if (!/^[\w-]{1,100}$/.test(id || "")) throw new HttpsError("not-found", "That group is unavailable.");
+        const ref = groups.doc(id);
+        const group = (await tx.get(ref)).data();
+        const members = membersOf(group);
+        const owner = canonical(group?.owner);
+        if (!group || (action === "join" ? (invite?.kind != null && invite.kind !== "code") || group.inviteCode !== inputCode : !members.includes(username))) {
+          throw new HttpsError("permission-denied", "That group is unavailable.");
+        }
+        if (action === "join") {
+          if (members.includes(username)) return { ok: true, group: { id } };
+          const blocks = members.length ? await tx.getAll(...members.flatMap(member => [
+            blockRef(db, username, member), blockRef(db, member, username),
+          ])) : [];
+          if (blocks.some(snapshot => snapshot.exists)) {
+            throw new HttpsError("failed-precondition", "This invitation cannot be used.");
+          }
+          if (members.length >= PREMIUM_MEMBER_LIMIT) throw new HttpsError("failed-precondition", "This group is full.");
+          if (members.length >= FREE_MEMBER_LIMIT) {
+            const ownerUid = owner && (await tx.get(usernames.doc(owner))).data()?.uid;
+            const ownerPremium = await tier(ownerUid);
+            if (!ownerPremium?.active) {
+              if (ownerUid && !ownerPremium) throw new HttpsError("unavailable", "Group capacity couldn't be verified. Try again shortly.");
+              throw new HttpsError("failed-precondition", "This group is full.");
+            }
+          }
+          await checkMembershipLimit(ids, uid);
+          tx.update(ref, { members: [...members, username], updatedAt: now });
+          tx.set(membership, { groupIds: [...new Set([...ids, id])], updatedAt: now });
+          return { ok: true, group: { id } };
+        }
+        if (action === "leave" && owner !== username) {
+          tx.update(ref, { members: members.filter(member => member !== username), updatedAt: now });
+          tx.set(membership, { groupIds: ids.filter(groupKey => groupKey !== id), updatedAt: now });
+          return { ok: true };
+        }
+        if (owner !== username) throw new HttpsError("permission-denied", "Only the group owner can do that.");
+        if (action === "transfer" && target !== username && members.includes(target)) {
+          if (await blocked(db, username, target, tx)) throw new HttpsError("permission-denied", "This member is unavailable.");
+          tx.update(ref, { owner: target, updatedAt: now });
+        } else if (action === "remove" && target !== username && members.includes(target)) {
+          const targetRef = memberships.doc(target);
+          const targetIds = (await tx.get(targetRef)).data()?.groupIds || [];
+          tx.update(ref, { members: members.filter(member => member !== target), updatedAt: now });
+          tx.set(targetRef, { groupIds: targetIds.filter(groupKey => groupKey !== id), updatedAt: now });
+        } else if (action === "refresh") {
+          tx.create(invites.doc(newCode), { kind: "code", groupId: id, createdAt: now });
+          if (group.inviteCode) tx.delete(invites.doc(group.inviteCode));
+          tx.update(ref, { inviteCode: newCode, updatedAt: now });
+        } else if (action === "delete") {
+          const [allMemberships, groupInvites] = await Promise.all([
+            tx.getAll(...members.map(member => memberships.doc(member))), tx.get(invites.where("groupId", "==", id)),
+          ]);
+          for (const snap of allMemberships) if (snap.exists) tx.update(snap.ref, { groupIds: (snap.data().groupIds || []).filter(key => key !== id), updatedAt: now });
+          for (const snap of groupInvites.docs) tx.delete(snap.ref);
+          tx.delete(ref);
+        } else {
+          throw new HttpsError("failed-precondition", "Transfer ownership or delete the group before leaving.");
+        }
+        return { ok: true };
+      });
+    },
+  };
+}
+
+module.exports = { createCommunityBoard };

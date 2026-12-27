@@ -7350,15 +7350,13 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
     if(!open&&(document.activeElement===document.body||panel?.contains(document.activeElement)))anchorRef.current?.focus({preventScroll:true});
   },[open,native,present,anchorRef]);
   if(native||!present||!anchor)return null;
-  const width=Math.min(396,anchor.viewWidth-24);
-  const left=Math.max(anchor.left+12,Math.min(anchor.x+anchor.width-width,anchor.left+anchor.viewWidth-width-12));
-  const top=Math.max(anchor.top+8,Math.min(anchor.headerBottom+6,anchor.top+Math.max(8,anchor.viewHeight-140)));
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
       <div className="lm-menu-overlay" data-open={open} inert={open?undefined:""} onClick={onClose}>
-        <SlideOut onDismiss={onClose} style={{width,left,top,maxHeight:`max(1px,calc(${anchor.top+anchor.viewHeight-top-12}px - var(--lumora-safe-bottom, 0px)))`}} className="sg-main-menu-sheet lm-anchored-menu"
+        <SlideOut onDismiss={onClose} className="sg-main-menu-sheet lm-bottom-menu"
           id="lumora-main-menu" aria-label="Menu" aria-hidden={!open}
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
+        <div className="lm-menu-grabber" aria-hidden="true"/>
         <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
         <button type="button" style={hm.profile} className="sg-tap-card lm-menu-row" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
           <ProfileAvatar username={user} allow size={56} avatar={avatar} skinId={skinId}/>
@@ -8979,33 +8977,37 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
   </div>;
   if(!entries.length)return <BoardEmpty title={emptyTitle}>{emptyBody}</BoardEmpty>;
 
+  const ranked=entries.map((entry,index)=>({...entry,rank:index+1}));
+  const podium=ranked.slice(0,3);
+  const remaining=ranked.slice(3);
+  const mine=remaining.find(entry=>canonUsername(entry.username)===canonUsername(currentUser));
+  const row=(entry,podiumCard=false)=>{
+    const isMe=canonUsername(entry.username)===canonUsername(currentUser);
+    const time=fmtMins(entry.totalSecs);
+    return <li key={entry.username} data-rank={entry.rank}>
+      <button type="button" className={podiumCard?"lm-podium-card":"lm-board-rank-row"} data-current={isMe||undefined}
+        aria-label={`Rank ${entry.rank}, ${isMe?"you":entry.username}, ${time} focused. View study profile`}
+        onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}>
+        <span className="lm-board-rank">{entry.rank}</span>
+        <span aria-hidden="true" className="lm-ranking-portrait">
+          <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={podiumCard?48:34}/>
+        </span>
+        <span className="lm-board-identity">
+          <span className="lm-board-name-line"><strong>{isMe?"You":entry.username}</strong></span>
+          {!podiumCard&&isMe&&<span className="lm-board-meta">Your focus time</span>}
+        </span>
+        <strong className="lm-board-time">{time}</strong>
+      </button>
+    </li>;
+  };
   return <div className="lm-board-list">
-    <div className="lm-board-column-labels" aria-hidden="true">
-      <span>Rank</span><span>Student</span><span>Focus time</span>
-    </div>
-    <ol className="lm-board-items" role="list" aria-label={periodLabel+" rankings"}>
-      {entries.map((entry,index)=>{
-        const isMe=canonUsername(entry.username)===canonUsername(currentUser);
-        const topId=Object.entries(entry.subjects||{}).sort((a,b)=>b[1]-a[1])[0]?.[0];
-        const topSubj=subjects.find(subject=>subject.id===topId);
-        const time=fmtMins(entry.totalSecs);
-        return <li key={entry.username}>
-          <button type="button" className="lm-board-rank-row" data-current={isMe||undefined}
-            aria-label={`Rank ${index+1}, ${entry.username}${isMe?", you":""}, ${time} focused. View study profile`}
-            onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}>
-            <span className="lm-board-rank" data-leading={index===0||undefined}>{index+1}</span>
-            <span aria-hidden="true" className="lm-ranking-portrait">
-              <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={34}/>
-            </span>
-            <span className="lm-board-identity">
-              <span className="lm-board-name-line"><strong>{entry.username}</strong>{isMe&&<span>You</span>}</span>
-              <span className="lm-board-meta">{entry.sessions} session{entry.sessions!==1?"s":""}{topSubj&&` · ${topSubj.label}`}</span>
-            </span>
-            <strong className="lm-board-time">{time}</strong>
-          </button>
-        </li>;
-      })}
+    <ol className="lm-board-podium" data-count={podium.length} role="list" aria-label={periodLabel+" top rankings"}>
+      {podium.map(entry=>row(entry,true))}
     </ol>
+    <ol className="lm-board-items" start={4} role="list" aria-label={periodLabel+" rankings"}>
+      {remaining.filter(entry=>entry!==mine).map(entry=>row(entry))}
+    </ol>
+    {mine&&<ol className="lm-board-items lm-board-own-rank" start={mine.rank} role="list" aria-label="Your ranking">{row(mine)}</ol>}
   </div>;
 }
 
@@ -9051,12 +9053,33 @@ function WeeklyGroupRewards({group,weeklyEntries,rewardDate,historical}){
   </details>;
 }
 
-function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible}){
+function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible,currentWeekKey}){
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [dialog,setDialog]=useState(null);
+  const [shortCode,setShortCode]=useState("");
+  const [ranking,setRanking]=useState(null);
+  const [attempt,setAttempt]=useState(0);
+  const friendIds=network.friends.map(friend=>friend.id).join("|");
+  useEffect(()=>{
+    if(!visible)return;
+    let active=true;
+    setRanking(null);
+    launchCall("getLaunchFriendBoard").then(result=>{if(active)setRanking(result);});
+    return()=>{active=false;};
+  },[visible,currentWeekKey,friendIds,attempt]);
+  useEffect(()=>{
+    if(!visible||dialog?.type!=="add")return;
+    let active=true;
+    launchCall("getLaunchFriends").then(result=>{
+      if(active&&result.ok)setShortCode(result.friendCode);
+      if(active&&!result.ok&&!friendCode)setStatus(result.error);
+    });
+    return()=>{active=false;};
+  },[visible,dialog?.type,friendCode]);
   useEffect(()=>{if(!visible)setDialog(null);},[visible]);
+  const shareCode=shortCode||friendCode;
 
   async function run(action,success=""){
     setBusy(true);setStatus("");
@@ -9081,6 +9104,10 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
       <button className="lm-board-action" type="button" aria-haspopup="dialog" onClick={()=>openDialog({type:"add"})}>Add friend</button>
     </header>
     {network.error&&<BoardError onRetry={onRetryNetwork}>Your friends could not be loaded.</BoardError>}
+    <div className="lm-board-week-label"><strong>This week</strong><small>Resets Monday, 4 am Sydney time</small></div>
+    {ranking&&!ranking.ok?<BoardError retryLabel="Retry rankings" onRetry={()=>setAttempt(value=>value+1)}>{ranking.error}</BoardError>:
+      <LeaderboardRows entries={ranking?.rows||[]} currentUser={currentUser} subjects={[]} loading={!ranking}
+        periodLabel="This week" onOpenProfile={onOpenProfile}/>}
     {!dialog&&status&&<p className="lm-board-message" role="status">{status}</p>}
     {network.friends.length>0?<ul className="lm-board-list lm-board-items" role="list" aria-label="Friends">
       {network.friends.map(friend=><li key={friend.id} className="lm-board-person">
@@ -9111,18 +9138,18 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
     {visible&&dialog&&<BoardDialog title={dialog.type==="add"?"Add a friend":dialog.request?.username||dialog.friend.username}
       busy={busy} onClose={()=>setDialog(null)}>
       {dialog.type==="add"&&<>
-        {friendCode&&<div className="lm-board-code">
-          <div><small>Your friend code</small><code>{friendCode}</code></div>
+        {shareCode&&<div className="lm-board-code">
+          <div><small>Your friend code</small><code>{shareCode}</code></div>
           <button type="button" className="lm-board-action" onClick={async()=>{
-            try{await navigator.clipboard.writeText(friendCode);setStatus("Friend code copied.");}
+            try{await navigator.clipboard.writeText(shareCode);setStatus("Friend code copied.");}
             catch{setStatus("Select and copy your friend code above.");}
           }}><CopyGlyph copied={status==="Friend code copied."}/>Copy code</button>
         </div>}
         <form onSubmit={addFriend}>
           <label htmlFor="lm-friend-code">Their friend code</label>
           <input id="lm-friend-code" value={code} maxLength={20} autoComplete="off" autoCapitalize="characters"
-            onChange={event=>setCode(event.target.value)} placeholder="20-character friend code"/>
-          <button className="lm-board-action is-primary" type="submit" disabled={busy||code.trim().length!==20}>Send request</button>
+            onChange={event=>setCode(event.target.value)} placeholder="Enter a friend code"/>
+          <button className="lm-board-action is-primary" type="submit" disabled={busy||!/^(?:[0-9a-f]{20}|[a-hj-np-z2-9]{8})$/i.test(code.trim())}>Send request</button>
         </form>
       </>}
       {dialog.type==="request"&&<div className="lm-board-actions">
@@ -9367,6 +9394,7 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
       }}>{enrolled?"Sharing settings":"Join leaderboard"}</button>
     </header>
     <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
+    {view==="weekly"&&<div className="lm-board-week-label"><small>Resets Monday, 4 am Sydney time</small></div>}
     {loadError?<BoardError onRetry={reload} retryLabel="Retry rankings">{loadError}</BoardError>:
       <LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
         emptyBody={enrolled?"Complete a study session to appear here.":"Join the leaderboard and save a study session to appear here."}
@@ -9387,6 +9415,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     return params.has("group")||params.has("groupInvite")?"groups":"global";
   });
   return <><CommunityAccess visible={visible}>{(account, reloadAccount)=><>
+    <h1 className="lm-board-title">Leaderboard</h1>
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
       {[["global","Global"],["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
@@ -9398,7 +9427,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
       :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
         onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
-        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible}/>}
+        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
 }
 
@@ -10068,13 +10097,32 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(!user||!prefsReady||!currentUid){setFriendNetwork({friends:[],incoming:[],outgoing:[],loading:!!user,error:""});return;}
     const connections=query(collection(db,"friend_connections"),
       or(where("requesterUid","==",currentUid),where("recipientUid","==",currentUid)));
-    return onSnapshot(connections,snapshot=>{
+    let active=true;
+    let retryTimer;
+    let liveSnapshot=false;
+    async function fromAccount(){
+      const result=await launchCall("getLaunchFriends");
+      if(!active||liveSnapshot||auth.currentUser?.uid!==currentUid)return;
+      if(result.ok)setFriendNetwork({...friendNetworkFromConnections(result.connections,currentUid),loading:false,error:""});
+      else setFriendNetwork(current=>({...current,loading:false,error:result.error}));
+      retryTimer=setTimeout(fromAccount,30000);
+    }
+    const unsubscribe=onSnapshot(connections,{includeMetadataChanges:true},snapshot=>{
+      if(snapshot.metadata.fromCache){
+        if(liveSnapshot){liveSnapshot=false;retryTimer=setTimeout(fromAccount,5000);}
+        return;
+      }
+      liveSnapshot=true;
+      clearTimeout(retryTimer);
       const next=friendNetworkFromConnections(snapshot.docs.map(item=>({id:item.id,...item.data()})),currentUid);
       setFriendNetwork({...next,loading:false,error:""});
     },error=>{
       console.error("Friend network load error:",error);
-      setFriendNetwork(current=>({...current,loading:false,error:{code:error?.code||"",message:error?.message||""}}));
+      clearTimeout(retryTimer);
+      void fromAccount();
     });
+    retryTimer=setTimeout(fromAccount,5000);
+    return()=>{active=false;clearTimeout(retryTimer);unsubscribe();};
   },[user,prefsReady,friendNetworkAttempt]);
 
   // Clear only presence this tab published. The opt-in rule controls visibility.

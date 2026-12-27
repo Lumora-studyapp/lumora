@@ -27,7 +27,6 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin {
 
             let source = model.anchor
             let anchor = webView.convert(CGRect(x: source.x, y: source.y, width: source.width, height: source.height), to: parent.view)
-            let headerBottom = webView.convert(CGPoint(x: 0, y: source.headerBottom), to: parent.view).y
             let safeBounds = parent.view.bounds.inset(by: parent.view.safeAreaInsets)
             guard !safeBounds.isEmpty, !anchor.isEmpty, safeBounds.intersects(anchor) else {
                 self.removeOverlay()
@@ -47,7 +46,7 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin {
                 controller.didMove(toParent: parent)
                 self.overlay = controller
             }
-            controller.update(model, anchor: anchor, headerBottom: headerBottom, safeBounds: safeBounds)
+            controller.update(model, anchor: anchor, safeBounds: safeBounds)
             call.resolve(["active": true])
         }
     }
@@ -187,13 +186,12 @@ private final class MenuOverlay: UIViewController {
         host.didMove(toParent: self)
     }
 
-    func update(_ model: MenuModel, anchor: CGRect, headerBottom: CGFloat, safeBounds: CGRect) {
+    func update(_ model: MenuModel, anchor: CGRect, safeBounds: CGRect) {
         guard let region = view as? HitRegion else { return }
         let trigger = CGRect(x: anchor.midX - 22, y: anchor.midY - 22, width: 44, height: 44)
-        let width = min(396, max(1, safeBounds.width - 24))
-        let left = max(safeBounds.minX + 12, min(anchor.maxX - width, safeBounds.maxX - width - 12))
-        let top = max(safeBounds.minY + 8, min(headerBottom + 6, safeBounds.maxY - 140))
-        let panel = CGRect(x: left, y: top, width: width, height: max(1, safeBounds.maxY - top - 12))
+        let width = min(440, safeBounds.width)
+        let height = min(safeBounds.height * 0.84, 720)
+        let panel = CGRect(x: safeBounds.midX - width / 2, y: safeBounds.maxY - height, width: width, height: height)
         let close = CGRect(x: panel.maxX - 56, y: panel.minY + 12, width: 44, height: 44)
         let changed = state.layout?.model.open != model.open
         region.trigger = trigger
@@ -225,7 +223,7 @@ private final class MenuOverlay: UIViewController {
                                 .transition(.opacity)
 
                             panel(model, frame: layout.panel)
-                                .transition(.offset(y: -6).combined(with: .opacity))
+                                .transition(.offset(y: 12).combined(with: .opacity))
 
                             glassButton(label: "Close menu", id: "close") {
                                 Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
@@ -249,6 +247,8 @@ private final class MenuOverlay: UIViewController {
                         }
                         .position(x: layout.trigger.midX, y: layout.trigger.midY)
                         .accessibilityHidden(model.open)
+                        .opacity(model.open ? 0 : 1)
+                        .allowsHitTesting(!model.open)
                     }
                     .animation(animation(model), value: model.open)
                     .onChange(of: model.open, initial: true) { _, open in
@@ -286,6 +286,8 @@ private final class MenuOverlay: UIViewController {
         private func panel(_ model: MenuModel, frame: CGRect) -> some View {
             ScrollViewReader { reader in
                 VStack(spacing: 0) {
+                    Capsule().fill(.secondary.opacity(0.6)).frame(width: 34, height: 4)
+                        .accessibilityHidden(true)
                     Text("Menu").font(.headline).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         .padding(.trailing, 48)
