@@ -3,7 +3,7 @@ const test = require("node:test");
 const { createLaunchAccess } = require("../launchAccess");
 const { getStudyWeekKey } = require("../studyWeek");
 
-function fixture() {
+function fixture(readPremium) {
   const accounts = ["viewer", "optin", "private", "blocked", "suspended", "deleting", "stale"];
   const documents = new Map(accounts.flatMap(name => [
     [`launch_accounts/${name}`, { eligible: true, termsVersion: 1 }],
@@ -52,7 +52,7 @@ function fixture() {
       update: (ref, changes) => Object.assign(documents.get(ref.path), changes),
     }),
   };
-  return { ...createLaunchAccess(db), db, documents };
+  return { ...createLaunchAccess(db, readPremium), db, documents };
 }
 
 const request = data => ({ auth: { uid: "viewer" }, data });
@@ -147,6 +147,24 @@ test("the account API lists groups, enforces private ranks, and preserves old fr
   await call("optin", "sendLaunchFriendRequest", { code: friendCode.toLowerCase() });
   await call("private", "sendLaunchFriendRequest", { code: legacyCode });
   assert.equal((await call("viewer", "getLaunchFriends")).connections.length, 2);
-  documents.get("friend_connections/optin__viewer").status = "accepted";
+  await call("viewer", "respondLaunchFriendRequest", { connectionId:"optin__viewer", accept:true });
+  assert.ok(documents.has("friend_access/optin/viewers/viewer"));
   assert.deepEqual((await call("viewer", "getLaunchFriendBoard")).rows.map(row => row.username), ["optin", "viewer"]);
+});
+
+test("acceptance checks the Free cap for both participants and allows Premium beyond it", async () => {
+  for (const full of ["viewer","optin"]) {
+    let premium = false;
+    const service = fixture(async uid=>({active:premium && uid===full}));
+    await service.acceptCommunityTerms.run(request({version:1}));
+    const code = service.documents.get("launch_accounts/viewer").friendCode;
+    for (let i=0;i<10;i++) service.documents.set("friend_connections/existing"+i,
+      {requesterUid:full,recipientUid:"existing"+i,status:"accepted"});
+    await service.sendLaunchFriendRequest.run({auth:{uid:"optin"},data:{code}});
+    const respond = ()=>service.respondLaunchFriendRequest.run(request({connectionId:"optin__viewer",accept:true}));
+    await assert.rejects(respond(),{code:"failed-precondition"});
+    assert.equal(service.documents.get("friend_connections/optin__viewer").status,"pending");
+    premium=true;
+    assert.equal((await respond()).ok,true);
+  }
 });

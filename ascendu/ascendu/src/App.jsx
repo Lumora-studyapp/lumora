@@ -2134,29 +2134,8 @@ async function fbSendFriendRequest(code){
   return launchCall("sendLaunchFriendRequest",{code});
 }
 
-async function fbRespondFriendRequest(currentUsernameRaw,connectionId,accept){
-  const currentUsername=canonUsername(currentUsernameRaw),currentUid=auth.currentUser?.uid;
-  if(!currentUid)return {ok:false,error:"Sign in again to respond."};
-  try{
-    await runTransaction(db,async tx=>{
-      const ref=doc(db,"friend_connections",connectionId),snap=await tx.get(ref);
-      if(!snap.exists())throw new Error("That request is no longer available.");
-      const connection=snap.data();
-      if(connection.status!=="pending"||connection.recipientUid!==currentUid)throw new Error("That request can't be changed.");
-      if(!accept){tx.delete(ref);return;}
-      const now=Date.now();
-      tx.update(ref,{status:"accepted",acceptedAt:now,updatedAt:now});
-      tx.set(doc(db,"friend_access",currentUsername,"viewers",connection.requesterUid),{
-        connectionId,ownerUsername:currentUsername,viewerUid:connection.requesterUid,
-        viewerUsername:connection.requesterUsername,createdAt:now,
-      });
-      tx.set(doc(db,"friend_access",connection.requesterUsername,"viewers",currentUid),{
-        connectionId,ownerUsername:connection.requesterUsername,viewerUid:currentUid,
-        viewerUsername:currentUsername,createdAt:now,
-      });
-    });
-    return {ok:true};
-  }catch(e){return {ok:false,error:e.message||"Couldn't update that request."};}
+async function fbRespondFriendRequest(connectionId,accept){
+  return launchCall("respondLaunchFriendRequest",{connectionId,accept});
 }
 
 async function fbCancelFriendRequest(connectionId){
@@ -9155,7 +9134,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
       {dialog.type==="request"&&<div className="lm-board-actions">
         {[["Accept",true],["Decline",false]].map(([label,accept])=><button type="button" key={label}
           className={`lm-board-action${accept?" is-primary":""}`} disabled={busy} onClick={async()=>{
-            if(await run(()=>fbRespondFriendRequest(currentUser,dialog.request.id,accept),`Request ${accept?"accepted":"declined"}.`))setDialog(null);
+            if(await run(()=>fbRespondFriendRequest(dialog.request.id,accept),`Request ${accept?"accepted":"declined"}.`))setDialog(null);
           }}>{label}</button>)}
       </div>}
       {dialog.type==="friend"&&<button type="button" className="lm-board-action is-danger" disabled={busy} onClick={async()=>{

@@ -3,6 +3,7 @@ const { readRevenueCatPremium } = require("./revenueCat.cjs");
 const { getStudyWeekKey } = require("./studyWeek");
 const { TERMS_VERSION, validRankingUsername, rankingPortraits, sharesGlobalRanking, globalRankingCandidates } = require("./globalBoard.cjs");
 
+const FREE_FRIEND_LIMIT = 10;
 const FREE_GROUP_LIMIT = 3;
 const FREE_MEMBER_LIMIT = 20;
 const PREMIUM_MEMBER_LIMIT = 100;
@@ -99,6 +100,56 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
       const rows = visible.map(name => totals.get(name) ?? { username: name, totalSecs: 0, sessions: 0 }).sort((a,b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
       return { ok: true, rows: await withRankingPortraits(rows) };
     },
+    respondLaunchFriendRequest: async request => {
+      const { connectionId, accept } = request.data || {};
+      if (typeof connectionId !== "string" || !/^[^/]{1,320}$/.test(connectionId) || typeof accept !== "boolean") {
+        throw new HttpsError("invalid-argument", "Choose a friend request.");
+      }
+      const connections = db.collection("friend_connections");
+      return db.runTransaction(async tx => {
+        const { uid, username } = await identify(request, true, tx);
+        const ref = connections.doc(connectionId);
+        const link = (await tx.get(ref)).data();
+        if (link?.status !== "pending" || link.recipientUid !== uid || link.recipientUsername !== username) {
+          throw new HttpsError("not-found", "That request is no longer available.");
+        }
+        if (!accept) {
+          tx.delete(ref);
+          return { ok: true };
+        }
+        const other = link.requesterUid;
+        const owner = link.requesterUsername;
+        const [account, lock, mapping] = await tx.getAll(accounts.doc(other),
+          db.collection("accountDeletionLocks").doc(other), usernames.doc(owner));
+        const profile = account.data();
+        if (lock.exists || mapping.data()?.uid !== other || !profile?.eligible ||
+            profile.termsVersion !== TERMS_VERSION || profile.communitySuspended || await blocked(db, username, owner, tx)) {
+          throw new HttpsError("permission-denied", "That request is no longer available.");
+        }
+
+        async function checkLimit(participant, message) {
+          const sides = await Promise.all(["requesterUid", "recipientUid"].map(field =>
+            tx.get(connections.where(field, "==", participant))));
+          const count = new Set(sides.flatMap(side => side.docs
+            .filter(doc => doc.data().status === "accepted").map(doc => doc.id))).size;
+          if (count < FREE_FRIEND_LIMIT) return;
+          const premium = await groupTier(participant);
+          if (!premium?.active) throw new HttpsError("failed-precondition", message);
+        }
+        await checkLimit(uid, `Free accounts can have up to ${FREE_FRIEND_LIMIT} friends. Remove a friend or upgrade to Premium.`);
+        await checkLimit(other, "The sender has reached their plan’s friend limit.");
+        // Serialize simultaneous acceptances involving either account.
+        for (const participant of [uid, other]) tx.update(accounts.doc(participant), { friendsUpdatedAt: Date.now() });
+        const now = Date.now();
+        tx.update(ref, { status:"accepted", acceptedAt:now, updatedAt:now });
+        tx.set(db.collection("friend_access").doc(username).collection("viewers").doc(other),
+          { connectionId, ownerUsername:username, viewerUid:other, viewerUsername:owner, createdAt:now });
+        tx.set(db.collection("friend_access").doc(owner).collection("viewers").doc(uid),
+          { connectionId, ownerUsername:owner, viewerUid:uid, viewerUsername:username, createdAt:now });
+        return { ok: true };
+      });
+    },
+
     sendLaunchFriendRequest: async request => {
       const code = String(request.data?.code || "").trim().toUpperCase();
       if (!/^(?:[0-9A-F]{20}|[A-HJ-NP-Z2-9]{8})$/.test(code)) throw new HttpsError("invalid-argument", "Enter a valid friend code.");
