@@ -34,7 +34,7 @@ try{
  await seed('prefs/alice',{privacy:{mapValue:{fields:{presenceOptIn:{booleanValue:true}}}}});
  await setDoc(presence,presencePayload);
  await denied(getDoc(doc(bob,'presence/alice')));
- await runTransaction(bob,async tx=>{
+ await denied(runTransaction(bob,async tx=>{
    const request=doc(bob,'friend_connections/alice__bob');
    await tx.get(request);
    tx.update(request,{status:'accepted',acceptedAt:2,updatedAt:2});
@@ -43,7 +43,12 @@ try{
        connectionId:'alice__bob',ownerUsername,viewerUid,viewerUsername:viewerUid,createdAt:2,
      });
    }
- });
+ }));
+ const fields = values=>Object.fromEntries(Object.entries(values).map(([key,value])=>[key,
+   Array.isArray(value)?{arrayValue:{values:value.map(item=>({stringValue:item}))}}:typeof value==='number'?{integerValue:String(value)}:{stringValue:value}]));
+ await seed('friend_connections/alice__bob',fields({...connection,status:'accepted',acceptedAt:2,updatedAt:2}));
+ for(const [ownerUsername,viewerUid] of [['alice','bob'],['bob','alice']])
+   await seed(`friend_access/${ownerUsername}/viewers/${viewerUid}`,fields({connectionId:'alice__bob',ownerUsername,viewerUid,viewerUsername:viewerUid,createdAt:2}));
  assert.equal((await getDoc(doc(bob,'presence/alice'))).data().status,'studying');
  await denied(getDoc(doc(eve,'presence/alice')));
  await denied(getDoc(doc(anon,'presence/alice')));

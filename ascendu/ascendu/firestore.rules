@@ -243,13 +243,7 @@ service cloud.firestore {
         && (!exists(/databases/$(database)/documents/friend_connections/$(connectionId))
           || isFriendParticipant(resource.data));
       allow list: if isFriendParticipant(resource.data);
-      allow update: if signedIn()
-        && resource.data.status == 'pending'
-        && community(resource.data.requesterUid) && community(request.auth.uid)
-        && mayInteract(resource.data.requesterUsername, resource.data.recipientUsername)
-        && resource.data.recipientUid == request.auth.uid
-        && request.resource.data.status == 'accepted'
-        && onlyChanges(['status', 'acceptedAt', 'updatedAt']);
+      allow update: if false; // Acceptance is handled by the authenticated account API.
       allow delete: if isFriendParticipant(resource.data);
     }
 

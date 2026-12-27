@@ -33,7 +33,7 @@ function createLaunchAccess(db, readPremium = readRevenueCatPremium) {
   return {
     ...Object.fromEntries(Object.entries(board).map(([name, handler]) => [name, onCall(handler)])),
     ...Object.fromEntries(Object.entries(community).map(([name, handler]) =>
-      [name, name === "updateLaunchGroup" ? onCall({ secrets: ["LUMORA_REVENUECAT_SECRET_KEY"] }, handler) : onCall(handler)])),
+      [name, ["updateLaunchGroup", "respondLaunchFriendRequest"].includes(name) ? onCall({ secrets: ["LUMORA_REVENUECAT_SECRET_KEY"] }, handler) : onCall(handler)])),
     claimLaunchUsername: onCall(async request => {
       const username = canonical(request.data?.username);
       const uid = request.auth?.uid;
