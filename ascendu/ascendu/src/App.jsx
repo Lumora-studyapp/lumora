@@ -9,6 +9,7 @@ import { isNativeApp } from "./accountDeletion.js";
 import { AuthMethodIcon, AuthScene, PasswordField } from "./AuthScene.jsx";
 import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
 import MenuIcon from "./MenuIcon.jsx";
+import {CopyGlyph, Disclosure, MenuGlyph, SlidingGroup, motionEnabled, moveFocusButton, resetFocusButton, useMenuAnchor, useMenuPresence, useNativeMenu, useTaskRowMotion} from "./menuMotion.jsx";
 import UI_POLISH_CSS from "./uiPolish.css?raw";
 import { SignOutConfirmation } from "./AccountConfirmation.jsx";
 import DialogCloseButton from "./DialogCloseButton.jsx";
@@ -1291,8 +1292,7 @@ export const APP_CSS = `
 .sg-timer-style button:focus-visible,.sg-pomodoro-presets button:focus-visible{outline:3px solid rgba(45,106,79,.2);outline-offset:2px}
 .sg-centered-chevron{display:inline-flex;align-items:center;justify-content:center;line-height:1;vertical-align:middle}
 .sg-task-row{display:grid;grid-template-columns:26px minmax(0,1fr) 40px 40px;gap:4px;align-items:center;padding:11px 0;border-top:1px solid #EDF1EB}
-.sg-task-row:first-child{border-top:1px solid #EDF1EB}
-.sg-task-row:last-child{border-bottom:1px solid #EDF1EB}
+.lm-task-removal:last-child .sg-task-row{border-bottom:1px solid #EDF1EB}
 .sg-task-check{position:relative;width:24px;height:24px;justify-self:center;padding:0;border-radius:50%;border:1px solid var(--sg-theme-border,#DCE5D9);background:var(--sg-theme-neutral,#fff);color:var(--sg-theme-accent-strong,#2D6A4F);font-size:12px;line-height:1;cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease}
 .sg-shell[data-background] .sg-task-check[data-overdue="true"]{border:2px solid #D94B4B!important;background:color-mix(in srgb,var(--sg-theme-panel-solid,#FFF) 84%,#F6B9B9)!important;box-shadow:0 0 0 3px rgba(217,75,75,.16),0 3px 9px rgba(139,28,28,.22)!important}
 .sg-task-check[data-checked="true"]{background:var(--sg-theme-accent-wash,#E6F3E8);border-color:var(--sg-theme-border,#94B99B);transform:scale(.94)}
@@ -3446,30 +3446,25 @@ function useHScroll(contentKey="") {
   return [ref, edge, scrollBy];
 }
 
-function AnimatedNumber({ value, prefix="", suffix="", duration=550 }) {
-  const [display, setDisplay] = useState(value);
-  const fromRef = useRef(value);
-  const rafRef = useRef(null);
-  useEffect(()=>{
-    const from = fromRef.current;
-    if (from === value) return;
-    if (document.documentElement.getAttribute("data-animation-disabled")==="true") {
-      fromRef.current = value; setDisplay(value); return;
-    }
-    const start = performance.now();
-    cancelAnimationFrame(rafRef.current);
-    const step = now => {
-      const t = Math.min(1, (now-start)/duration);
-      const eased = 1 - Math.pow(1-t, 3);
-      const v = Math.round(from + (value-from)*eased);
-      setDisplay(v);
-      if (t < 1) rafRef.current = requestAnimationFrame(step);
-      else fromRef.current = value;
-    };
-    rafRef.current = requestAnimationFrame(step);
-    return ()=>cancelAnimationFrame(rafRef.current);
-  },[value,duration]);
-  return <span>{prefix}{display}{suffix}</span>;
+function AnimatedNumber({value,prefix="",suffix="",format=String}) {
+  const text=format(value);
+  const previous=useRef({value,text});
+  const changed=previous.current.text!==text;
+  const direction=changed?(value>previous.current.value?"up":"down"):undefined;
+  const [roll,setRoll]=useState(null);
+  useLayoutEffect(()=>{
+    if(previous.current.text!==text)setRoll(motionEnabled()?{from:previous.current.text,to:text,direction}:null);
+    previous.current={value,text};
+  },[direction,text,value]);
+  const active=roll?.to===text?roll:null;
+  return <span className="lm-rolling-number">
+    <span className="lm-board-sr-only">{prefix}{text}{suffix}</span>
+    <span aria-hidden="true">{prefix}<span className="lm-rolling-window">
+      {active&&<span className="lm-rolling-out" key={active.from+"-old"} data-direction={active.direction}>{active.from}</span>}
+      <span className="lm-rolling-value" key={text} data-direction={active?.direction}
+        onAnimationEnd={()=>setRoll(current=>current===active?null:current)}>{text}</span>
+    </span>{suffix}</span>
+  </span>;
 }
 
 // ── Flagship premium skin details ────────────────────────────────────────────
@@ -7254,16 +7249,25 @@ const pd={
   header:{flexShrink:0,padding:"12px clamp(18px,5vw,28px) 15px"},
   policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"#fdfafe"},
 };
-export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerOverdue, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
+export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationCount, motionDisabled, initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerOverdue, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
+  const anchor=useMenuAnchor(anchorRef,true);
   useLayoutEffect(()=>{
-    if(accountReturnFocus)document.getElementById(accountReturnFocus)?.focus();
-  },[accountReturnFocus]);
+    if(open&&accountReturnFocus)document.getElementById(accountReturnFocus)?.focus();
+  },[open,accountReturnFocus]);
 
   const accountButton=useRef(null);
   const [grantingCoins,setGrantingCoins]=useState(false);
   const [customisationOpen,setCustomisationOpen]=useState(false);
   const customisationButton=useRef(null);
+  const wasOpen=useRef(false);
+  useLayoutEffect(()=>{
+    if(open&&!wasOpen.current){
+      setAccountOpen(initialAccountOpen);
+      setCustomisationOpen(false);
+    }
+    wasOpen.current=open;
+  },[open,initialAccountOpen]);
   const backToMenu=()=>{
     setCustomisationOpen(false);
     requestAnimationFrame(()=>customisationButton.current?.focus());
@@ -7285,7 +7289,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
     ...(isAdmin ? [{ icon:"admin", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
   ];
   const accountItems = [
-    { icon:"account", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
+    { icon:"account", id:"account-settings", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
     { icon:"sound", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
     ...(onNotifications ? [{icon:"notifications",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
     ...(onPremium ? [{icon:"subscriptions",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:()=>onPremium("account")}] : []),
@@ -7296,11 +7300,64 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
     { icon:"account", label:"Account", sub:"Sign-in, audio and preferences", onClick:()=>setAccountOpen(open=>!open) },
     { icon:"onboarding", label:"Replay onboarding", sub:"Replay the full welcome flow", onClick:onReplayOnboarding },
   ];
+  const motionOptions=[["device","Device"],["full","Full"],["off","None"]];
+  const grantTestCoins=async()=>{
+    if(grantingCoins)return;
+    setGrantingCoins(true);
+    try{await onAddTestCoins?.();}
+    finally{setGrantingCoins(false);}
+  };
+  const row=(item,extras={})=>({
+    id:item.id||item.icon, title:item.label, subtitle:item.sub, icon:item.icon,
+    badge:item.notificationCount>0?String(item.notificationCount):undefined,
+    badgeLabel:item.notificationLabel, ...extras,
+  });
+  const nativeActions={
+    toggle:onToggle, close:onClose, profile:onProfile, testCoins:grantTestCoins, premium:()=>onPremium?.("menu"),
+    signout:onLogout,
+    ...Object.fromEntries(viewItems.map(item=>[item.id,()=>onNavigate(item.id)])),
+    ...Object.fromEntries([...items,...customisationItems,...boringItems,...accountItems].map(item=>[item.id||item.icon,item.onClick])),
+    ...Object.fromEntries(motionOptions.map(([id])=>[id,()=>onAnimationModeChange(id)])),
+  };
+  const native=useNativeMenu(anchor&&!anchor.obscured&&anchor.scale===1?{
+    anchor, open, motionDisabled, menuLabel, notificationCount, plannerOverdue, accountReturnFocus,
+    profile:{title:user,coins,streak},
+    shortcuts:[
+      ...(canAddTestCoins?[{id:"testCoins",title:grantingCoins?"Adding…":"Add 1,000 test coins",icon:"coins",disabled:grantingCoins}]:[]),
+      ...(onPremium?[{id:"premium",title:"Lumora Premium",subtitle:premiumActive?"Active":"View plans",icon:"premium"}]:[]),
+    ],
+    sections:[
+      {title:"Views",rows:viewItems.map(item=>row(item,{selected:item.id===activeView,overdue:item.id==="planner"&&plannerOverdue}))},
+      {title:"Personalise",rows:items.map(item=>row(item,item.icon==="customise"
+        ?{expanded:customisationOpen,children:customisationItems.map(option=>row(option))}:{}))},
+      {title:"Account & support",rows:boringItems.map(item=>row(item,item.icon==="account"
+        ?{expanded:accountOpen,children:accountItems.map(option=>row(option))}:{}))},
+    ],
+    motionOptions:motionOptions.map(([id,title])=>({id,title,selected:id===animationMode})),
+  }:null,nativeActions);
+  useLayoutEffect(()=>{
+    const trigger=anchorRef.current;
+    if(!trigger)return;
+    if(native)trigger.setAttribute("data-native-menu","true");
+    return()=>trigger.removeAttribute("data-native-menu");
+  },[anchorRef,native]);
+
+  const present=useMenuPresence(open&&!native,motionDisabled);
+  useLayoutEffect(()=>{
+    if(native||!present)return;
+    const panel=document.getElementById("lumora-main-menu");
+    if(open&&!panel?.contains(document.activeElement))panel?.querySelector(".lumora-dialog-close")?.focus({preventScroll:true});
+    if(!open&&(document.activeElement===document.body||panel?.contains(document.activeElement)))anchorRef.current?.focus({preventScroll:true});
+  },[open,native,present,anchorRef]);
+  if(native||!present||!anchor)return null;
+  const width=Math.min(396,anchor.viewWidth-24);
+  const left=Math.max(anchor.left+12,Math.min(anchor.x+anchor.width-width,anchor.left+anchor.viewWidth-width-12));
+  const top=Math.max(anchor.top+8,Math.min(anchor.headerBottom+6,anchor.top+Math.max(8,anchor.viewHeight-140)));
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
-      <div style={hm.overlay} className="sg-overlay-anim" onClick={onClose}>
-        <SlideOut onDismiss={onClose} style={hm.sheet} className="sg-sheet-anim sg-main-menu-sheet"
-          aria-label="Menu"
+      <div className="lm-menu-overlay" data-open={open} inert={open?undefined:""} onClick={onClose}>
+        <SlideOut onDismiss={onClose} style={{width,left,top,maxHeight:`max(1px,calc(${anchor.top+anchor.viewHeight-top-12}px - var(--lumora-safe-bottom, 0px)))`}} className="sg-main-menu-sheet lm-anchored-menu"
+          id="lumora-main-menu" aria-label="Menu" aria-hidden={!open}
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
         <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
         <button type="button" style={hm.profile} className="sg-tap-card lm-menu-row" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
@@ -7315,11 +7372,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
           type="button"
           style={hm.testCoins}
           disabled={grantingCoins}
-          onClick={async()=>{
-            setGrantingCoins(true);
-            await onAddTestCoins?.();
-            setGrantingCoins(false);
-          }}
+          onClick={grantTestCoins}
         >
           <span aria-hidden="true">🪙</span>
           <span>{grantingCoins?"Adding…":"Add 1,000 test coins"}</span>
@@ -7360,7 +7413,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
               </span>}
               {it.label==="Customisation"&&<span className="lm-menu-expand" aria-hidden="true"/>}
             </button>
-            {it.label==="Customisation"&&customisationOpen&&<div id="sg-customisation-options" className="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
+            {it.label==="Customisation"&&<Disclosure open={customisationOpen} id="sg-customisation-options" contentClassName="sg-stats-menu-options" role="group" aria-label="Customisation options">{customisationItems.map(option=><button key={option.label} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</Disclosure>}
             </Fragment>
           ))}
         </div>
@@ -7376,7 +7429,7 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
               </span>
               {it.label==="Account"&&<span className="lm-menu-expand" aria-hidden="true"/>}
             </button>
-            {it.label==="Account"&&accountOpen&&<div id="sg-account-options" className="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</div>}
+            {it.label==="Account"&&<Disclosure open={accountOpen} id="sg-account-options" contentClassName="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</Disclosure>}
             </Fragment>
           ))}
         </div>
@@ -7386,15 +7439,11 @@ export function HeaderMenu({ initialAccountOpen=false, accountReturnFocus, user,
             <div style={hm.motionTitle}>Animations</div>
             <div style={hm.motionSub}>Reduce motion and background effects</div>
           </div>
-          <div style={hm.motionOptions} role="group" aria-label="Animation level">
-            {[
-              ["device","Device"],
-              ["full","Full"],
-              ["off","None"],
-            ].map(([id,label])=><button key={id} type="button" aria-pressed={animationMode===id}
+          <SlidingGroup style={hm.motionOptions} role="group" aria-label="Animation level">
+            {motionOptions.map(([id,label])=><button key={id} type="button" aria-pressed={animationMode===id}
               style={{...hm.motionOption,...(animationMode===id?hm.motionOptionOn:{})}}
               onClick={()=>onAnimationModeChange(id)}>{label}</button>)}
-          </div>
+          </SlidingGroup>
         </div>
         <button type="button" style={hm.row} onClick={onLogout}>
           <MenuIcon name="signout"/>
@@ -7409,8 +7458,6 @@ const hm = {
   customisationHeader:{display:"flex",alignItems:"center",gap:12,padding:"4px 0 18px"},
   customisationTitle:{fontSize:19,fontWeight:800,color:"var(--sg-theme-text,#1a1a2e)",margin:"0 0 4px"},
   backBtn:{width:40,height:40,flexShrink:0,border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:12,background:"var(--sg-theme-neutral,#F9FBF8)",color:"var(--sg-theme-text,#1a1a2e)",fontSize:20,cursor:"pointer"},
-  overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.4)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:350},
-  sheet:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"24px 24px 0 0",padding:"10px 16px 28px",width:"100%",maxWidth:440,maxHeight:"92vh",overflowY:"auto",boxShadow:"0 -4px 24px rgba(0,0,0,0.15)"},
   grabber:{width:36,height:4,borderRadius:4,background:"#E0E0E0",margin:"0 auto 14px"},
   profile:{display:"flex",alignItems:"center",gap:12,padding:"14px 12px",width:"100%",background:"var(--sg-theme-neutral,#F9FBF8)",border:"1px solid var(--sg-theme-border,#EEF2EC)",borderRadius:14,cursor:"pointer",marginBottom:10},
   testCoins:{display:"flex",alignItems:"center",justifyContent:"center",gap:7,width:"100%",minHeight:40,margin:"-2px 0 10px",border:"1px solid #E8D28A",borderRadius:13,background:"#FFF8E7",color:"#8B6815",fontSize:12,fontWeight:750,cursor:"pointer"},
@@ -7656,6 +7703,22 @@ function TaskDatePicker({value,onChange,label="Task due date",emptyLabel="Due Da
   const [open,setOpen]=useState(false);
   const rootRef=useRef(null);
   const [month,setMonth]=useState(()=>selected||new Date());
+  const monthGrid=useRef(null);
+  const monthDirection=useRef(0);
+  function moveMonth(direction){
+    monthDirection.current=direction;
+    setMonth(date=>new Date(date.getFullYear(),date.getMonth()+direction,1));
+  }
+  useLayoutEffect(()=>{
+    const direction=monthDirection.current;
+    monthDirection.current=0;
+    if(!direction||!motionEnabled()||!monthGrid.current?.animate)return;
+    const grid=monthGrid.current;
+    const offset=direction*(getComputedStyle(grid).direction==="rtl"?-10:10);
+    grid.getAnimations().forEach(animation=>animation.cancel());
+    const animation=grid.animate([{transform:`translateX(${offset}px)`,opacity:.6},{transform:"none",opacity:1}],{duration:150,easing:"ease-out"});
+    return()=>animation.cancel();
+  },[month]);
   useEffect(()=>{if(selected)setMonth(selected);},[value]);
   useEffect(()=>{
     if(!open)return;
@@ -7683,14 +7746,14 @@ function TaskDatePicker({value,onChange,label="Task due date",emptyLabel="Due Da
     </button>
     {open&&<div className="sg-task-calendar sg-pop-anim" role="dialog" aria-label={label}>
       <div className="sg-task-calendar-header">
-        <button type="button" aria-label="Previous month" onClick={()=>setMonth(date=>new Date(date.getFullYear(),date.getMonth()-1,1))}>‹</button>
+        <button type="button" aria-label="Previous month" onClick={()=>moveMonth(-1)}>‹</button>
         <strong>{month.toLocaleDateString("en-AU",{month:"long",year:"numeric"})}</strong>
-        <button type="button" aria-label="Next month" onClick={()=>setMonth(date=>new Date(date.getFullYear(),date.getMonth()+1,1))}>›</button>
+        <button type="button" aria-label="Next month" onClick={()=>moveMonth(1)}>›</button>
       </div>
       <div className="sg-task-calendar-weekdays" aria-hidden="true">
         {["S","M","T","W","T","F","S"].map((day,index)=><span key={`${day}-${index}`}>{day}</span>)}
       </div>
-      <div className="sg-task-calendar-grid">
+      <div ref={monthGrid} className="sg-task-calendar-grid">
         {days.map(date=>{
           const key=localTaskDate(date);
           return <button type="button" key={key} className="sg-task-calendar-day"
@@ -7796,7 +7859,20 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const [editDraft,setEditDraft]=useState({title:"",subject:"",dueDate:"",recurrence:"",schedule:""});
   const editBase=useRef(null);
   const [busy,setBusy]=useState("");
-  const [completingIds,setCompletingIds]=useState([]);
+  const [removals,setRemovals]=useState([]);
+  const [undos,setUndos]=useState([]);
+  const [listRef,captureRows]=useTaskRowMotion();
+  const undoTimers=useRef(new Set());
+  const mounted=useRef(true);
+  useEffect(()=>{
+    mounted.current=true;
+    const timers=undoTimers.current;
+    return()=>{mounted.current=false;timers.forEach(clearTimeout);timers.clear();};
+  },[]);
+  function schedule(callback,delay){
+    const timer=setTimeout(()=>{undoTimers.current.delete(timer);callback();},delay);
+    undoTimers.current.add(timer);
+  }
   const [localError,setLocalError]=useState("");
   const [subjectFilter,setSubjectFilter]=useState("");
   const [filterOpen,setFilterOpen]=useState(false);
@@ -7805,6 +7881,13 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   const todayTaskKey=localTaskDate(new Date());
   const tasksForView=taskView==="completed"?tasks.filter(task=>task.completed):taskView==="today"?activeTasks.filter(task=>task.dueDate&&task.dueDate<=todayTaskKey):activeTasks;
   const visible=subjectFilter?tasksForView.filter(task=>task.subject===subjectFilter):tasksForView;
+  const shown=[...visible];
+  const collapsing=new Set();
+  for(const removal of removals){
+    if(removal.view!==taskView||removal.filter!==subjectFilter||visible.some(task=>task.id===removal.task.id))continue;
+    shown.splice(removal.index,0,removal.task);
+    collapsing.add(removal.task.id);
+  }
   const filteredSubject=subjects.find(subject=>subject.id===subjectFilter);
   useEffect(()=>{
     if(subjectFilter&&!filteredSubject)setSubjectFilter("");
@@ -7844,27 +7927,55 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
   };
   const saveEdit=async task=>{
     const patch=taskEditPatch(editBase.current,editDraft);
+    if("dueDate" in patch)captureRows();
     const result=await run(task.id,()=>onUpdate(task.id,patch));
     if(result?.ok){setEditing(null);setDeleting(null);}
   };
   const completeTask=async task=>{
-    if(completingIds.length||busy)return;
-    setCompletingIds(ids=>[...ids,task.id]);
-    try{await run(task.id,async()=>{
-      await new Promise(resolve=>setTimeout(resolve,520));
-      return onUpdate(task.id,{completed:true,expectedOccurrence:task.occurrenceDate});
-    });}
-    finally{setCompletingIds(ids=>ids.filter(id=>id!==task.id));}
+    if(busy)return;
+    const reversible=!normalizeTaskRecurrence(task);
+    if(reversible&&motionEnabled()){
+      const item={task,index:visible.indexOf(task),view:taskView,filter:subjectFilter};
+      setRemovals(current=>[...current,item]);
+      schedule(()=>setRemovals(current=>current.filter(removal=>removal!==item)),170);
+    }
+    const result=await run(task.id,()=>onUpdate(task.id,{completed:true,expectedOccurrence:task.occurrenceDate}));
+    if(!mounted.current)return;
+    if(!result?.ok){
+      setRemovals(current=>current.filter(removal=>removal.task.id!==task.id));
+      return;
+    }
+    if(reversible){
+      const entry={id:task.id,title:task.title,view:taskView,filter:subjectFilter,deadline:Date.now()+6000};
+      setUndos(current=>[...current.filter(item=>item.id!==entry.id),entry]);
+      schedule(()=>setUndos(current=>current.filter(item=>item!==entry)),6000);
+    }
+  };
+  const undoComplete=async entry=>{
+    if(busy||Date.now()>=entry.deadline)return;
+    const task=tasks.find(item=>item.id===entry.id);
+    if(!task?.completed||normalizeTaskRecurrence(task))return;
+    const result=await run(task.id,()=>onUpdate(task.id,{completed:false,expectedOccurrence:task.occurrenceDate}));
+    if(result?.ok&&mounted.current){
+      setUndos(current=>current.filter(item=>item!==entry));
+      setRemovals(current=>current.filter(removal=>removal.task.id!==entry.id));
+      setTaskView(entry.view);
+      setSubjectFilter(entry.filter);
+      requestAnimationFrame(()=>{
+        const row=[...(listRef.current?.children??[])].find(item=>item.dataset.taskId===entry.id);
+        row?.querySelector("button")?.focus({preventScroll:true});
+      });
+    }
   };
   const confirmDelete=async task=>{
     const result=await run(task.id,()=>onDelete(task.id));
     if(result?.ok){setDeleting(null);setEditing(null);}
   };
-  const viewTabs=<div className="lm-segmented" style={taskStyles.viewTabs} role="group" aria-label="Task date view">
+  const viewTabs=<SlidingGroup className="lm-segmented" style={taskStyles.viewTabs} role="group" aria-label="Task date view">
     {[["today","Today"],["upcoming","Upcoming"],["completed","Completed"]].map(([id,label])=>
       <button key={id} type="button" aria-pressed={taskView===id} style={{...taskStyles.viewTab,...(taskView===id?taskStyles.viewTabActive:{})}}
-        onClick={()=>{setTaskView(id);setEditing(null);setDeleting(null);}}>{label}</button>)}
-  </div>;
+        onClick={()=>{captureRows();setTaskView(id);setEditing(null);setDeleting(null);}}>{label}</button>)}
+  </SlidingGroup>;
   return <section className="sg-task-card" style={{...taskStyles.card,...(filterOpen?taskStyles.cardFilterOpen:{})}} aria-labelledby="study-task-heading"
     onClickCapture={event=>{if(filterOpen&&!event.target.closest("[data-task-filter]"))setFilterOpen(false);}}>
     <button type="button" style={taskStyles.header} onClick={()=>setExpanded(value=>!value)}
@@ -7877,7 +7988,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
 
     </button>
     {!expanded&&selected&&<div style={taskStyles.selectedSummary} title={selected.title}>Next · {selected.title}</div>}
-    {expanded&&<div id="study-task-list" style={taskStyles.body}>
+    <Disclosure open={expanded} id="study-task-list"><div style={taskStyles.body}>
       {(error||(!adding&&localError))&&<div role="status" style={taskStyles.error}>{(!adding&&localError)||error}</div>}
       <div style={taskStyles.toolbar}>
         <button type="button" className="lm-planner-add" style={taskStyles.addButton} disabled={busy==="add"} onClick={()=>adding?cancelAdd():setAdding(true)} aria-expanded={adding}>Add task</button>
@@ -7888,10 +7999,10 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           </button>
           {filterOpen&&<div role="listbox" aria-label="Filter tasks by subject" style={taskStyles.filterMenu} className="sg-pop-anim">
             <button type="button" role="option" aria-selected={!subjectFilter} style={{...taskStyles.filterOption,...(!subjectFilter?taskStyles.filterOptionActive:{})}}
-              onClick={()=>{setSubjectFilter("");setFilterOpen(false);}}>All subjects</button>
+              onClick={()=>{captureRows();setSubjectFilter("");setFilterOpen(false);}}>All subjects</button>
             {subjects.map(subject=><button type="button" role="option" aria-selected={subjectFilter===subject.id} key={subject.id}
               style={{...taskStyles.filterOption,...(subjectFilter===subject.id?taskStyles.filterOptionActive:{})}}
-              onClick={()=>{setSubjectFilter(subject.id);setFilterOpen(false);}}>{subject.emoji||"📘"} {subject.label}</button>)}
+              onClick={()=>{captureRows();setSubjectFilter(subject.id);setFilterOpen(false);}}>{subject.emoji||"📘"} {subject.label}</button>)}
           </div>}
         </div>
       </div>
@@ -7919,21 +8030,23 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
         </div>
       </form>}
       {adding&&viewTabs}
-      {!loading&&!visible.length&&!adding&&<div style={taskStyles.empty}>
+      {!loading&&!shown.length&&!adding&&<div style={taskStyles.empty}>
         {taskView==="completed"?"No completed tasks.":taskView==="today"
           ? `No${subjectFilter?` ${filteredSubject?.label||"subject"}`:""} tasks due today or overdue.`
           : subjectFilter?`No active ${filteredSubject?.label||"subject"} tasks.`:tasks.length?"No active tasks. View Completed to see finished tasks.":"Add one small task for your next study block."}
       </div>}
-      <div>
-        {visible.map(task=>{
+      <div ref={listRef}>
+        {shown.map(task=>{
           const subject=subjects.find(item=>item.id===task.subject);
           const isSelected=task.id===selectedTaskId&&!task.completed;
-          const completing=completingIds.includes(task.id);
+          const completing=collapsing.has(task.id);
           const overdue=!task.completed&&!!task.dueDate&&task.dueDate<todayTaskKey;
           const isEditing=editing===task.id;
-          return <div key={task.id} className="sg-task-row" data-completing={completing}>
+          return <div key={task.id} data-task-id={task.id} className="lm-task-removal" data-collapsed={completing}
+            inert={completing?"":undefined} aria-hidden={completing||undefined}>
+            <div className="lm-task-removal-inner"><div className="sg-task-row" data-completing={completing}>
             <button type="button" className="sg-task-check" data-checked={completing||task.completed} data-overdue={overdue} aria-label={task.completed?`Mark ${task.title} incomplete`:`Mark ${task.title} complete${overdue?" — overdue":""}`}
-              disabled={completingIds.length>0||!!busy} onClick={()=>task.completed?run(task.id,()=>onUpdate(task.id,{completed:false,expectedOccurrence:task.occurrenceDate})):completeTask(task)}>
+              disabled={completing||!!busy} onClick={()=>task.completed?run(task.id,()=>onUpdate(task.id,{completed:false,expectedOccurrence:task.occurrenceDate})):completeTask(task)}>
               {task.completed?"✓":""}
             </button>
             <div style={{minWidth:0,...(isEditing?{gridColumn:"2 / -1"}:{})}}>
@@ -7979,10 +8092,15 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
               disabled={task.completed||!!busy} onClick={()=>onSelect(isSelected?"":task.id)}>◎</button>
             <button type="button" className="sg-task-icon" aria-label={`Edit ${task.title}`}
               disabled={!!busy} onClick={()=>beginEdit(task)}>✎</button></>}
-          </div>;
+          </div></div></div>;
         })}
       </div>
-    </div>}
+      {undos.map(entry=><div className="lm-task-undo" key={entry.id}>
+        <span role="status">{entry.title} completed.</span>
+        <button type="button" className="lm-press" disabled={!!busy} onClick={()=>void undoComplete(entry)}
+          aria-label={`Undo completion of ${entry.title}`}>Undo</button>
+      </div>)}
+    </div></Disclosure>
   </section>;
 }
 
@@ -8894,10 +9012,10 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
 function LeaderboardPeriods({view,weekOffset,setView,setWeekOffset}){
   const week=weekKeyForOffset(weekOffset);
   return <>
-    <div className="lm-board-periods" role="group" aria-label="Leaderboard period">
+    <SlidingGroup className="lm-board-periods" role="group" aria-label="Leaderboard period">
       {BOARD_PERIODS.map(([id,title])=><button type="button" key={id} aria-pressed={view===id}
         onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);setView(id);}}>{title}</button>)}
-    </div>
+    </SlidingGroup>
     {view==="past"&&<div className="lm-board-week" role="group" aria-label="Leaderboard week">
       <button className="lm-board-action" type="button" onClick={()=>setWeekOffset(weekOffset+1)} aria-label="Show an older week"><span aria-hidden="true">‹</span> Older</button>
       <div aria-live="polite"><strong>{week.label}</strong><small>{week.rangeLabel}</small></div>
@@ -8998,7 +9116,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
           <button type="button" className="lm-board-action" onClick={async()=>{
             try{await navigator.clipboard.writeText(friendCode);setStatus("Friend code copied.");}
             catch{setStatus("Select and copy your friend code above.");}
-          }}>Copy code</button>
+          }}><CopyGlyph copied={status==="Friend code copied."}/>Copy code</button>
         </div>}
         <form onSubmit={addFriend}>
           <label htmlFor="lm-friend-code">Their friend code</label>
@@ -9165,7 +9283,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
             <button type="button" className="lm-board-action" disabled={busy} onClick={async()=>{
               try{await navigator.clipboard.writeText(active.inviteCode);setStatus("Group code copied.");}
               catch{setStatus("Select and copy the group code above.");}
-            }}>Copy code</button>
+            }}><CopyGlyph copied={status==="Group code copied."}/>Copy code</button>
           </div>}
           <h3>Members</h3>
           <ul className="lm-board-items lm-board-members" role="list">
@@ -9269,12 +9387,12 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     return params.has("group")||params.has("groupInvite")?"groups":"global";
   });
   return <><CommunityAccess visible={visible}>{(account, reloadAccount)=><>
-    <div className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
+    <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
       {[["global","Global"],["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
           {title}{id==="friends"&&network.incoming.length>0&&` (${network.incoming.length})`}
         </button>)}
-    </div>
+    </SlidingGroup>
     {section==="global"?<GlobalLeaderboardPanel currentUser={currentUser} account={account} subjects={subjects}
       currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible} onSharingChanged={reloadAccount}/>
       :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
@@ -9669,6 +9787,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [badges,setBadges]=useState(()=>lsGet(LS_BADGES,[]));            // unlocked badge ids
   const [showBackgroundShop,setShowBackgroundShop]=useState(false);
   const [showBadges,setShowBadges]=useState(false);
+  const menuAnchor=useRef(null);
   const [showMenu,setShowMenu]=useState(false);       // header overflow menu
   const [showSessions,setShowSessions]=useState(false); // my-sessions self-edit panel
   const [showAccount,setShowAccount]=useState(false); // account panel
@@ -11377,6 +11496,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const friendRequests=friendNetwork.incoming.length;
     return {achievements,friendRequests,total:achievements+friendRequests};
   },[prefsReady,history,claimedMilestoneRewards,friendNetwork.incoming]);
+  const toggleMenu=()=>{
+    setMenuAccountExpanded(false);
+    setAccountReturnFocus(null);
+    setShowMenu(value=>!value);
+  };
   const menuLabel=["Menu",plannerOverdue?"Overdue tasks":null,notificationCounts.total
     ?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:null].filter(Boolean).join(", ");
 
@@ -12059,16 +12183,21 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             <div className="lumora-study-header-actions">
               {tab==="timer"&&<button type="button" id="lumora-header-coins" className="lumora-study-coins" title="Coin balance and rewards" aria-label={walletCoins+" coins, view coin rewards"} onClick={()=>{coinOrigin.current="header";setShowCoinRewards(true);}}>
                 <span className="lumora-study-coin-icon" aria-hidden="true">🪙</span>
-                <span key={walletCoins}>{walletCoins.toLocaleString()}<span className="lumora-study-coins-unit"> coins</span></span>
+                <span><AnimatedNumber value={walletCoins} format={value=>value.toLocaleString()}/><span className="lumora-study-coins-unit"> coins</span></span>
               </button>}
               <button
                 className="sg-main-menu-button"
-                onClick={()=>{setMenuAccountExpanded(false);setAccountReturnFocus(null);setShowMenu(true);}}
+                ref={menuAnchor}
+                type="button"
+                onClick={toggleMenu}
                 style={S.menuBtn}
+                aria-haspopup="dialog"
+                aria-expanded={showMenu}
+                aria-controls={showMenu?"lumora-main-menu":undefined}
                 title={menuLabel}
                 aria-label={menuLabel}
               >
-                <span className="lumora-study-menu-icon" aria-hidden="true"/>
+                <MenuGlyph open={showMenu}/>
                 {plannerOverdue&&<span className="lm-overdue-dot lm-header-overdue" aria-hidden="true"/>}
                 {notificationCounts.total>0&&<span className="sg-notification-count" aria-hidden="true">
                   {notificationCounts.total>9?"9+":notificationCounts.total}
@@ -12077,8 +12206,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             </div>
           </header>
 
-          {showMenu&&(
-            <HeaderMenu
+            <HeaderMenu key={user}
+              anchorRef={menuAnchor} open={showMenu} onToggle={toggleMenu}
+              menuLabel={menuLabel} notificationCount={notificationCounts.total}
+              motionDisabled={onboardingMotionDisabled}
               initialAccountOpen={menuAccountExpanded}
               accountReturnFocus={accountReturnFocus}
               user={user} avatar={characterAvatar} skinId={activeSkin} coins={walletCoins} streak={streak}
@@ -12110,10 +12241,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               canAddTestCoins={canAddTestCoins}
               onAdmin={()=>{setShowMenu(false);setAdminFromMenu(true);setShowAdmin(true);}}
               onAddTestCoins={addTestCoins}
-              onLogout={()=>requestSignOut(handleLogout)}
+              onLogout={()=>{setShowMenu(false);requestSignOut(handleLogout);}}
               onClose={()=>setShowMenu(false)}
             />
-          )}
 
           {tab==="timer"&&<>
             <div className="sg-view-anim lumora-focus-view">
@@ -12142,7 +12272,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   <div style={S.todayLabel}>Today</div>
                   <div className="lumora-today-total">
                     <div className="lumora-today-time" style={S.todayTime}>
-                      {todaySecs>0?fmtMins(todaySecs):"0 min"}
+                      <AnimatedNumber value={Math.floor(todaySecs/60)} format={minutes=>minutes>0?fmtMins(minutes*60):"0 min"}/>
                     </div>
                     {streak>0 && (
                       <span className="lumora-today-streak" style={{...S.streakChip,...(todaySecs>0?S.streakChipLit:{})}} title={`${streak}-day streak`}>
@@ -12215,10 +12345,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               </div>
               {!isNativeApp()&&timerStyle==="standard"&&mode==="timer"&&<CountdownSlider duration={duration} premium={monetization.premium} onChange={seconds=>{setDuration(seconds);setElapsed(0)}}/>}
 
-              <button className="sg-plant-btn" style={{...S.plantBtn,background:otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
+              <button className="sg-plant-btn lm-focus-start lm-press" style={{...S.plantBtn,"--lm-focus-start-fill":otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
+                onPointerMove={moveFocusButton} onPointerLeave={resetFocusButton} onPointerCancel={resetFocusButton}
                 onClick={startSession} disabled={otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)}
                 aria-describedby={otherTabActive||(!isIOSWebView&&!STUDY_SAVING_ENABLED)?"lumora-study-status":selectedTask?"lm-focus-next-task":undefined}>
-                <span className="timer-state" key={timerStyle}>Start focusing</span>
+                <span className="lm-focus-start-surface"><span className="timer-state" key={timerStyle}>Start focusing</span></span>
               </button>
             </div>
           </>}
