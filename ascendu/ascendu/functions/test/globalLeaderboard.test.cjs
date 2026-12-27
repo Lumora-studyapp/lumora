@@ -158,7 +158,7 @@ test("acceptance checks the Free cap for both participants and allows Premium be
     const service = fixture(async uid=>({active:premium && uid===full}));
     await service.acceptCommunityTerms.run(request({version:1}));
     const code = service.documents.get("launch_accounts/viewer").friendCode;
-    for (let i=0;i<20;i++) service.documents.set("friend_connections/existing"+i,
+    for (let i=0;i<10;i++) service.documents.set("friend_connections/existing"+i,
       {requesterUid:full,recipientUid:"existing"+i,status:"accepted"});
     await service.sendLaunchFriendRequest.run({auth:{uid:"optin"},data:{code}});
     const respond = ()=>service.respondLaunchFriendRequest.run(request({connectionId:"optin__viewer",accept:true}));

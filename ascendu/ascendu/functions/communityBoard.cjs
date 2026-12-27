@@ -3,7 +3,7 @@ const { readRevenueCatPremium } = require("./revenueCat.cjs");
 const { getStudyWeekKey } = require("./studyWeek");
 const { TERMS_VERSION, validRankingUsername, rankingPortraits, sharesGlobalRanking, globalRankingCandidates } = require("./globalBoard.cjs");
 
-const FREE_FRIEND_LIMIT = 20;
+const FREE_FRIEND_LIMIT = 10;
 const FREE_GROUP_LIMIT = 3;
 const FREE_MEMBER_LIMIT = 20;
 const PREMIUM_MEMBER_LIMIT = 100;
