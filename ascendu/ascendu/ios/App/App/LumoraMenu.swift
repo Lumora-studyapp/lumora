@@ -3,15 +3,66 @@ import SwiftUI
 import UIKit
 
 @objc(LumoraMenu)
-final class LumoraMenu: CAPPlugin, CAPBridgedPlugin {
+final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationControllerDelegate {
     let identifier = "LumoraMenu"
     let jsName = "LumoraMenu"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "chooseWeeklyGoal", returnType: CAPPluginReturnPromise)
     ]
 
     private var overlay: UIViewController?
+
+    private var goalCall: CAPPluginCall?
+
+    @objc func chooseWeeklyGoal(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let parent = self.bridge?.viewController, parent.viewIfLoaded?.window != nil,
+                  parent.presentedViewController == nil, self.goalCall == nil,
+                  let current = call.getInt("hours"),
+                  let options = call.getArray("options", Int.self), (1...8).contains(options.count),
+                  options.allSatisfy({ (1...168).contains($0) }), options.contains(current) else {
+                call.resolve(["available": false])
+                return
+            }
+
+            let sheet = UIAlertController(title: "Weekly focus per person", message: nil, preferredStyle: .actionSheet)
+            for hours in options {
+                let title = "\(hours) hours" + (hours == current ? " (current)" : "")
+                sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                    self?.finishGoal(hours)
+                })
+            }
+            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+                self?.finishGoal(nil)
+            })
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = parent.view
+                popover.sourceRect = CGRect(x: parent.view.bounds.midX, y: parent.view.bounds.midY, width: 1, height: 1)
+                popover.permittedArrowDirections = []
+                popover.delegate = self
+            }
+            sheet.presentationController?.delegate = self
+            self.goalCall = call
+            parent.present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+
+    func popoverPresentationControllerDidDismissPopover(_ popoverPresentationController: UIPopoverPresentationController) {
+        finishGoal(nil)
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishGoal(nil)
+    }
+
+    private func finishGoal(_ hours: Int?) {
+        let call = goalCall
+        goalCall = nil
+        if let hours { call?.resolve(["hours": hours]) }
+        else { call?.resolve() }
+    }
 
     @objc func update(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -85,6 +136,7 @@ private struct MenuModel: Decodable {
 
     struct Row: Decodable, Identifiable {
         let id, title, icon: String
+        var primary: Bool { id == "timer" || id == "leaderboard" }
         let subtitle, badge, badgeLabel: String?
         let selected, disabled, overdue, expanded: Bool?
         let children: [Row]?
@@ -383,7 +435,7 @@ private final class MenuOverlay: UIViewController {
                     Image(systemName: row.symbol).foregroundStyle(row.tint).frame(width: 23)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title).font(.subheadline.weight(.semibold))
+                        Text(row.title).font(row.primary ? .body.weight(.bold) : .subheadline.weight(.semibold))
                         if let subtitle = row.subtitle { Text(subtitle).font(.caption).foregroundStyle(.primary) }
                     }
                     Spacer(minLength: 2)
@@ -401,8 +453,8 @@ private final class MenuOverlay: UIViewController {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 5).frame(minHeight: 44)
                 .background {
-                    if row.selected == true {
-                        ConcentricRectangle().fill(.purple.opacity(0.20))
+                    if row.selected == true || row.primary {
+                        ConcentricRectangle().fill(.purple.opacity(row.selected == true ? 0.25 : 0.11))
                     }
                 }
                 .contentShape(Rectangle())

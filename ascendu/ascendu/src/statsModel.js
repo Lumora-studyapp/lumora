@@ -77,6 +77,7 @@ export function monthRange(now,offset=0) {
   return {start,end};
 }
 export function periodRange(period,now) {
+  if(period==='allTime')return {start:0,end:+now+1,previousStart:null};
   if(period==='day'){const start=startOfStudyDay(now);return {start,end:shiftStudyDay(start,1),previousStart:shiftStudyDay(start,-1)};}
   if(period==='month'){const range=monthRange(now);return {...range,previousStart:monthRange(now,-1).start};}
   const week=getStudyWeek(now);return {start:week.start,end:week.endExclusive,previousStart:shiftStudyWeek(now,-1).start};
