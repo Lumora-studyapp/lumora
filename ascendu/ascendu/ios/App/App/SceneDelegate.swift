@@ -69,6 +69,18 @@ private final class OnboardingCheckViewController: LumoraViewController {
                 } catch {
                     status = "Could not inspect the WebView: \(error.localizedDescription)"
                 }
+                if status == "ready" {
+                    do {
+                        let active = try await webView.callAsyncJavaScript(Self.checkGlass, arguments: [:], in: nil, contentWorld: .page) as? Bool
+                        guard active == true else {
+                            try "Native Liquid Glass plugin did not activate.".write(to: report, atomically: true, encoding: .utf8)
+                            return
+                        }
+                    } catch {
+                        try? "Native Liquid Glass check failed: \(error)".write(to: report, atomically: true, encoding: .utf8)
+                        return
+                    }
+                }
                 do {
                     try status.write(to: report, atomically: true, encoding: .utf8)
                 } catch {
@@ -104,6 +116,30 @@ private final class OnboardingCheckViewController: LumoraViewController {
         }
         try? status.write(to: report, atomically: true, encoding: .utf8)
     }
+
+    private static let checkGlass = """
+    document.body.style.background = 'linear-gradient(145deg, #281e3e, #775d8e, #ebd9b3)';
+    const action = (id, title, icon, subtitle) => ({id,title,icon,subtitle});
+    const model = {
+        anchor:{x:innerWidth-64,y:70,width:44,height:44,headerBottom:120}, open:true,
+        motionDisabled:false, plannerOverdue:false, menuLabel:'Menu', notificationCount:0,
+        profile:{title:'Lumora preview',coins:12345,streak:3},
+        shortcuts:[action('premium','Lumora Premium','premium','View plans')],
+        sections:[{title:'Views',rows:[
+            {...action('timer','Focus','focus','Timer and study session'),selected:true},
+            action('leaderboard','Board','board','Leaderboard, groups and friends'),
+            action('planner','Planner','planner','Tasks and deadlines'),
+            action('stats','Stats','stats','Progress and history')
+        ]},{title:'Personalise',rows:[
+            action('customise','Customisation','customise','Character and skins'),
+            action('achievements','Achievements','achievements','3/9 earned'),
+            action('sessions','My Sessions','sessions','View your saved sessions')
+        ]}],
+        motionOptions:[{id:'device',title:'Device',selected:true},{id:'full',title:'Full',selected:false},{id:'off',title:'None',selected:false}]
+    };
+    const result = await window.Capacitor.nativePromise('LumoraMenu','update',{model:JSON.stringify(model)});
+    return result.active === true;
+    """
 
     private static let firebaseAuthStatus = """
     const controller = new AbortController();
