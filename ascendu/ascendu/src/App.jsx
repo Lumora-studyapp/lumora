@@ -1292,8 +1292,7 @@ export const APP_CSS = `
 .sg-timer-style button:focus-visible,.sg-pomodoro-presets button:focus-visible{outline:3px solid rgba(45,106,79,.2);outline-offset:2px}
 .sg-centered-chevron{display:inline-flex;align-items:center;justify-content:center;line-height:1;vertical-align:middle}
 .sg-task-row{display:grid;grid-template-columns:26px minmax(0,1fr) 40px 40px;gap:4px;align-items:center;padding:11px 0;border-top:1px solid #EDF1EB}
-.sg-task-row:first-child{border-top:1px solid #EDF1EB}
-.sg-task-row:last-child{border-bottom:1px solid #EDF1EB}
+.lm-task-removal:last-child .sg-task-row{border-bottom:1px solid #EDF1EB}
 .sg-task-check{position:relative;width:24px;height:24px;justify-self:center;padding:0;border-radius:50%;border:1px solid var(--sg-theme-border,#DCE5D9);background:var(--sg-theme-neutral,#fff);color:var(--sg-theme-accent-strong,#2D6A4F);font-size:12px;line-height:1;cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease}
 .sg-shell[data-background] .sg-task-check[data-overdue="true"]{border:2px solid #D94B4B!important;background:color-mix(in srgb,var(--sg-theme-panel-solid,#FFF) 84%,#F6B9B9)!important;box-shadow:0 0 0 3px rgba(217,75,75,.16),0 3px 9px rgba(139,28,28,.22)!important}
 .sg-task-check[data-checked="true"]{background:var(--sg-theme-accent-wash,#E6F3E8);border-color:var(--sg-theme-border,#94B99B);transform:scale(.94)}
@@ -7357,7 +7356,7 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
   return createPortal((
     <div className="sg-shell" style={{...themeStyle,display:"contents"}} data-background={backgroundId}>
       <div className="lm-menu-overlay" data-open={open} inert={open?undefined:""} onClick={onClose}>
-        <SlideOut onDismiss={onClose} style={{width,left,top,maxHeight:anchor.top+anchor.viewHeight-top-12}} className="sg-main-menu-sheet lm-anchored-menu"
+        <SlideOut onDismiss={onClose} style={{width,left,top,maxHeight:`max(1px,calc(${anchor.top+anchor.viewHeight-top-12}px - var(--lumora-safe-bottom, 0px)))`}} className="sg-main-menu-sheet lm-anchored-menu"
           id="lumora-main-menu" aria-label="Menu" aria-hidden={!open}
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
         <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
