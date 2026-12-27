@@ -20,6 +20,7 @@
 		A41720010000000000000001 /* confirm.wav in Resources */ = {isa = PBXBuildFile; fileRef = A41720010000000000000002; };
 		E86024212AD74478AB8336C6 /* LumoraAppleAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86024212AD74478AB8336C7; };
 		E86024212AD74478AB8336C1 /* LumoraGoogleAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = E86024212AD74478AB8336C2; };
+		B952DDA214B946C5BF69A201 /* LumoraMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = B952DDA214B946C5BF69A202; };
 		E86024212AD74478AB8336C3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E86024212AD74478AB8336C4; };
 		A41710010000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A41710010000000000000002 /* PrivacyInfo.xcprivacy */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
@@ -46,6 +47,7 @@
 		A41720010000000000000002 /* confirm.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = "confirm.wav"; path = "../../public/sounds/confirm.wav"; sourceTree = SOURCE_ROOT; };
 		E86024212AD74478AB8336C7 /* LumoraAppleAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumoraAppleAuth.swift; sourceTree = "<group>"; };
 		E86024212AD74478AB8336C2 /* LumoraGoogleAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumoraGoogleAuth.swift; sourceTree = "<group>"; };
+		B952DDA214B946C5BF69A202 /* LumoraMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LumoraMenu.swift; sourceTree = "<group>"; };
 		A41710010000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A41710010000000000000003 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -132,6 +134,7 @@
 				A41730010000000000000005 /* Info.plist */,
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				E86024212AD74478AB8336C2 /* LumoraGoogleAuth.swift */,
+				B952DDA214B946C5BF69A202 /* LumoraMenu.swift */,
 				E86024212AD74478AB8336C7 /* LumoraAppleAuth.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
@@ -272,6 +275,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				E86024212AD74478AB8336C1 /* LumoraGoogleAuth.swift in Sources */,
+				B952DDA214B946C5BF69A201 /* LumoraMenu.swift in Sources */,
 				E86024212AD74478AB8336C6 /* LumoraAppleAuth.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

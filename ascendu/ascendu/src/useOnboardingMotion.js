@@ -20,7 +20,8 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
     animateExit: next => {
       entrance.current?.cancel();
       const current = environment.current;
-      direction.current = next < current.step ? -1 : 1;
+      const rtl = ref.current && getComputedStyle(ref.current).direction === 'rtl';
+      direction.current = (next < current.step ? -1 : 1) * (rtl ? -1 : 1);
       if (current.disabled || !current.step || !ref.current?.animate) return null;
       return ref.current.animate([
         {opacity: 1, transform: 'translateX(0)'},
