@@ -65,7 +65,10 @@ private final class OnboardingCheckViewController: LumoraViewController {
             for _ in 0..<45 {
                 let status: String
                 do {
-                    status = try await webView.evaluateJavaScript(Self.onboardingStatus) as? String ?? "No WebView status returned"
+                    status = try await webView.evaluateJavaScript("""
+                        document.readyState !== 'loading' && typeof window.Capacitor?.nativePromise === 'function'
+                            ? 'ready' : 'Waiting for the Capacitor bridge'
+                        """) as? String ?? "No WebView status returned"
                 } catch {
                     status = "Could not inspect the WebView: \(error.localizedDescription)"
                 }
@@ -118,7 +121,10 @@ private final class OnboardingCheckViewController: LumoraViewController {
     }
 
     private static let checkGlass = """
-    document.body.style.background = 'linear-gradient(145deg, #281e3e, #775d8e, #ebd9b3)';
+    document.getElementById('root')?.remove();
+    document.body.style.cssText = "margin:0; min-height:100vh; background:#281e3e url('/backgrounds/library-study-mobile.webp') center/cover no-repeat";
+    document.body.innerHTML = '<header style="margin:64px 18px 0; color:white; font:600 22px system-ui;">Lumora</header>';
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const action = (id, title, icon, subtitle) => ({id,title,icon,subtitle});
     const model = {
         anchor:{x:innerWidth-64,y:70,width:44,height:44,headerBottom:120}, open:true,
