@@ -65,9 +65,28 @@ private final class OnboardingCheckViewController: LumoraViewController {
             for _ in 0..<45 {
                 let status: String
                 do {
-                    status = try await webView.evaluateJavaScript(Self.onboardingStatus) as? String ?? "No WebView status returned"
+                    status = try await webView.evaluateJavaScript("""
+                        document.readyState !== 'loading' && typeof window.Capacitor?.nativePromise === 'function'
+                            ? 'ready' : 'Waiting for the Capacitor bridge'
+                        """) as? String ?? "No WebView status returned"
                 } catch {
                     status = "Could not inspect the WebView: \(error.localizedDescription)"
+                }
+                if status == "ready" {
+                    do {
+                        let requested = try await webView.callAsyncJavaScript(Self.checkGoal, arguments: [:], in: nil, contentWorld: .page) as? Bool
+                        try await Task.sleep(nanoseconds: 600_000_000)
+                        let sheet = presentedViewController as? UIAlertController
+                        let active = requested == true && sheet?.preferredStyle == .actionSheet &&
+                            sheet?.actions.map(\.title) == ["2 hours (current)", "5 hours", "10 hours", "Cancel"]
+                        guard active == true else {
+                            try "The native weekly goal sheet did not present the expected choices.".write(to: report, atomically: true, encoding: .utf8)
+                            return
+                        }
+                    } catch {
+                        try? "Native weekly goal check failed: \(error)".write(to: report, atomically: true, encoding: .utf8)
+                        return
+                    }
                 }
                 do {
                     try status.write(to: report, atomically: true, encoding: .utf8)
@@ -104,6 +123,14 @@ private final class OnboardingCheckViewController: LumoraViewController {
         }
         try? status.write(to: report, atomically: true, encoding: .utf8)
     }
+
+    private static let checkGoal = """
+    document.getElementById('root')?.remove();
+    document.body.style.cssText = "margin:0; min-height:100vh; background:#281e3e url('/backgrounds/library-study-mobile.webp') center/cover no-repeat";
+    document.body.innerHTML = '<header style="margin:64px 18px 0; color:white; font:600 22px system-ui;">Your weekly circle</header>';
+    void window.Capacitor.nativePromise('LumoraMenu','chooseWeeklyGoal',{hours:2,options:[2,5,10]});
+    return true;
+    """
 
     private static let firebaseAuthStatus = """
     const controller = new AbortController();
