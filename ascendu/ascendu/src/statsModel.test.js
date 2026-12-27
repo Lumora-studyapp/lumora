@@ -84,3 +84,12 @@ test('weekly subject allocation conserves seconds on both sides of a boundary',(
   assert.deepEqual(first,server.subjectSecondsInRange(session,session.ts,boundary));
   assert.deepEqual(second,server.subjectSecondsInRange(session,boundary,session.endTs));
 });
+
+test('all time includes earlier saved sessions without a comparison period',()=>{
+  const now=Date.UTC(2026,11,27);
+  const history=cleanSessions([{ts:Date.UTC(2024,0,2),secs:3600},{ts:now-120_000,secs:120},{ts:now+1000,secs:30}],now);
+  const {start,end,previousStart}=periodRange('allTime',now);
+  assert.equal(previousStart,null);
+  assert.equal(summarize(history,start,end).secs,3720);
+  assert.equal(summarize(history,start,end).count,2);
+});

@@ -1,13 +1,29 @@
+import {Capacitor, registerPlugin} from "@capacitor/core";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {loadChallenges,saveChallenge} from './challengeService.js';
 import {challengeState,challengeProgress,CHALLENGE_GOALS} from './challengeModel.js';
 import {shortTime} from './statsModel.js';
 
+const NativeMenu=registerPlugin("LumoraMenu");
+const nativeGoalPicker=Capacitor.getPlatform()==="ios" &&
+  Capacitor.PluginHeaders?.some(plugin=>plugin.name==="LumoraMenu" && plugin.methods.some(method=>method.name==="chooseWeeklyGoal"));
 const defaultService={load:loadChallenges,save:saveChallenge};
 export default function WeeklyChallenges({user,friends=[],weekKey,myWeekSecs,service=defaultService}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState('');
   const [mode,setMode]=useState('together'),[goal,setGoal]=useState(5);
   const generation=useRef(0);
+  const [webGoalPicker,setWebGoalPicker]=useState(false);
+  const choosingGoal=useRef(false);
+  async function chooseGoal(){
+    if(choosingGoal.current)return;
+    choosingGoal.current=true;
+    try{
+      const {hours,available}=await NativeMenu.chooseWeeklyGoal({hours:goal,options:CHALLENGE_GOALS});
+      if(available===false)setWebGoalPicker(true);
+      if(CHALLENGE_GOALS.includes(hours))setGoal(hours);
+    }catch{setWebGoalPicker(true);}
+    finally{choosingGoal.current=false;}
+  }
   const refresh=useCallback(async()=>{
     const request=++generation.current;setLoading(true);setError('');
     try{const next=await service.load(user,friends);if(request===generation.current)setData(next);}
@@ -28,11 +44,15 @@ export default function WeeklyChallenges({user,friends=[],weekKey,myWeekSecs,ser
       <button aria-pressed={mode==='together'} onClick={()=>setMode('together')}>Shared goal</button>
       <button aria-pressed={mode==='friendly'} onClick={()=>setMode('friendly')}>Friendly challenge</button>
     </div>
-    <label className="sg-challenge-goal">Weekly focus per person<select value={goal} onChange={e=>setGoal(Number(e.target.value))}>{CHALLENGE_GOALS.map(hours=><option key={hours} value={hours}>{hours} hours</option>)}</select></label>
+    {nativeGoalPicker&&!webGoalPicker?
+      <div className="sg-challenge-goal"><span>Weekly focus per person</span>
+        <button type="button" aria-haspopup="dialog" aria-label={`Weekly focus per person, ${goal} hours`} onClick={chooseGoal}>{goal} hours <span aria-hidden="true">⌄</span></button>
+      </div>:
+      <label className="sg-challenge-goal">Weekly focus per person<select value={goal} onChange={e=>setGoal(Number(e.target.value))}>{CHALLENGE_GOALS.map(hours=><option key={hours} value={hours}>{hours} hours</option>)}</select></label>}
     <p className="sg-stats-caption">{mode==='together'?`Combine your time toward ${goal*2} hours together.`:`Aim for ${goal} hours each and compare your progress.`} Saved sessions count from Monday 4 am Melbourne time. No automatic enrolment or coin rewards.</p>
     {error&&<div role="alert" className="sg-stats-error">{error}</div>}
     {loading&&!data&&<p role="status">Loading your circle…</p>}
-    {!friends.length&&<div className="sg-stats-empty">Add a friend from the Board to start a weekly challenge together.</div>}
+    {!friends.length&&<div className="sg-stats-empty">Add a friend from Leaderboard to start a weekly challenge together.</div>}
     {data?.weekKey===weekKey&&data.peers.map(friend=>{
       const mine=data.choices[friend.username],theirs=friend.choice,state=challengeState(mine,theirs);
       const choice=state==='incoming'?theirs:mine;

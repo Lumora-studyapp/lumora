@@ -32,9 +32,9 @@ export function StatsDashboard({user,plan,history=[],subjects=[],targets={},mile
   const [monthOffset,setMonthOffset]=useState(0),[selected,setSelected]=useState(null);
   const sessions=useMemo(()=>cleanSessions(history,now),[history,now]);
   const range=periodRange(period,now),summary=summarize(sessions,range.start,now+1);
-  const previousEnd=Math.min(+range.start,+range.previousStart+(now-+range.start));
-  const previous=summarize(sessions,range.previousStart,previousEnd);
-  const change=previous.secs?Math.round((summary.secs/previous.secs-1)*100):null;
+  const previous=range.previousStart===null?null:summarize(sessions,range.previousStart,
+    Math.min(+range.start,+range.previousStart+(now-+range.start)));
+  const change=previous?.secs?Math.round((summary.secs/previous.secs-1)*100):null;
   const records=useMemo(()=>personalBests(sessions,now),[sessions,now]);
   const week=getStudyWeek(now),weekSummary=summarize(sessions,week.start,now+1);
   const calendar=useMemo(()=>calendarDays(sessions,now,monthOffset),[sessions,now,monthOffset]);
@@ -51,11 +51,11 @@ export function StatsDashboard({user,plan,history=[],subjects=[],targets={},mile
     </div>
     {view==='together'?<WeeklyChallenges user={user} friends={friends} weekKey={week.key} myWeekSecs={weekSummary.secs} service={challengeService}/>:<>
       <section className="sg-stats-card sg-stats-hero">
-        <div className="sg-stats-segments lm-segmented" role="group" aria-label="Study period">{['day','week','month'].map(p=><button key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==='day'?'Today':p==='week'?'This week':'This month'}</button>)}</div>
-        <div className="sg-stats-total">{shortTime(summary.secs)}</div><div className="sg-stats-caption">Focused time · {period==='week'?'Monday 4 am reset':period==='day'?'Melbourne calendar day':'Melbourne calendar month'}</div>
+        <div className="sg-stats-segments lm-segmented lm-stats-periods" role="group" aria-label="Study period">{[["day","Today"],["week","This week"],["month","This month"],["allTime","All time"]].map(([p,label])=><button type="button" key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{label}</button>)}</div>
+        <div className="sg-stats-total">{shortTime(summary.secs)}</div><div className="sg-stats-caption">Focused time · {period==='allTime'?'All saved sessions':period==='week'?'Monday 4 am reset':period==='day'?'Melbourne calendar day':'Melbourne calendar month'}</div>
         {change!==null?<p>{Math.abs(change)}% {change>=0?"more":"less"} focus than the same elapsed time last {period}.</p>:!sessions.length&&<p>Your saved sessions will appear here.</p>}
         <div className="sg-stats-mini-grid"><div><strong>{summary.count}</strong><span>Sessions</span></div><div><strong>{shortTime(summary.average)}</strong><span>Average session</span></div><div><strong>{shortTime(records.total)}</strong><span>Recorded total</span></div></div>
-        {history.length>=2000&&<p className="sg-stats-caption">These records and milestones reflect your latest 2,000 saved sessions, the current history limit.</p>}
+        {history.length>=2000&&<p className="sg-stats-caption">Totals and milestones reflect your latest 2,000 saved sessions.</p>}
       </section>
       <section className="sg-stats-card sg-stats-next">
 

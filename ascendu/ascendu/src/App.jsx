@@ -5705,8 +5705,8 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
 
   return (
     <div style={sh.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Skins" style={sh.modal} className="sg-sheet-anim sg-shop-sheet" onScroll={onShopScroll}>
-        <div style={sh.header} className="lumora-sheet-header sg-sheet-theme-header">
+      <SlideOut onDismiss={onBack || onClose} aria-label="Skins" style={sh.modal} className="sg-sheet-anim sg-shop-sheet">
+        <div className="lumora-sheet-header sg-sheet-theme-header lm-skins-toolbar">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={sh.backBtn} onClick={onBack} aria-label="Back">←</button>}
             <div>
@@ -5720,6 +5720,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           </div>
         </div>
 
+        <div className="lm-skins-scroll" onScroll={onShopScroll}>
         {onPremium&&<button type="button" id="lumora-shop-subscriptions" className="lumora-shop-premium" onClick={onPremium}><span>✦ Lumora Premium</span><small>{premiumActive?"Active":"View plans"}</small></button>}
         <ShopCategoryTabs
           active="trees"
@@ -5812,6 +5813,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
           </div>
         )}
         <button className="lm-sheet-done" style={sh.closeBtn} onClick={onClose}>Done</button>
+        </div>
       </SlideOut>
       {enhSkin && (
         <EnhanceModal skin={enhSkin} tier={enhancements[enhSkin.id]||0} coins={coins}
@@ -5824,8 +5826,7 @@ function CoinShop({ coins, ownedSkins, activeSkin, enhancements={}, onBuy, onEqu
 
 const sh = {
   overlay:{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:300,padding:0,overflow:"hidden"},
-  modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"26px 26px 0 0",padding:"22px max(14px,env(safe-area-inset-right)) max(34px,calc(env(safe-area-inset-bottom) + 18px)) max(14px,env(safe-area-inset-left))",width:"100%",maxWidth:460,maxHeight:"min(88dvh,88vh)",overflowY:"auto",overflowX:"hidden",overscrollBehavior:"contain",WebkitOverflowScrolling:"touch"},
-  header:{position:"relative",display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8,margin:"-22px 0 10px",padding:"22px 0 10px",background:"transparent"},
+  modal:{background:"var(--sg-theme-neutral,#fff)",borderRadius:"26px 26px 0 0",padding:0,width:"100%",maxWidth:460,maxHeight:"88dvh",display:"flex",flexDirection:"column",overflow:"hidden"},
   backBtn:{background:"#F0F2EE",border:"none",borderRadius:"50%",width:32,height:32,fontSize:17,color:"#666",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1,marginTop:1},
   title:{fontSize:18,fontWeight:700,color:"#1a1a2e",margin:0},
   subtitle:{fontSize:11.5,color:"#9AA69C",fontWeight:600,marginTop:2},
@@ -7253,7 +7254,7 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
   };
   const viewItems = [
     { id:"timer", icon:"focus", label:"Focus", sub:"Timer and study session" },
-    { id:"leaderboard", icon:"board", label:"Board", sub:"Leaderboard, groups and friends", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
+    { id:"leaderboard", icon:"board", label:"Leaderboard", sub:"Rankings, groups and friends", notificationCount:friendRequestsNotificationCount, notificationLabel:"incoming friend requests" },
     { id:"planner", icon:"planner", label:"Planner", sub:"Tasks and deadlines" },
     { id:"stats", icon:"stats", label:"Stats", sub:"Progress and history" },
   ];
@@ -7361,7 +7362,7 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
         <div style={hm.list}>
           {viewItems.map(it=>{
             const isActive=activeView===it.id;
-            return <button key={it.id} type="button" className="sg-tap-card lm-menu-row" aria-current={isActive?"page":undefined}
+            return <button key={it.id} type="button" className="sg-tap-card lm-menu-row" data-primary={it.id==="timer"?"focus":it.id==="leaderboard"?"board":undefined} aria-current={isActive?"page":undefined}
               style={{...hm.item,...(isActive?hm.viewItemActive:{})}} onClick={()=>onNavigate(it.id)}>
               <MenuIcon name={it.icon}/>
               <span style={{flex:1,textAlign:"left"}}>

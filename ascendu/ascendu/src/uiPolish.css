@@ -1379,3 +1379,49 @@ button.lm-board-rank-row { cursor: pointer; }
 .lm-podium-card .lm-board-name-line strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lm-podium-card .lm-ranking-portrait { grid-row: 1; width: 48px; height: 48px; }
 .lm-podium-card[data-current="true"], .lm-board-own-rank { border-radius: 14px; outline: 2px solid #b68ec7; outline-offset: -2px; }
+
+.sg-shell[data-background] .sg-main-menu-sheet .lm-menu-row[data-primary] {
+  min-height: 58px;
+  margin-block: 2px;
+  background: var(--lm-panel) !important;
+  border-color: var(--lm-border) !important;
+}
+.sg-shell[data-background] .sg-main-menu-sheet .lm-menu-row[data-primary="focus"],
+.sg-shell[data-background] .sg-main-menu-sheet .lm-menu-row[data-primary]:is([aria-current="page"], :hover, :focus-visible) {
+  background: var(--lm-selected) !important;
+}
+.sg-shell .sg-main-menu-sheet .lm-menu-row[data-primary] > span > span:first-child {
+  font-size: 16px !important;
+  font-weight: 800;
+}
+.lm-menu-row[data-primary] .lm-menu-icon { width: 24px; height: 24px; flex-basis: 24px; }
+.sg-shell .sg-shop-sheet > .lm-skins-toolbar {
+  position: relative !important;
+  border-radius: 0;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--lm-border);
+}
+.lm-skins-toolbar button { min-height: 44px; min-width: 44px; }
+.lm-skins-toolbar .lumora-skins-unlocked { color: var(--lm-muted) !important; }
+.lm-skins-scroll {
+  min-height: 0;
+  padding: 12px max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sg-stats-dashboard .sg-challenge-goal > button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--lm-border);
+  border-radius: 12px;
+  background: var(--lm-selected);
+  color: var(--lm-text);
+}
+@media (max-width: 380px) {
+  .sg-stats-dashboard .lm-stats-periods > button { font-size: 11px; padding-inline: 2px; }
+}

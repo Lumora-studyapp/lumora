@@ -635,7 +635,7 @@ async function run() {
     await capture('05-stats-confirmed-study');
 
     phase = 'board';
-    await menu(/Board/);
+    await menu(/Leaderboard/);
     await button('Agree and continue').click();
     await page.getByRole('heading',{name:'Global leaderboard'}).waitFor();
     await button('Groups').click();
