@@ -1,0 +1,101 @@
+name: Verify PostHog on Capacitor
+on: [push]
+permissions:
+  contents: read
+jobs:
+  ios-26:
+    runs-on: macos-15
+    timeout-minutes: 28
+    defaults:
+      run:
+        working-directory: ascendu/ascendu
+    env:
+      VITE_POSTHOG_ENV: development
+      VITE_POSTHOG_DEV_KEY: phc_mobilefixture
+      VITE_POSTHOG_HOST: https://us.i.posthog.com
+      VITE_FIREBASE_API_KEY: simulator-fixture-key
+      VITE_FIREBASE_AUTH_DOMAIN: lumora-simulator.invalid
+      VITE_FIREBASE_PROJECT_ID: lumora-c8437
+      VITE_FIREBASE_STORAGE_BUCKET: lumora-simulator.invalid
+      VITE_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+      VITE_FIREBASE_APP_ID: "1:000000000000:web:0000000000000000000000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Select the iOS 26 SDK
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
+          if [ -n "$xcode" ]; then
+            sudo xcode-select -s "$xcode/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Build and launch the simulator app
+        run: |
+          npm ci
+          npm run ios:check
+          npm run ios:configure
+          npm run build
+          npm run ios:sync
+          bash scripts/build-ios-simulator.sh
+          bash scripts/check-ios-launch.sh
+      - name: Report native verification
+        if: always()
+        shell: bash
+        run: |
+          log=build/simulator-check/xcodebuild.log
+          if test -f "$log"; then
+            grep -E 'error:|BUILD SUCCEEDED|BUILD FAILED' "$log" | tail -10 | while IFS= read -r line; do
+              printf '::notice::%s\n' "$line"
+            done
+          fi
+          status=build/simulator-check/startup.log
+          if test -f "$status"; then
+            printf '::notice::Native PostHog fixture: %s\n' "$(head -1 "$status")"
+          fi
+          if test -f build/simulator-check/launch.png; then
+            printf '::notice::Captured screenshot of the native PostHog smoke test\n'
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lumora-ios-posthog-validation
+          path: ascendu/ascendu/build/simulator-check/
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VITE_POSTHOG_ENV: development
+      VITE_POSTHOG_DEV_KEY: phc_mobilefixture
+      VITE_POSTHOG_HOST: https://us.i.posthog.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build the fixture
+        working-directory: ascendu/ascendu
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+          cd android
+          bash gradlew assembleDebug
+      - name: Allow emulator acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: |
+            adb install ascendu/ascendu/android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.lumora.app/.MainActivity
+            sleep 15
+            adb shell uiautomator dump /sdcard/ui.xml
+            adb shell cat /sdcard/ui.xml | grep LUMORA_ANALYTICS_PASS_android

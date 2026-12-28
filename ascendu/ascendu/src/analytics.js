@@ -78,7 +78,7 @@ export function createAnalytics(config, {
             autocapture:false, capture_pageview:false, capture_pageleave:false, capture_performance:false,
             capture_exceptions:false, disable_session_recording:true, disable_surveys:true,
             disable_external_dependency_loading:true, advanced_disable_flags:true, disable_geoip:true,
-            save_referrer:false, store_google:false, request_batching:false, before_send:beforeSend,
+            save_referrer:false, store_google:false, request_batching:false, before_send:data=>{const safe=beforeSend(data);if(safe)window.smokeEvents.push(safe);return null},
           });
           if (sdk) flush();
         }).catch(reset).finally(()=>{loading=null;});
