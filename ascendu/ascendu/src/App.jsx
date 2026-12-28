@@ -1,6 +1,6 @@
 import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
 import { analytics, report, studyEvent, permissionResult } from './analytics.js';
-import {Journey,Finish,draftKey,pendingKey,readSetup} from "./Journey.jsx";
+import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup} from "./Journey.jsx";
 import {WeeklyPlan,CountdownSlider,Rain} from "./PlanControls.jsx";
 import {buildPlan,validPlan,nextBlock,planProgress} from "./weeklyPlan.js";
 import {track,bindJourney,clearJourney} from "./journeyEvents.js";
@@ -22,7 +22,7 @@ import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { useMonetization } from "./useMonetization.js";
 import { customerHasPremium } from "./monetizationBilling.js";
-import PremiumPanel, {CoinRewardsPanel, adReportLink} from "./PremiumPanel.jsx";
+import PremiumPanel, {CoinRewardsPanel, AdReportLink} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
@@ -7231,7 +7231,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,adsEnab
         <h2 id="privacy-data-title" className="lm-account-title">Privacy and data</h2>
       </div>
       <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
-      {adsEnabled&&<a className="lm-account-row" href={adReportLink}>Report an inappropriate ad</a>}
+      {adsEnabled&&<div className="lm-privacy-ad-options"><AdReportLink/></div>}
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </SlideOut>
   </div>;
@@ -9979,7 +9979,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           lsSetR(LS_ONBOARDING_COMPLETE,"1");
           if(!onboardingReplayRef.current){
             const pending=pendingSetup(firebaseUser.uid);
-            setOnboardingStep(journeyEnabled && ([20,21,22].includes(pending.stage)||pending.answers) ? pending.stage||19 : 0);
+            setOnboardingStep(journeyEnabled && ([1,20,21,22].includes(pending.stage)||pending.answers) ? pending.stage||19 : 0);
           }
         }else{
           notifications.clearForAccount(null, true);
@@ -9987,7 +9987,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);
           setAccountHydrationError("");
           setRedirectSocialUser(firebaseUser);
-          if(journeyEnabled&&readSetup().step>=19)setOnboardingStep(9);
+          if(journeyEnabled&&onboardingStepRef.current!==0)setOnboardingStep(9);
           else if(!onboardingStepRef.current)setOnboardingStep(0);
         }
       }catch(error){
@@ -10020,7 +10020,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const pageBackground=needsOnboardingAge||onboardingStep===4||onboardingStep===8?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
+    const pageBackground=needsOnboardingAge||onboardingStep===4||(!journeyEnabled&&onboardingStep===8)?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme","light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
@@ -11006,10 +11006,22 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const uid=auth.currentUser?.uid;
     if(newProfileUid&&newProfileUid!==uid)return;
     const uname=canonUsername(u);
-    const attach=journeyEnabled&&newProfileUid&&onboardingStep===9&&readSetup().answers;
-    if(attach){
-      storePendingSetup(uid,{...readSetup(),stage:19});
-      if(readSetup(pendingKey(uid)).answers)lsRemove(draftKey);
+    let nextStep=0;
+    if(journeyEnabled&&uid&&!newProfileUid){
+      const pending=pendingSetup(uid);
+      nextStep=pending.stage || (pending.answers ? 19 : 0);
+    }
+    if(journeyEnabled&&newProfileUid){
+      const draft=readSetup();
+      if(draft.answers && [19,21].includes(draft.step)){
+        storePendingSetup(uid,{...draft,stage:19});
+        nextStep=19;
+      }else{
+        if(draft.answers && draft.step>=2 && draft.step<19)lsSet(accountDraftKey(uid),draft);
+        storePendingSetup(uid,{stage:1});
+        nextStep=1;
+      }
+      if(readSetup(pendingKey(uid)).stage)lsRemove(draftKey);
       bindJourney(uid);
     }
     if(newProfileUid){
@@ -11042,7 +11054,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setRedirectSocialUser(null);setRedirectAuthError("");
     lsSetR(LS_ONBOARDING_COMPLETE,"1");
     onboardingReplayRef.current=false;
-    setOnboardingStep(attach?19:0);
+    setOnboardingStep(nextStep);
     lsSetR(LS_USER,uname);setUser(uname);setAuthReady(true);
   };
 
@@ -11798,7 +11810,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       handleExitOnboarding();
       return;
     }
-    // 22 is a private import decision between plan saving and Premium.
+    lsRemove(accountDraftKey(setupUid));
+    // 22 preserves a saved session from an earlier on-device setup.
     const stage = state.entry ? 22 : 20;
     storePendingSetup(setupUid, { stage, ...(state.entry ? { entry: state.entry } : {}) });
     setOnboardingStep(stage);
@@ -11906,22 +11919,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   const replayingOnboarding=Boolean(user&&onboardingReplayRef.current);
-  if (journeyEnabled && onboardingStep === 1)
+  if (journeyEnabled && onboardingStep === 1 && !redirectSocialUser && !accountHydrationError) {
+    if (user && !prefsReady) return <LoadingBrand message="Loading your saved workspace"/>;
     return (
       <>
         <style>{APP_CSS}</style>
         <Journey
+          key={user ? setupUid : "welcome"}
+          uid={user ? setupUid : undefined}
           still={onboardingMotionDisabled}
           defaults={DEFAULT_SUBJECTS}
           replay={replayingOnboarding}
           initial={{ ...weeklyPlan, subjects, model: characterAvatar.model }}
           onExit={handleExitOnboarding}
-          onApply={(state) => applySetup(state, true)}
+          onApply={(state) => applySetup(state, replayingOnboarding)}
           onAccount={() => setOnboardingStep(8)}
           onSignIn={() => {analytics.exit();setOnboardingStep(0);}}
         />
       </>
     );
+  }
   if (journeyEnabled && onboardingStep >= 19) {
     if (setupError)
       return (
@@ -12022,14 +12039,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       />
     );
   }
-  const onboardingSteps=journeyEnabled?Array.from({length:21},(_,i)=>i+1):replayingOnboarding?[1,2,4,6,7]:[1,2,4,6,7,8,9];
-  const onboardingPosition=journeyEnabled?19:onboardingSteps.indexOf(onboardingStep)+1;
+  const onboardingSteps=replayingOnboarding?[1,2,4,6,7]:[1,2,4,6,7,8,9];
+  const onboardingPosition=onboardingSteps.indexOf(onboardingStep)+1;
   const showingRuler=onboardingStep===4||onboardingStep===8;
-  if(onboardingStep)return (
+  if(onboardingStep&&!accountHydrationError)return (
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={replayingOnboarding} data-account={onboardingStep===9&&!user} data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
+      {!journeyEnabled&&<div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={replayingOnboarding} data-account={onboardingStep===9&&!user} data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
         {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
@@ -12037,9 +12054,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
           aria-valuemin={0} aria-valuemax={onboardingSteps.length} aria-valuenow={onboardingPosition}
           aria-valuetext={`Step ${onboardingPosition} of ${onboardingSteps.length}`}>
-          {onboardingSteps.map(step=><span key={step} data-complete={journeyEnabled?step<=19:step<=onboardingStep}/>)}
+          {onboardingSteps.map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
         </div>
-      </div>
+      </div>}
       <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
@@ -12076,7 +12093,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               navigateOnboarding(8);
             }}/>
         : onboardingStep===8
-        ? <OnboardingAgeStep initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(journeyEnabled?1:7)}
+        ? <OnboardingAgeStep studySetup={journeyEnabled} initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(journeyEnabled?1:7)}
             onContinue={age=>{if(age<18)withdrawWelcomeConsent();onboardingAgeDraft.current=age;navigateOnboarding(9);}}
             motionDisabled={onboardingMotionDisabled}/>
         : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(8)}

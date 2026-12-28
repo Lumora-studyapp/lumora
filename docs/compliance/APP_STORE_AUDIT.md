@@ -55,7 +55,7 @@ Sections without a matching product capability in the inspected paths include me
 
 ## Release remediation record · 28 December 2026
 
-The App Store candidate keeps Premium and ads. Ads use teen or adult treatment for Free accounts with a verified age result. Under-13 and unknown-age accounts do not get ads. The onboarding and guest gate explain the 13+ minimum before selection. The release archive excludes PostHog and disables the legacy funnel. The App Store workflow builds a production IPA and checks the archived manifest inventory. The sandbox workflow remains separate.
+The App Store candidate keeps Premium and ads. Ads use teen or adult treatment for Free accounts with a verified age result. Under-13 and unknown-age accounts do not get ads. The onboarding age check displays the 13+ minimum before account creation. The release archive excludes PostHog and disables the legacy funnel. The App Store workflow builds a production IPA and checks the archived manifest inventory. The sandbox workflow remains separate.
 
 - **Source resolved:** Ad eligibility and server rewards use the verified age band. Reporting is available from the ads settings and Coins sheet. The Account API now preserves the requested sub-action for report, block and group changes. Profile reporting and blocking are wired from Global, Friends and Groups.
 - **Source resolved:** Deletion receipts distinguish first-party cleanup from provider erasure. The release worker retries RevenueCat and existing linked PostHog erasure, checkpoints success and raises an operator log when a request is overdue. See [deletion operations](../../ascendu/ascendu/scripts/ACCOUNT-DELETION.md).
@@ -64,3 +64,9 @@ The App Store candidate keeps Premium and ads. Ads use teen or adult treatment f
 - **Open:** Signed iPhone and iPad tests, deployed rule and provider verification, production-sandbox purchases, Apple authorization revocation, age and consent traffic on real devices, App Store Connect configuration, and Xcode’s aggregate privacy report. Apple’s and Google’s live reference URLs were blocked by HTTP 403 during this run, including the approved retry. The earlier audit baseline applies until live guidance is confirmed.
 
 The [release checklist](RELEASE_CHECKLIST.md) remains the sign-off record.
+
+## Onboarding and release UI follow-up · 28 December 2026
+
+- **Current source:** New learners choose their age and create an account before setting up a study plan. Returning learners can sign in from the welcome screen. Previously saved on-device sessions retain the import path. Signed-in offline study remains available on supported iOS devices.
+- **Browser evidence:** Checked phone, tablet, desktop and landscape widths. Verified 12 is rejected, 13 reaches account creation, and the returning sign-in path is available. A mocked Firebase email signup verified age confirmation, username claim and resumption of an account-scoped draft after reload. Report and block, the deletion receipt, Coins and Premium were exercised with synthetic data.
+- **Open · 5.1.1(v):** The earlier recommendation for a guest focus path no longer applies to this implementation. Document why study plans, history, progress, rewards and community depend on accounts. Confirm against Apple’s current sign-in guidance and give App Review a working demo account. Apple’s review of the required account flow is pending.

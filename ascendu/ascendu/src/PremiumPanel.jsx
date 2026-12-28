@@ -5,7 +5,14 @@ import SlideOut from './SlideOut.jsx';
 import {customerHasPremium} from './monetizationBilling.js';
 import './premium.css';
 
-export const adReportLink = 'mailto:lumora.studyapp@gmail.com?subject=Report%20an%20inappropriate%20Lumora%20ad&body=Please%20describe%20the%20ad%20and%20when%20it%20appeared.';
+const adReportLink = 'mailto:lumora.studyapp@gmail.com?subject=Report%20an%20inappropriate%20Lumora%20ad&body=Please%20describe%20the%20ad%20and%20when%20it%20appeared.';
+
+export function AdReportLink() {
+  return <a className="lm-ad-report-link" href={adReportLink}>
+    <span>Report an inappropriate ad<small>Contact Lumora by email</small></span>
+    <span aria-hidden="true">›</span>
+  </a>;
+}
 
 export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding=false, lead}) {
   const [selected,setSelected] = useState(onboarding ? 'monthly' : 'yearly');
@@ -175,9 +182,11 @@ export function CoinRewardsPanel({billing, coins, onClose}) {
         <div className="lumora-coin-rewards">
           {billing.adsAvailable ? <RewardOffer billing={billing}/> :
             <p className="lumora-premium-note">{billing.premium ? 'Your Premium account is ad-free.' : billing.loading ? 'Checking reward availability…' : 'Rewarded videos are currently unavailable for this account.'}</p>}
-          {billing.adsPrivacyAvailable&&<div className="lumora-premium-links">
-            <AdPrivacyButton billing={billing} disabled={billing.working}/>
-            <a className="lumora-premium-text" href={adReportLink}>Report an inappropriate ad</a>
+          {billing.adsPrivacyAvailable&&<div className="lm-coin-ad-options">
+            <button type="button" className="lm-ad-report-link" disabled={billing.working} onClick={billing.privacyOptions}>
+              <span>Advertising privacy choices</span><span aria-hidden="true">›</span>
+            </button>
+            <AdReportLink/>
           </div>}
           {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}
           {billing.message&&<p role="status" className="lumora-premium-message">{billing.message}</p>}

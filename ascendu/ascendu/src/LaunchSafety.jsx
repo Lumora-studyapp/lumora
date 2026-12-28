@@ -45,19 +45,23 @@ export async function launchCall(name, data = {}) {
   }
 }
 
-export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=null, initialError="", motionDisabled }) {
+export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=null, initialError="", motionDisabled, studySetup=false }) {
   const [age, setAge] = useState(initialAge);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
   const [sounds] = useState(createSoundEffects);
   const submitting = useRef(false);
-  useEffect(() => () => sounds.close(), [sounds]);
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus({preventScroll:true});
+    return () => sounds.close();
+  }, [sounds]);
 
   async function submit(event) {
     event.preventDefault();
     if (age === null || submitting.current) return;
     if (!meetsStudyAge(age)) {
-      setError(MIN_STUDY_AGE_NOTICE);
+      setError("You can’t continue with the age you selected.");
       return;
     }
     if (onContinue) { onContinue(age); return; }
@@ -76,19 +80,16 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
     }
   }
 
-  return <main className="lm-age-screen" data-motion={motionDisabled?"off":"on"}>
+  return <main className="lm-age-screen" data-study-setup={studySetup || undefined} data-motion={motionDisabled?"off":"on"}>
     <form className="lm-age-form" onSubmit={submit} aria-labelledby="lumora-age-title">
       <header>
         {onBack&&<button type="button" className="lm-picker-back" onClick={onBack}>Back</button>}
-        <h1 id="lumora-age-title">How old are you?</h1>
-        <p><strong>{MIN_STUDY_AGE_NOTICE}</strong> Lumora saves the eligibility result without keeping your age.</p>
+        <h1 ref={heading} tabIndex={-1} id="lumora-age-title">How old are you?</h1>
+        <p id="lumora-age-notice">{MIN_STUDY_AGE_NOTICE}</p>
       </header>
-      <AgeRuler age={age} disabled={busy} onChange={next=>{setAge(next);setError("");}}
+      <AgeRuler age={age} disabled={busy} describedBy="lumora-age-notice" onChange={next=>{setAge(next);setError("");}}
         onStart={()=>sounds.unlock()} onTick={()=>sounds.tick()}/>
-      <div className="lm-age-note">{error
-        ? <p role="alert">{error}</p>
-        : age===null&&<p>Swipe or tap the ruler to select your age.</p>}
-      </div>
+      {error&&<p className="lm-age-note" role="alert">{error}</p>}
       <footer>
         <button type="submit" className="lm-age-continue" disabled={age===null||busy} aria-busy={busy}>
           {busy?"Checking…":"Continue"}
@@ -204,31 +205,73 @@ export function CommunityAccess({ children, visible }) {
 
 export function UserSafety({ username, groupId, source, onBlock }) {
   const [mode, setMode] = useState("");
-  const [reason, setReason] = useState("harassment");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(null);
+  const reportButton = useRef(null);
+  const blockButton = useRef(null);
+  const firstControl = useRef(null);
+  const previousMode = useRef("");
 
-  async function send() {
+  useEffect(() => {
+    if (mode) firstControl.current?.focus();
+    else if (previousMode.current === "report") reportButton.current?.focus();
+    else if (previousMode.current === "block") blockButton.current?.focus();
+    previousMode.current = mode;
+  }, [mode]);
+
+  function begin(action) {
+    setStatus(null);
+    setReason("");
+    setMode(action);
+  }
+
+  async function send(event) {
+    event.preventDefault();
+    if (busy || !mode || (mode === "report" && !reason)) return;
     setBusy(true);
-    const action = mode;
-    const result = await launchCall("launchUserSafety", { username, ...(groupId ? { groupId } : {}), ...(source ? { source } : {}), action, reason });
+    setStatus(null);
+    const result = await launchCall("launchUserSafety", {
+      username, action:mode,
+      ...(groupId ? {groupId} : {}),
+      ...(source ? {source} : {}),
+      ...(mode === "report" ? {reason} : {}),
+    });
     setBusy(false);
-    if (!result.ok) { setStatus(result.error); return; }
+    if (!result.ok) {
+      setStatus({message:result.error, error:true});
+      return;
+    }
     setMode("");
-    setStatus(action === "report" ? "Report sent for review." : "User blocked.");
-    if (action === "block") onBlock?.();
+    setStatus({message:mode === "report" ? "Report sent for review." : "User blocked."});
+    if (mode === "block") onBlock?.();
   }
 
   return <div className="launch-user-safety">
-    {!mode && <><button type="button" onClick={() => setMode("report")} aria-label={`Report ${username}`}>Report</button>
-      <button type="button" onClick={() => setMode("block")} aria-label={`Block ${username}`}>Block</button></>}
-    {mode === "report" && <label>Reason <select value={reason} onChange={event => setReason(event.target.value)}>
-      <option value="harassment">Harassment or bullying</option><option value="inappropriate">Inappropriate behaviour or username</option><option value="other">Other safety issue</option>
-    </select></label>}
-    {mode === "block" && <span>Block {username}?</span>}
-    {mode && <><button type="button" onClick={send} disabled={busy}>{mode === "report" ? "Send report" : "Confirm block"}</button>
-      <button type="button" onClick={() => setMode("")} disabled={busy}>Cancel</button></>}
-    {status && <small role="status">{status}</small>}
+    {mode ? <form className="lm-safety-form" onSubmit={send} aria-label={mode === "report" ? `Report ${username}` : `Block ${username}`}>
+      {mode === "report" ? <label>Reason for reporting
+        <select ref={firstControl} value={reason} onChange={event => setReason(event.target.value)} disabled={busy} required>
+          <option value="" disabled>Choose a reason</option>
+          <option value="harassment">Harassment or bullying</option>
+          <option value="inappropriate">Inappropriate behaviour or username</option>
+          <option value="other">Other safety issue</option>
+        </select>
+      </label> : <div className="lm-safety-block" ref={firstControl} tabIndex={-1}>
+        <strong>Block {username}?</strong>
+        <p>This removes any friendship and prevents new friend requests between you.</p>
+      </div>}
+      <div className="lm-safety-actions">
+        <button type="button" onClick={() => setMode("")} disabled={busy}>Cancel</button>
+        <button className={mode === "block" ? "lm-safety-danger" : "lm-safety-primary"}
+          type="submit" disabled={busy || (mode === "report" && !reason)}>
+          {busy ? "Saving…" : mode === "report" ? "Send report" : "Block user"}
+        </button>
+      </div>
+    </form> : <div className="lm-safety-actions">
+      <button ref={reportButton} type="button" onClick={() => begin("report")} aria-label={`Report ${username}`}>Report</button>
+      <button ref={blockButton} type="button" onClick={() => begin("block")} aria-label={`Block ${username}`}>Block</button>
+    </div>}
+    {status && <p className="lm-safety-message" role={status.error ? "alert" : "status"}>{status.message}</p>}
   </div>;
 }
 

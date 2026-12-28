@@ -79,6 +79,8 @@ function Status({ receipt, onStart }) {
   const [vendorStatus, setVendorStatus] = useState(null);
   const [check, setCheck] = useState(0);
   const [copied, setCopied] = useState(false);
+  const receiptDetails = useRef(null);
+  const receiptInput = useRef(null);
   useEffect(() => {
     let active = true;
     let timer;
@@ -99,31 +101,57 @@ function Status({ receipt, onStart }) {
     refresh();
     return () => { active = false; clearTimeout(timer); };
   }, [receipt, check]);
+  const hasProgress = status === "requested" || status === "completed";
+  const canCopy = hasProgress || status === "error";
+  const canRefresh = vendorStatus === "pending" || ["requested", "error", "unavailable"].includes(status);
   const message = {
     checking: "Checking your deletion request…",
-    requested: "Requested. Lumora is removing your account and data. Save this private link to check again.",
+    requested: "Keep this private link to check your request again.",
     completed: vendorStatus === "pending"
-      ? "Your account and active Lumora data have been removed. Service provider cleanup is still in progress."
+      ? "Service providers may take longer to finish deleting related data."
       : vendorStatus === "completed"
-        ? "Your account data and provider cleanup are complete. Transaction records may be retained where required."
-        : "Your account and active Lumora data have been removed. Contact support for the status of earlier provider cleanup.",
+        ? "Transaction records may be retained where required."
+        : "Contact support for the status of earlier provider cleanup.",
     unavailable: "This receipt is unavailable. It may have expired, or Lumora may not have received the request.",
     error: "Lumora could not check your receipt. Check your connection and try again.",
   }[status];
-  return <section aria-labelledby="deletion-status">
+
+  async function copyReceipt() {
+    try {
+      await navigator.clipboard.writeText(receiptUrl(receipt));
+      setCopied(true);
+    } catch {
+      receiptDetails.current.open = true;
+      receiptInput.current.focus();
+      receiptInput.current.select();
+    }
+  }
+
+  return <section className="lumora-deletion-receipt" aria-labelledby="deletion-status">
     <h2 id="deletion-status">Deletion status</h2>
-    <p role="status">{message}</p>
-    {["requested", "completed", "error"].includes(status) &&
-      <><label htmlFor="deletion-receipt">Private receipt link</label>
-        <input id="deletion-receipt" readOnly value={receiptUrl(receipt)} onFocus={event => event.target.select()} />
-        <button type="button" onClick={async () => {
-          try { await navigator.clipboard.writeText(receiptUrl(receipt)); setCopied(true); }
-          catch { document.querySelector("#deletion-receipt")?.select(); }
-        }}>{copied ? "Link copied" : "Copy receipt link"}</button></>}
-    {["requested", "error", "unavailable"].includes(status) &&
-      <button type="button" onClick={() => setCheck(value => value + 1)}>Check again</button>}
+    <div role="status">
+      {hasProgress && <dl className="lumora-deletion-progress">
+        <div>
+          <dt>Lumora account</dt>
+          <dd data-complete={status === "completed"}>{status === "completed" ? "Removed" : "In progress"}</dd>
+        </div>
+        {vendorStatus && <div>
+          <dt>Service provider cleanup</dt>
+          <dd data-complete={vendorStatus === "completed"}>{vendorStatus === "completed" ? "Complete" : "In progress"}</dd>
+        </div>}
+      </dl>}
+      <p>{message}</p>
+    </div>
+    <div className="lumora-deletion-actions">
+      {canCopy && <button className="lumora-deletion-primary" type="button" onClick={copyReceipt}>{copied ? "Link copied" : "Copy private link"}</button>}
+      {canRefresh && <button type="button" onClick={() => setCheck(value => value + 1)}>Check again</button>}
+    </div>
+    {canCopy && <details ref={receiptDetails} className="lumora-deletion-details">
+      <summary>Show private receipt link</summary>
+      <input ref={receiptInput} aria-label="Private receipt link" readOnly value={receiptUrl(receipt)} onFocus={event => event.target.select()}/>
+    </details>}
     {["unavailable", "completed"].includes(status) && <button type="button" onClick={onStart}>Go to account deletion</button>}
-    <p>If you used Sign in with Apple, you can also <a href={appleHelp}>manage Lumora’s access in your Apple Account</a>.</p>
+    <p className="lumora-deletion-footer">If you used Sign in with Apple, you can also <a href={appleHelp}>manage Lumora’s access in your Apple Account</a>.</p>
   </section>;
 }
 

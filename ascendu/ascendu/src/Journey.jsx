@@ -1,18 +1,17 @@
-import { OnboardingAgeStep } from './LaunchSafety.jsx';
-import { readGuestAgeEligibility, rememberGuestAgeEligibility } from './studyAge.js';
 import { AnalyticsConsent } from './AnalyticsConsent.jsx';
-import { analytics, studyEvent, permissionResult } from './analytics.js';
+import { analytics, permissionResult } from './analytics.js';
 import { useEffect, useRef, useState } from 'react';
 import { Haptics, NotificationType, ImpactStyle } from '@capacitor/haptics';
 import { CharacterFullBody, CharacterPortrait } from './CharacterAvatar.jsx';
-import { Goal, Days, Rain, CountdownSlider } from './PlanControls.jsx';
-import { days, buildPlan, goalDuration, MAX_PLAN_FOCUS_MINUTES, projection, recommendations } from './weeklyPlan.js';
+import { Goal, Days, Rain } from './PlanControls.jsx';
+import { days, goalDuration, MAX_PLAN_FOCUS_MINUTES, projection, recommendations } from './weeklyPlan.js';
 import { nativeNotificationsAvailable, LocalNotifications } from './nativeNotifications.js';
 import { soundEffects } from './soundEffects.js';
 import { track } from './journeyEvents.js';
 import './journey.css';
 
 export const draftKey = 'lumora.setup.v2';
+export const accountDraftKey = (uid) => draftKey + '.' + uid;
 export const pendingKey = (uid) => 'lumora.setup.pending.' + uid;
 export function readSetup(key = draftKey) {
   try {
@@ -483,7 +482,7 @@ function Rewards({ still }) {
     </>
   );
 }
-export function Journey({ defaults, replay, initial, still, onExit, onSignIn, onAccount, onApply }) {
+export function Journey({ defaults, replay, uid, initial, still, onExit, onSignIn, onAccount, onApply }) {
   const [state, set] = useState(() => {
     if (replay) {
       const subjects = new Map();
@@ -493,14 +492,14 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       }
       return { step: 1, answers: { ...initial, subjects: [...subjects.values()] } };
     }
-    const saved = readSetup();
+    if (!uid) return { step: 1, answers: {} };
+    const saved = readSetup(accountDraftKey(uid));
     return Number.isInteger(saved.step) &&
-      ((saved.step >= 1 && saved.step <= 19) || saved.step === 21) &&
+      (saved.step >= 2 && saved.step <= 19) &&
       saved.answers
       ? { ...saved, step: [10, 11].includes(saved.step) && saved.scheduleFirst !== true ? 10 : saved.step }
-      : { step: 1, answers: {} };
+      : { step: 2, answers: {} };
   });
-  const [guestAgeEligible, setGuestAgeEligible] = useState(() => readGuestAgeEligibility(window.localStorage));
   const { step, answers: a } = state;
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -512,19 +511,19 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
     set((old) => ({ ...old, step: next, back: next < old.step, answers: { ...old.answers, ...patch } }));
   }
   useEffect(() => {
-    if (!replay) {
+    if (uid && !replay) {
       try {
-        localStorage.setItem(draftKey, JSON.stringify({ ...state, scheduleFirst: true }));
+        localStorage.setItem(accountDraftKey(uid), JSON.stringify({ ...state, scheduleFirst: true }));
       } catch {
         setError('Device storage is full. Free space to save your progress.');
       }
     }
-  }, [state, replay]);
+  }, [state, replay, uid]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.closest('article')?.scrollTo(0, 0);
-    if (!replay && (step === 1 || guestAgeEligible)) { analytics.step(step,step===21?'guest':'setup'); track('stage', step); }
-  }, [step, replay, guestAgeEligible]);
+    if (!replay) { analytics.step(step,'setup'); track('stage', step); }
+  }, [step, replay]);
   const single = (items, key, values = items) => (
     <Choices
       items={items}
@@ -537,6 +536,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
   const auto = [3, 7, 8].includes(step);
   async function next() {
     if (busy) return;
+    if (!uid && !replay) { onAccount(); return; }
     if (step === 18 && nativeNotificationsAvailable) {
       setBusy(true);
       try {
@@ -553,18 +553,9 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       return;
     }
     if (step === 19) {
-      if (!replay) {
-        try {
-          localStorage.setItem(draftKey, JSON.stringify({ ...state, scheduleFirst: true }));
-        } catch {
-          setError('Free some device storage to save your plan.');
-          return;
-        }
-      }
       setBusy(true);
       try {
-        if (replay) await onApply(state);
-        else onAccount();
+        await onApply(state);
       } catch (e) {
         setError(e.message);
       } finally {
@@ -574,20 +565,6 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
     }
     go(step + 1);
   }
-  const offline = () => {
-    try {
-      localStorage.setItem(draftKey, JSON.stringify({ ...state, step: 21, scheduleFirst: true }));
-      go(21);
-    } catch {
-      setError('Enable device storage to save your first session.');
-    }
-  };
-  if (!replay && step !== 1 && !guestAgeEligible) {
-    return <OnboardingAgeStep motionDisabled={still}
-      onBack={() => go(1)}
-      onContinue={age => setGuestAgeEligible(rememberGuestAgeEligibility(window.localStorage, age))}/>;
-  }
-  if (step === 21) return <Guest state={state} still={still} onAccount={onAccount} />;
   const skip = [2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18].includes(step);
   return (
     <main
@@ -599,7 +576,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       }}
     >
       <header>
-        {step > 1 && (
+        {(step > 2 || (step === 2 && replay)) && (
           <button aria-label="Back" onClick={() => go(step - 1)} disabled={busy}>
             ‹
           </button>
@@ -660,7 +637,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             <p>
               {name
                 ? 'Nice to meet you, ' + name + '!'
-                : 'This is private. You’ll choose a public username later.'}
+                : 'Only you can see this.'}
             </p>
           </>
         )}
@@ -670,7 +647,6 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             'education',
             education.map((_, i) => i),
           )}
-        {step === 4 && name && <p>{name}, what’s on your timetable?</p>}
         {step === 4 && (
           <Subjects
             defaults={defaults}
@@ -693,7 +669,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
               selected={obstaclesSelected}
               onSelect={(item) => update({ obstacles: toggle(obstaclesSelected, item) })}
             />
-            <p role="status">{obstacles[obstaclesSelected.at(-1)] || 'Choose any that feel familiar.'}</p>
+            <p role="status">{obstacles[obstaclesSelected.at(-1)]}</p>
           </>
         )}
         {step === 7 &&
@@ -708,18 +684,8 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             'attention',
             [5, 15, 25, 45, 60],
           )}
-        {step === 9 && (
-          <>
-            <p>{name ? name + ', try' : 'Try'} a goal you can repeat on a busy day.</p>
-            <Goal value={plan.daily} change={(daily) => update({ daily })} />
-          </>
-        )}
-        {step === 10 && (
-          <>
-            <p>Pick the days you can usually make time to study.</p>
-            <Days selected={plan.days} change={(days) => update({ days })} />
-          </>
-        )}
+        {step === 9 && <Goal value={plan.daily} change={(daily) => update({ daily })} />}
+        {step === 10 && <Days selected={plan.days} change={(days) => update({ days })} />}
         {step === 11 && <Projection plan={plan} />}
         {step === 12 && (
           <>
@@ -737,12 +703,6 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
               />
             </label>
           </>
-        )}
-        {step === 13 && (
-          <p>
-            {name ? name + ', try' : 'Try'} {plan.focus} minutes of Focus with a {plan.rest}-minute break
-            between Pomodoro rounds.
-          </p>
         )}
         {step === 13 && <TimerPreview plan={plan} update={update} />}
         {step === 14 && (
@@ -773,8 +733,8 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             <Mascot pose="point-no-background" />
             <p>
               {nativeNotificationsAvailable
-                ? 'A reminder at ' + plan.time + ' on your study days can help you keep your plan.'
-                : 'Keep your schedule in Planner. Study reminders are available in the mobile app.'}
+                ? 'Remind me at ' + plan.time + ' on study days.'
+                : 'Study reminders are available in the mobile app.'}
             </p>
           </>
         )}
@@ -808,11 +768,11 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             {busy
               ? 'Saving…'
               : step === 1
-                ? 'Get started'
+                ? replay ? 'Get started' : 'Create an account'
                 : step === 19
                   ? replay
                     ? 'Apply my plan'
-                    : 'Create my account'
+                    : 'Save my plan'
                   : step === 18 && nativeNotificationsAvailable
                     ? 'Enable reminders'
                     : 'Continue'}
@@ -823,7 +783,6 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
             Not now
           </button>
         )}
-        {step === 19 && !replay && <button onClick={offline}>Study on this device first</button>}
       </footer>
     </main>
   );
@@ -858,126 +817,6 @@ export function Finish({ plan, subject, still, coins, imported, onStart, onExplo
         </button>
         <button onClick={onExplore}>Explore dashboard</button>
       </footer>
-    </main>
-  );
-}
-function Guest({ state, still, onAccount }) {
-  const [draft, setDraft] = useState(state);
-  const [now, setNow] = useState(Date.now);
-  const [error, setError] = useState('');
-  const plan = buildPlan(state.answers);
-  const { screen, clock, entry } = draft;
-  const seconds = draft.duration || plan.focus * 60;
-  const elapsed = Math.min(
-    seconds,
-    (clock?.base || 0) + (clock?.since ? Math.max(0, Math.floor((now - clock.since) / 1000)) : 0),
-  );
-  const subject = state.answers.subjects?.[0]?.label || 'General study';
-  function save(patch) {
-    const next = { ...draft, ...patch };
-    try {
-      localStorage.setItem(draftKey, JSON.stringify(next));
-      setDraft(next);
-      setError('');
-      return true;
-    } catch {
-      setError('Could not save on this device. Check free space and retry.');
-      return false;
-    }
-  }
-  function finish() {
-    if (elapsed < 300) return;
-    const entry = {
-      sessionId: clock.id,
-      subject: plan.subjectIds[0],
-      secs: elapsed,
-      startTs: clock.start,
-      endTs: Date.now(),
-      timerMode: 'timer',
-      skin: 'lumora-scholar-' + plan.model,
-    };
-    if (save({ entry, clock: null })) { studyEvent('study_session_completed',{...entry,mode:'timer'}); track('saved'); }
-  }
-  useEffect(() => {
-    if (!clock?.since) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [clock]);
-  useEffect(() => {
-    if (clock && elapsed >= seconds) finish();
-  }, [elapsed, seconds]);
-  if (!screen)
-    return (
-      <>
-        <Finish
-          plan={plan}
-          subject={subject}
-          still={still}
-          onStart={() => save({ screen: 'timer' })}
-          onExplore={() => save({ screen: 'dashboard' })}
-        />
-        {error && <p role="alert">{error}</p>}
-      </>
-    );
-  return (
-    <main className="lm-journey" data-still={still} data-scene={clock ? plan.scene : undefined}>
-      <article className="lm-step">
-        <CharacterPortrait value={{ model: plan.model }} size={88} />
-        <h1>{screen === 'dashboard' && !entry ? 'This week' : subject}</h1>
-        {entry ? (
-          <>
-            <p role="status">Session saved on this device.</p>
-            <p>Create an account to import this session within seven days and continue studying.</p>
-          </>
-        ) : screen === 'dashboard' ? (
-          <>
-            <p>
-              {plan.days.map((i) => days[i]).join(' · ')} · {plan.daily * plan.days.length} min
-            </p>
-            <button onClick={() => save({ screen: 'timer' })}>
-              Set up {plan.focus} min of {subject}
-            </button>
-          </>
-        ) : (
-          <>
-            <strong className="lm-clock">{timeText(seconds - elapsed)}</strong>
-            {!clock && <CountdownSlider duration={seconds} onChange={(duration) => save({ duration })} />}
-            <Rain playing={!!clock?.since && plan.rain} />
-            <button
-              className="lm-primary"
-              onClick={() => {
-                const t = Date.now();
-                setNow(t);
-                const id=clock?.id || newId();
-                const saved=save({
-                  clock: !clock
-                    ? { id, start: t, base: 0, since: t }
-                    : clock.since
-                      ? { ...clock, base: elapsed, since: null }
-                      : { ...clock, since: t },
-                });
-                if(saved && !clock)studyEvent('study_session_started',{mode:'timer',sessionId:id});
-              }}
-            >
-              {!clock ? 'Start countdown' : clock.since ? 'Pause' : 'Resume'}
-            </button>
-            {clock && elapsed < 300 && <p>Study for at least 5 minutes to save this session.</p>}
-            {clock && (
-              <button onClick={elapsed >= 300 ? finish : () => {if(save({clock:null}))studyEvent('study_session_discarded',{mode:'timer',sessionId:clock.id,secs:elapsed});}}>
-                {elapsed >= 300 ? 'End and save' : 'Discard short session'}
-              </button>
-            )}
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </article>
-      {!clock && (
-        <footer>
-          <button className="lm-primary" onClick={onAccount}>
-            Create my account
-          </button>
-        </footer>
-      )}
     </main>
   );
 }

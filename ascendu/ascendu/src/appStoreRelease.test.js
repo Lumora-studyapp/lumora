@@ -2,19 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkAppStoreRelease } from '../scripts/check-app-store-release.mjs';
 import { analyticsConfig } from './analytics.js';
-import { readGuestAgeEligibility, rememberGuestAgeEligibility } from './studyAge.js';
+import { meetsStudyAge, MIN_STUDY_AGE_NOTICE } from './studyAge.js';
 import { ensureAds } from './monetizationAds.js';
 import vendors from '../functions/accountDeletionVendors.cjs';
 
-test('guest age confirmation accepts 13 and older and stores only the eligibility result', () => {
-  const values = new Map();
-  const storage = {getItem:key => values.get(key), setItem:(key,value) => values.set(key,value)};
-  assert.equal(readGuestAgeEligibility(storage), false);
-  for (const age of [12, 12.9, null, '17', 126]) assert.equal(rememberGuestAgeEligibility(storage, age), false);
-  assert.equal(values.size, 0);
-  for (const age of [13, 17, 18]) assert.equal(rememberGuestAgeEligibility(storage, age), true);
-  assert.equal(readGuestAgeEligibility(storage), true);
-  assert.deepEqual([...values.values()], ['eligible']);
+test('signup displays the 13+ requirement and accepts only eligible whole ages', () => {
+  assert.match(MIN_STUDY_AGE_NOTICE, /13 or older/);
+  for (const age of [12, 12.9, null, '17', 126]) assert.equal(meetsStudyAge(age), false);
+  for (const age of [13, 17, 18, 125]) assert.equal(meetsStudyAge(age), true);
 });
 
 test('ads apply the age band in the consent SDK and ads SDK, including account switches', async () => {
