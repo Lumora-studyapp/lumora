@@ -2,7 +2,7 @@ import OnboardingProgress from './OnboardingProgress.jsx';
 import PrivacyPolicyLink, { PRIVACY_POLICY_URL } from './PrivacyPolicyLink.jsx';
 import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
 import { analytics, report, studyEvent, permissionResult } from './analytics.js';
-import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup} from "./Journey.jsx";
+import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup,readSignupSetup,clearSignupSetup} from "./Journey.jsx";
 import {WeeklyPlan,CountdownSlider,Rain} from "./PlanControls.jsx";
 import {buildPlan,validPlan,nextBlock,planProgress} from "./weeklyPlan.js";
 import {track,bindJourney,clearJourney} from "./journeyEvents.js";
@@ -49,7 +49,7 @@ import "./accountSettings.css";
 import {CharacterEditor,CharacterFullBody,CharacterPortrait,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
-import {soundEffects,normalizeSoundPreferences} from "./soundEffects.js";
+import {soundEffects,normalizeSoundPreferences,availableSoundPreferences,studyAmbience} from "./soundEffects.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
@@ -187,7 +187,6 @@ export const APP_CSS = `
   .lumora-onboarding-slide[data-motion="on"] button {
     transition:background-color 110ms ease-out,border-color 110ms ease-out,box-shadow 110ms ease-out,transform 95ms ease-out;
   }
-  .lumora-onboarding-slide[data-motion="on"] button:enabled:active { transform:scale(.98); }
   .lumora-onboarding-slide[data-motion="on"] button:is([role="radio"],[role="checkbox"]) > span:last-child {
     transform:scale(.92);
     transition:transform 125ms ease-out,background-color 125ms ease-out,border-color 125ms ease-out;
@@ -889,7 +888,6 @@ export const APP_CSS = `
 
 @media (prefers-reduced-motion: no-preference) {
   .sg-tap-card { transition: transform var(--lm-response), background-color var(--lm-response); }
-  .sg-tap-card:not(.lm-menu-row):active { transform: scale(.98); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sg-view-anim,.sg-sheet-anim,.sg-pop-anim,.sg-overlay-anim { animation: none !important; }
@@ -8484,7 +8482,6 @@ function OnboardingWelcome({ onNext, onSignIn }) {
           <ImageAsset src={ONBOARDING_WELCOME_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
-        {onSignIn&&<AnalyticsConsent welcome flow="legacy"/>}
         <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           Build my plan
         </button>
@@ -8504,7 +8501,7 @@ function LoadingBrand({message}) {
   </div>;
 }
 
-function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onboarding=false, onBack, onDone, onSwitchAccount }) {
+function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onboarding=false, onBack, onStartSignup, onDone, onSwitchAccount }) {
   const isLinkFlow=flow==="link";
   const [name,setName]=useState(()=>isLinkFlow?auth.currentUser?.email||"":"");
   const [pass,setPass]=useState("");
@@ -8729,7 +8726,10 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   if(!isLinkFlow){
     const title=mode==="password"?"Create a password":mode==="email"&&emailSignup?"Enter your email":emailSignup?"Create your Lumora account":"Sign in to Lumora";
     const verb=emailSignup?"Sign up":"Continue";
-    const switchIntent=()=>moveTo("methods",{signup:!emailSignup,clearName:true});
+    const switchIntent=()=>{
+      if(!emailSignup&&onStartSignup)onStartSignup();
+      else moveTo("methods",{signup:!emailSignup,clearName:true});
+    };
     const badge=method=>!emailSignup&&lastMethod===method&&<span className="lm-auth-last-used">Last used</span>;
     return <AuthScene {...scene} title={title}
       onBack={mode==="methods"?onBack:()=>moveTo(mode==="password"?"email":"methods")}>
@@ -9826,7 +9826,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [soundPreferences,setSoundPreferences]=useState(()=>normalizeSoundPreferences());
   useEffect(()=>{
     const next=normalizeSoundPreferences(user?lsGet(`lumora_sounds_${user}`,{}):{enabled:false});
-    setSoundPreferences(next);soundEffects.configure(next);
+    setSoundPreferences(next);
     return()=>soundEffects.stop();
   },[user]);
   useEffect(()=>{
@@ -9834,9 +9834,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',unlock);
     return()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock);};
   },[]);
+  useEffect(()=>{
+    soundEffects.stop();
+    soundEffects.configure(availableSoundPreferences(user ? soundPreferences : {enabled:false},monetization.premium));
+  },[user,soundPreferences,monetization.premium]);
   const saveSoundPreferences=async value=>{
     const next=normalizeSoundPreferences(value);
-    setSoundPreferences(next);soundEffects.configure(next);lsSet(`lumora_sounds_${user}`,next);
+    setSoundPreferences(next);lsSet(`lumora_sounds_${user}`,next);
     return await withTimeout(fbSavePrefs(user,{soundEffects:next}),10000,'Sound settings sync timed out.');
   };
   const saveCharacterAvatar=async (value,selectedSkinId)=>{
@@ -11004,7 +11008,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       nextStep=pending.stage || (pending.answers ? 19 : 0);
     }
     if(journeyEnabled&&newProfileUid){
-      const draft=readSetup();
+      const draft=readSignupSetup();
       if(draft.answers && [19,21].includes(draft.step)){
         storePendingSetup(uid,{...draft,stage:19});
         nextStep=19;
@@ -11013,7 +11017,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         storePendingSetup(uid,{stage:1});
         nextStep=1;
       }
-      if(readSetup(pendingKey(uid)).stage)lsRemove(draftKey);
+      if(readSetup(pendingKey(uid)).stage){lsRemove(draftKey);clearSignupSetup();}
       bindJourney(uid);
     }
     if(newProfileUid){
@@ -11373,7 +11377,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         if(prefs.privacy&&typeof prefs.privacy==="object"){
           setPrivacyPrefs({sharePresence:prefs.privacy.presenceOptIn===true});
         }
-        if(prefs.soundEffects){const next=normalizeSoundPreferences(prefs.soundEffects);setSoundPreferences(next);soundEffects.configure(next);lsSet(`lumora_sounds_${user}`,next);}
+        if(prefs.soundEffects){const next=normalizeSoundPreferences(prefs.soundEffects);setSoundPreferences(next);lsSet(`lumora_sounds_${user}`,next);}
         if(prefs.characterAvatar){const next=normalizeCharacter(prefs.characterAvatar);setCharacterAvatar(next);lsSet(`lumora_character_avatar_${user}`,next);}
         else {const draft=lsGet("lumora_character_avatar_draft",null);if(draft){const next=normalizeCharacter(draft);setCharacterAvatar(next);lsSet(`lumora_character_avatar_${user}`,next);await fbSavePrefs(user,{characterAvatar:next});lsRemove("lumora_character_avatar_draft");}}
       } else if(!pendingSetup(owner).answers) {
@@ -11665,7 +11669,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     (offlineStudy||verifiedStudy.current?.uid===notificationUid&&verifiedStudy.current?.username===user));
   const notificationRevision=useMemo(()=>({}),[activeSnapshot,running,paused,pomodoro.phase,pomodoro.round,
     pomodoro.awaitingNext,exams,tasks,history,queueRows,notificationDayKey,otherTabActive,nativeClockRevision]);
-  const notifications=useStudyNotifications({uid:notificationUid,ready:notificationReady,revision:notificationRevision,
+  const notifications=useStudyNotifications({uid:notificationUid,ready:notificationReady,revision:notificationRevision,premium:monetization.premium,
     beforeRefresh:()=>running&&!nativeEndPending.current ? pullNativeClock() : undefined,
     getSchedule:()=>({
       timer:running&&startTimeRef.current ? activeSnapshot({paused:false}) : null,
@@ -12119,7 +12123,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!user)return (
     <div ref={onboardingMotion.ref} className="sg-shell lumora-auth-shell" style={{margin:"0 auto"}}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <LoginScreen flow="create" onBack={journeyEnabled&&!redirectSocialUser?()=>setOnboardingStep(1):undefined} initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
+      <LoginScreen flow="create" onStartSignup={()=>setOnboardingStep(1)} onBack={journeyEnabled&&!redirectSocialUser?()=>setOnboardingStep(1):undefined} initialSignup={false} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError}/>
     </div>
   );
 
@@ -12131,7 +12135,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   return (
     <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <Rain playing={weeklyPlan?.rain&&running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
+      <Rain playing={studyAmbience(soundPreferences,monetization.premium,weeklyPlan?.rain)&&running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div key={toast} className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onboarding={premiumOrigin.current==="onboarding"}
@@ -12140,6 +12144,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         premiumOrigin.current=null;
         setShowPremium(false);
         if(origin==="shop")setShowShop(true);
+        if(origin==="sound")setShowSoundSettings(true);
         if(origin==="account")returnToAccountMenu("lumora-menu-subscriptions");
         if(origin==="menu"){setShowMenu(true);requestAnimationFrame(()=>document.getElementById("lumora-menu-premium")?.focus());}
         if(origin==="shop")requestAnimationFrame(()=>document.getElementById(`lumora-${origin}-subscriptions`)?.focus());
@@ -12194,7 +12199,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
       {showNotificationSettings&&<NotificationSettings notifications={notifications} onClose={closeNotificationSettings}/>}
-      {showSoundSettings&&<SoundSettings initialPreferences={soundPreferences} notificationSettings={nativeNotificationsAvailable?notifications:null} onSave={saveSoundPreferences} onClose={()=>{setShowSoundSettings(false);setShowMenu(true);}}/>}
+      {showSoundSettings&&<SoundSettings key={user} initialPreferences={soundPreferences} premium={monetization.premium} legacyRain={weeklyPlan?.rain}
+        onPremium={()=>{setShowSoundSettings(false);premiumOrigin.current="sound";setShowPremium(true);}} notificationSettings={nativeNotificationsAvailable?notifications:null} onSave={saveSoundPreferences} onClose={()=>{setShowSoundSettings(false);setShowMenu(true);}}/>}
       {showCharacterEditor&&<div style={{position:"fixed",inset:0,zIndex:440,overflowY:"auto"}}><CharacterEditor title="Edit your character" initialValue={characterAvatar} initialSkinId={activeSkin} ownedSkins={ownedSkins} onBack={()=>{setShowCharacterEditor(false);setShowMenu(true);}} onSave={async(value,id)=>{await saveCharacterAvatar(value,id);setShowMenu(true);}}/></div>}
       {showAccount&&<AccountPanel user={user}
         admin={isAdmin?{ user, coins, setCoins:adminSetCoins, grantAllSkins:adminUnlockAll }:null}
@@ -12409,7 +12415,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               <div className="lumora-timer-copy">
                 {firstStudyPlan&&timerStyle==="standard"&&mode==="timer"&&<p className="lm-first-study-caption">First session from your plan</p>}
                 {isNativeApp()&&timerStyle==="standard"&&mode==="timer"
-                  ? <CountdownDial duration={duration} premium={monetization.premium} format={fmt}
+                  ? <CountdownDial duration={duration} soundPreferences={soundPreferences} premium={monetization.premium} format={fmt}
                       disabled={otherTabActive} onChange={seconds=>{setDuration(seconds);setElapsed(0);}}/>
                   : <div className="lumora-timer-value" style={S.timerDisplay}>
                       {timerStyle==="pomodoro"?fmt(pomodoro.focusLengthMinutes*60):mode==="timer"?fmt(duration):"00:00"}
@@ -12422,7 +12428,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                   </div>
                   : null}
               </div>
-              {!isNativeApp()&&timerStyle==="standard"&&mode==="timer"&&<CountdownSlider duration={duration} premium={monetization.premium} onChange={seconds=>{setDuration(seconds);setElapsed(0)}}/>}
+              {!isNativeApp()&&timerStyle==="standard"&&mode==="timer"&&<CountdownSlider duration={duration} soundPreferences={soundPreferences} premium={monetization.premium} onChange={seconds=>{setDuration(seconds);setElapsed(0)}}/>}
 
               <button className="sg-plant-btn lm-focus-start lm-press" style={{...S.plantBtn,"--lm-focus-start-fill":otherTabActive?"#B7BDB4":`linear-gradient(135deg,${subjectObj.color},var(--sg-theme-accent-strong,#2D6A4F))`,...(otherTabActive?{cursor:"not-allowed"}:{})}}
                 onPointerMove={moveFocusButton} onPointerLeave={resetFocusButton} onPointerCancel={resetFocusButton}

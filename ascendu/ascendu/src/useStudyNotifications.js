@@ -3,6 +3,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   androidNotifications, LocalNotifications, NativeApp, nativeNotificationsAvailable, reconcileNotifications,
 } from './nativeNotifications.js';
+import {normalizeNotificationTones} from './notificationTones.js';
 import {notificationPreferences, reminderNotifications, timerNotifications} from './notificationSchedule.js';
 
 const key = uid => 'lumora.notifications.preferences:' + uid;
@@ -19,7 +20,7 @@ async function nativePermission() {
   return {display, exact};
 }
 
-export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen, beforeRefresh}) {
+export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen, beforeRefresh, premium=false}) {
   const [preferencesByUser, setPreferences] = useState(null);
   const [permission, setPermission] = useState({display:'unknown', exact:false});
   const [status, setStatus] = useState('');
@@ -30,7 +31,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
 
   const storedPreferences = useMemo(() => loadPreferences(uid), [uid]);
   const preferences = preferencesByUser && preferencesByUser.uid === uid ? preferencesByUser.value : storedPreferences;
-  latest.current = {uid, ready, preferences, getSchedule, onOpen, beforeRefresh};
+  latest.current = {uid, ready, preferences, getSchedule, onOpen, beforeRefresh, premium};
 
   const refresh = useCallback(async () => {
     const version = ++refreshRevision.current;
@@ -48,7 +49,8 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
         ...(preferences.timer ? timerNotifications(source.timer, now) : []),
         ...reminderNotifications(preferences, source, now),
       ];
-      await reconcileNotifications({owner:uid, desired, tones:preferences.tones, exact:current.exact,
+      const tones = latest.current.premium ? preferences.tones : normalizeNotificationTones({reminder:preferences.tones.reminder});
+      await reconcileNotifications({owner:uid, desired, tones, exact:current.exact,
         timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
       if (version === refreshRevision.current) setStatus('');
     } catch {
@@ -70,7 +72,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
       tap.current = null;
       if (pending.owner === uid) {report('notification_opened');latest.current.onOpen(pending.kind);}
     }
-  }, [uid, ready, preferencesByUser, revision, refresh]);
+  }, [uid, ready, preferencesByUser, revision, premium, refresh]);
 
   useEffect(() => {
     if (!nativeNotificationsAvailable) return;

@@ -19,7 +19,7 @@ export function AuthScene({signup = false, title, logo, onBack, busy, onboarding
   }, [title]);
 
   return <main className="lm-auth-scene" data-intent={signup ? 'signup' : 'signin'} data-onboarding={onboarding || undefined} aria-labelledby={titleId}>
-    {onboarding && <OnboardingProgress step={3}/>}
+    {onboarding && <OnboardingProgress step={21}/>}
     {onBack && <button type="button" className="lm-auth-back" aria-label="Go back" disabled={busy} onClick={onBack}>←</button>}
     <div className="lm-auth-content">
       {logo && <img className="lm-auth-mark" src={logo} alt="" width="38" height="38"/>}

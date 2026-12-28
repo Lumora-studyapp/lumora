@@ -12,8 +12,9 @@ const component = source.slice(source.indexOf('const MIN_MINUTES'), source.index
 
 function setup(props = {}) {
   const refs = [], changes = [];
-  let index = 0, effects = [];
+  let index = 0, effects = [], gestures = 0, ticks = 0;
   const context = {
+    useRulerFeedback: () => ({ start() { gestures++; }, tick() { ticks++; } }),
     useRef: initial => refs[index++] ??= { current: initial },
     useLayoutEffect: effect => effects.push(effect),
     useEffect: effect => effects.push(effect),
@@ -33,7 +34,7 @@ function setup(props = {}) {
     return handlers;
   };
   const handlers = render();
-  return { handlers, render, changes, element: refs[1].current };
+  return { handlers, render, changes, element: refs[1].current, get gestures() { return gestures; }, get ticks() { return ticks; } };
 }
 
 test('positions an initial duration and synchronizes external changes', () => {
@@ -53,6 +54,7 @@ test('updates the readout without resetting a fractional touch scroll', () => {
   assert.equal(s.element.scrollLeft, 101.5);
   s.handlers.scroll();
   assert.equal(s.changes.length, 1);
+  assert.equal(s.ticks, 1);
 });
 
 test('clamps elastic overscroll to the free range', () => {
@@ -81,6 +83,7 @@ test('mouse dragging moves the ruler opposite the pointer; touch stays native', 
   assert.equal(s.element.scrollLeft, 120);
   s.handlers.end(event);
   s.handlers.begin({ ...event, pointerType: 'touch' });
+  assert.equal(s.gestures, 2);
   s.handlers.move({ ...event, clientX: 0 });
   assert.equal(s.element.scrollLeft, 120);
 });

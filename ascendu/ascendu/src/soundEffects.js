@@ -9,11 +9,24 @@ export const SOUND_EVENTS = [
 export const SOUND_STYLES = [{id:'confirm',label:'Ready'},{id:'water',label:'Water drop'},{id:'sparkle',label:'Sparkle'},{id:'achievement',label:'Achievement'},{id:'soft',label:'Soft'},{id:'warm',label:'Warm'},{id:'glass',label:'Glass'}];
 const CLIPS={confirm:'/sounds/confirm.wav',water:'/sounds/water-drop.wav',sparkle:'/sounds/sparkle.wav',achievement:'/sounds/achievement.wav'};
 const DEFAULT_STYLES={studyStarted:'confirm',studyCompleted:'sparkle',breakStarted:'water',milestone:'achievement',breakEnded:'soft',taskCompleted:'soft'};
+export const STUDY_SOUND_IDS = ['studyStarted', 'studyCompleted', 'breakStarted', 'breakEnded'];
 export function normalizeSoundPreferences(value={}) {
   const raw=value&&typeof value==='object'?value:{};
-  return {soundVersion:1,enabled:raw.enabled!==false,volume:typeof raw.volume==='number'&&Number.isFinite(raw.volume)?Math.min(1,Math.max(0,raw.volume)):.55,
+  return {soundVersion:1,...(['off','rain'].includes(raw.ambience)?{ambience:raw.ambience}:{}),enabled:raw.enabled!==false,volume:typeof raw.volume==='number'&&Number.isFinite(raw.volume)?Math.min(1,Math.max(0,raw.volume)):.55,
     events:Object.fromEntries(SOUND_EVENTS.map(({id})=>[id,{enabled:raw.events?.[id]?.enabled!==false,
       style:SOUND_STYLES.some(style=>style.id===raw.events?.[id]?.style)&&!(raw.soundVersion!==1&&raw.events?.[id]?.style==='soft')?raw.events[id].style:DEFAULT_STYLES[id]}]))};
+}
+
+export function availableSoundPreferences(value, premium) {
+  const settings = normalizeSoundPreferences(value);
+  if (!premium) {
+    for (const id of STUDY_SOUND_IDS) settings.events[id].style = DEFAULT_STYLES[id];
+  }
+  return settings;
+}
+
+export function studyAmbience(preferences, premium, legacyRain = false) {
+  return premium && (preferences.ambience ?? (legacyRain ? 'rain' : 'off')) === 'rain';
 }
 
 // One effects-only context; never touch media elements or the study audio player.

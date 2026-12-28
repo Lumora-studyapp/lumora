@@ -88,6 +88,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
             : <ul className="lumora-premium-benefits">
               <li>Ad-free study</li>
               <li>Focus beyond three hours per session</li>
+              <li>Rain ambience and custom study sounds</li>
               <li>Unlimited study groups with up to 100 members each</li>
             </ul>)}
         </div>

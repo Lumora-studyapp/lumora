@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS} from './soundEffects.js';
+import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,availableSoundPreferences,studyAmbience} from './soundEffects.js';
 
 function harness(){
   let started=0,stopped=0,created=0;
@@ -39,3 +39,18 @@ test('default recordings play for the requested events and respect volume and mu
   try {const engine=createSoundEffects(()=>null);for(const [event,src] of [['studyStarted','/sounds/confirm.wav'],['breakStarted','/sounds/water-drop.wav'],['studyCompleted','/sounds/sparkle.wav'],['milestone','/sounds/achievement.wav']]){engine.stop();assert.equal(engine.play(event),true);assert.equal(created.at(-1).src,src);assert.equal(created.at(-1).volume,.55);}engine.configure({enabled:false});assert.equal(created.at(-1).paused,true);assert.equal(engine.play('milestone'),false);}finally{globalThis.Audio=old;}
 });
 test('legacy settings adopt new defaults while preserving volume, mutes and chosen alternatives',()=>{const p=normalizeSoundPreferences({volume:.3,events:{studyStarted:{enabled:false,style:'soft'},studyCompleted:{style:'warm'}}});assert.equal(p.events.studyStarted.style,'confirm');assert.equal(p.events.studyStarted.enabled,false);assert.equal(p.events.studyCompleted.style,'warm');assert.equal(p.volume,.3);assert.equal(normalizeSoundPreferences({soundVersion:1,events:{studyStarted:{style:'soft'}}}).events.studyStarted.style,'soft');});
+
+test('study sound entitlement falls back to default cues and stops ambience without losing saved choices',()=>{
+  const saved=normalizeSoundPreferences({soundVersion:1,ambience:'rain',events:{
+    studyStarted:{style:'warm'},breakEnded:{style:'glass',enabled:false},taskCompleted:{style:'water'},
+  }});
+  const free=availableSoundPreferences(saved,false);
+  assert.equal(free.events.studyStarted.style,'confirm');
+  assert.deepEqual(free.events.breakEnded,{style:'soft',enabled:false});
+  assert.equal(free.events.taskCompleted.style,'water');
+  assert.equal(availableSoundPreferences(saved,true).events.studyStarted.style,'warm');
+  assert.equal(studyAmbience(saved,false,true),false);
+  assert.equal(studyAmbience(saved,true),true);
+  assert.equal(studyAmbience({ambience:'off'},true,true),false);
+  assert.equal(studyAmbience({},true,true),true);
+});

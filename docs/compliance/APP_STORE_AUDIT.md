@@ -67,8 +67,16 @@ The [release checklist](RELEASE_CHECKLIST.md) remains the sign-off record.
 
 ## Onboarding and release UI follow-up · 28 December 2026
 
-- **Current source:** New learners choose their age and create an account before setting up a study plan. Returning learners can sign in from the welcome screen. Previously saved on-device sessions retain the import path. Signed-in offline study remains available on supported iOS devices.
+- **Current source:** New learners preview their study plan, then choose their age and create an account before using the workspace. Returning learners can sign in from the welcome screen. Previously saved on-device sessions retain the import path. Signed-in offline study remains available on supported iOS devices.
 - **Browser evidence:** Checked phone, tablet, desktop and landscape widths. Verified 12 is rejected, 13 reaches account creation, and the returning sign-in path is available. A mocked Firebase email signup verified age confirmation, username claim and resumption of an account-scoped draft after reload. Report and block, the deletion receipt, Coins and Premium were exercised with synthetic data.
 - **Open · 5.1.1(v):** The earlier recommendation for a guest focus path no longer applies to this implementation. Document why study plans, history, progress, rewards and community depend on accounts. Confirm against Apple’s current sign-in guidance and give App Review a working demo account. Apple’s review of the required account flow is pending.
 
 - **Privacy links and release UX:** The app uses one partially filled progress track from welcome through setup. The deletion receipt shows the two cleanup states and retains the private clipboard fallback. Privacy policy links point directly to the published website. Browser checks verified layout and link targets. Review the live policy text before submission. [Published privacy policy](https://lumora-study-website.vercel.app/privacy-policy)
+
+
+## Onboarding and study audio follow-up · 28 December 2026
+
+- Study setup before signup is a local preview. The plan remains in browser session storage until an eligible account is created. The release flags still suppress PostHog and the legacy funnel. The age check remains immediately before account creation.
+- Sound & Audio is the entry point for verified Premium rain ambience and custom study tones. Free accounts retain the default cues and mute controls. The iOS bridge uses a native Liquid Glass sound picker on iOS 26 and a system action sheet on older iOS versions. No SDK or privacy manifest changed.
+- Guidelines, submission requirements and Apple subscription guidance could not be fetched on 28 December 2026 because the network proxy returned HTTP 403. The earlier audit baseline remains in use. Live policy, source-to-signed-build comparison, device haptics and audio, native glass appearance, and App Store Connect product metadata remain open. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Submission requirements](https://developer.apple.com/news/upcoming-requirements/) · [Subscription guidance](https://developer.apple.com/app-store/subscriptions/)
+- Source verification passed 226 app tests and web build checks. Chromium verified the complete preview, age gate and mocked signup, plus the Free and Premium sound controls and button scale at three viewport sizes. Capacitor bundle packaging and application ID checks passed on Linux. The Swift host, native feedback and paid access still need a signed test build.

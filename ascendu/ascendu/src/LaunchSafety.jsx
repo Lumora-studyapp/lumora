@@ -5,7 +5,6 @@ import { ageConfirmation } from './AnalyticsConsent.jsx';
 import { report } from './analytics.js';
 import { accountRequest } from "./accountApi.js";
 import AgeRuler from "./AgeRuler.jsx";
-import { createSoundEffects } from "./soundEffects.js";
 import { useEffect, useRef, useState } from "react";
 import { collection, doc, getDocFromServer, onSnapshot, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -50,13 +49,11 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
   const [age, setAge] = useState(initialAge);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
-  const [sounds] = useState(createSoundEffects);
   const submitting = useRef(false);
   const heading = useRef(null);
   useEffect(() => {
     heading.current?.focus({preventScroll:true});
-    return () => sounds.close();
-  }, [sounds]);
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -83,14 +80,13 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
 
   return <main className="lm-age-screen" data-study-setup={studySetup || undefined} data-motion={motionDisabled?"off":"on"}>
     <form className="lm-age-form" onSubmit={submit} aria-labelledby="lumora-age-title">
-      {studySetup&&onBack&&<OnboardingProgress step={2}/>}
+      {studySetup&&onBack&&<OnboardingProgress step={20}/>}
       <header>
         {onBack&&<button type="button" className="lm-picker-back" onClick={onBack}>Back</button>}
         <h1 ref={heading} tabIndex={-1} id="lumora-age-title">How old are you?</h1>
         <p id="lumora-age-notice">{MIN_STUDY_AGE_NOTICE}</p>
       </header>
-      <AgeRuler age={age} disabled={busy} describedBy="lumora-age-notice" onChange={next=>{setAge(next);setError("");}}
-        onStart={()=>sounds.unlock()} onTick={()=>sounds.tick()}/>
+      <AgeRuler age={age} disabled={busy} describedBy="lumora-age-notice" onChange={next=>{setAge(next);setError("");}}/>
       {error&&<p className="lm-age-note" role="alert">{error}</p>}
       <footer>
         <button type="submit" className="lm-age-continue" disabled={age===null||busy} aria-busy={busy}>

@@ -1,10 +1,12 @@
 import {useRef,useState} from "react";
 import "./swipeRuler.css";
+import {useRulerFeedback} from "./rulerFeedback.js";
 
 export default function SwipeRuler({
   value, initialValue=value, min=0, max, step=1, label, valueText, describedBy,
-  tickSpacing=22, labelTick, onChange, onStart, onTick, disabled=false, className="",
+  tickSpacing=22, labelTick, onChange, soundPreferences, disabled=false, className="",
 }) {
+  const feedback = useRulerFeedback(soundPreferences);
   const input = useRef(null);
   const drag = useRef(null);
   const [dragPosition,setDragPosition] = useState(null);
@@ -18,13 +20,13 @@ export default function SwipeRuler({
   function select(next, previous) {
     if (next === previous) return;
     onChange(next);
-    onTick?.();
+    feedback.tick();
   }
 
   function begin(event) {
     if (disabled || !event.isPrimary || event.button !== 0) return;
     const target = event.currentTarget;
-    onStart?.();
+    feedback.start();
     input.current.focus({preventScroll:true});
     target.setPointerCapture(event.pointerId);
     drag.current = {id:event.pointerId,x:event.clientX,index:selectedIndex,initial:value,current:value,moved:false};
@@ -68,12 +70,12 @@ export default function SwipeRuler({
     <input ref={input} type="range" aria-label={label} aria-valuetext={valueText} aria-describedby={describedBy}
       min={min} max={max} step={step} value={selected} disabled={disabled}
       onKeyDown={event=>{
-        onStart?.();
+        feedback.start();
         if(value===null && (event.key==="Enter" || event.key===" ")) {
           event.preventDefault();
           select(initialValue,value);
         }
-      }} onChange={event=>{onStart?.();select(Number(event.target.value),value);}}/>
+      }} onChange={event=>{feedback.start();select(Number(event.target.value),value);}}/>
     <div className="lm-ruler-window" aria-hidden="true">
       <div className="lm-ruler-track" style={{"--lm-ruler-offset":`${(center-position)*tickSpacing}px`}}>
         {Array.from({length:25},(_,index)=>center+index-12).filter(index=>index>=0&&index<=lastIndex).map(index=>{
