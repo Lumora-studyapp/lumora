@@ -101,6 +101,7 @@ import {
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+import posthog from "posthog-js";
 
 const PRIVACY_POLICY_WITHOUT_BRANDING = PRIVACY_POLICY_HTML
   .replace(/<span style="display: block;margin: 0 auto 3\.125rem;[\s\S]*?<\/span>\s*(?=<div data-custom-class="body">)/i,"")
@@ -2127,6 +2128,8 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta) {
     if(!profile||profile.username!==canonUsername(usernameRaw))throw new Error("Study account changed");
   }
   await putStudy(uid,entry);
+  posthog.capture("study_session_completed",{duration_seconds:secs,timer_style:entry.timerMode,mode:entry.mode,
+    goal_seconds:entry.goalSecs,pause_count:entry.pauses,completed_rounds:entry.completedRounds,has_task:!!entry.taskId});
   return {ok:true,queued:true,uid,id:entry.sessionId};
 }
 
@@ -8652,6 +8655,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     const result=await fbClaimSocialUsername(socialUser,socialUsername);
     setLoading(false);
     if(!result.ok){setErr(result.error);return;}
+    if(!result.alreadyRegistered)posthog.capture("account_created",{method:socialUser.providerData?.[0]?.providerId});
     onLogin(result.username,"",result.alreadyRegistered?undefined:socialUser.uid);
   };
 
@@ -9075,7 +9079,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
 
   async function addFriend(event){
     event.preventDefault();
-    if(await run(()=>fbSendFriendRequest(code),"Friend request sent."))setCode("");
+    if(await run(()=>fbSendFriendRequest(code),"Friend request sent.")){posthog.capture("friend_request_sent");setCode("");}
   }
 
   return <section className="lm-board-section" aria-labelledby="launch-friends">
@@ -9209,7 +9213,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
     setBusy(true);setError("");setStatus("");setLimitReached(false);
     const response=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
     if(response.ok){
-      if(action==="join")setCode("");
+      if(action==="join"){posthog.capture("study_group_joined");setCode("");}
       if(["create","join","delete","leave"].includes(action))openDialog(null);
       setConfirmation(null);
       await refresh(response.group?.id);
@@ -10046,6 +10050,16 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return()=>{active=false;};
   },[user]);
 
+  // `user` is set only once the account has passed the age check, so profile
+  // details are never sent for an ineligible account. main.jsx identifies by uid.
+  useEffect(()=>{
+    const firebaseUser=auth.currentUser;
+    if(!posthog.__loaded||!user||!firebaseUser)return;
+    // Username-only accounts have a placeholder address, not a real email.
+    const email=firebaseUser.email?.endsWith("@users.lumora.invalid")?null:firebaseUser.email;
+    posthog.setPersonProperties({username:user,...(email?{email}:{})});
+  },[user]);
+
   // Equipping in another tab updates this tab immediately. Firestore remains
   // authoritative on login/reload; localStorage is only the fast same-device
   // cache and account-scoped keys prevent one account leaking into another.
@@ -10274,6 +10288,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const rollback=()=>cacheTasks(previous=>previous.filter(task=>task.id!==id));
     try{
       const result=await fbCreateTask(user,"",id,input);
+      if(result.ok)posthog.capture("task_created",{has_due_date:!!optimistic.dueDate,recurrence:optimistic.recurrence});
       if(auth.currentUser?.uid===owner){
         if(result.ok&&result.task)cacheTasks(previous=>previous.map(task=>task.id===id?result.task:task));
         else rollback();
@@ -10296,7 +10311,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       const result=await fbUpdateTask(user,"",id,mutation);
       if(auth.currentUser?.uid!==owner)return result;
       if(result.ok&&result.task)cacheTasks(previous=>previous.map(task=>task.id===id&&task===optimistic?result.task:task));
-      if(result.ok&&optimistic.completed&&!current.completed)soundEffects.play('taskCompleted');
+      if(result.ok&&optimistic.completed&&!current.completed){
+        posthog.capture("task_completed",{recurrence:current.recurrence});
+        soundEffects.play('taskCompleted');
+      }
       if(!result.ok)rollback();
       return result;
     }catch(e){if(auth.currentUser?.uid===owner)rollback();return {ok:false,error:e.message};}
@@ -10871,6 +10889,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setPreviewBackgroundId(null);setShowShop(false);setShowBackgroundShop(false);
       setFirstStudyPlan(null);
       setElapsed(0);setPaused(false);studyBusyRef.current=true;setRunning(true);
+      posthog.capture("study_session_started",{timer_style:timerStyle,mode:fresh?"timer":mode,
+        planned_duration_seconds:fresh?fresh.focusLengthMinutes*60:mode==="timer"?countdownSeconds:null,has_task:!!task});
       soundEffects.play("studyStarted");
       try{
         if(!nativeNotificationsAvailable&&(mode==="timer"||timerStyle==="pomodoro")&&"Notification" in window&&Notification.permission==="default"){
@@ -10943,7 +10963,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setElapsed(trueElapsed);
     setRunning(false);setPaused(false);
     if(canSaveSession(creditedElapsed))finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current,endTs:cappedEndTs});
-    else{void activeStudyStorage.clear(sessionOwnerRef.current,user,sessionIdRef.current,tabIdRef.current).catch(error=>console.error("Could not discard the local timer",error));sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
+    else{posthog.capture("study_session_discarded",{duration_seconds:Math.round(creditedElapsed),timer_style:timerStyle});void activeStudyStorage.clear(sessionOwnerRef.current,user,sessionIdRef.current,tabIdRef.current).catch(error=>console.error("Could not discard the local timer",error));sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
   };
 
   const showToast=(msg,allowDuringFocus=false)=>{
@@ -11126,6 +11146,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if(typeof result.coinBalance==="number"){setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);}
     if(Array.isArray(result.ownedSkins)){setOwnedSkins(result.ownedSkins);lsSet("studygrove_owned_skins",result.ownedSkins);}
     if(!result.ok)return false;
+    posthog.capture("shop_item_purchased",{item_type:"skin",item_id:id});
     setActiveSkin(result.activeSkin);lsSetR(LS_SKIN,result.activeSkin);
     showToast("Character unlocked and equipped");
     return true;
@@ -11185,7 +11206,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setOwnedBackgrounds(nextOwned);
       lsSet(ownedBackgroundsCacheKey(user),nextOwned);
     }
-    if(result.ok)showToast("Background unlocked");
+    if(result.ok){
+      posthog.capture("shop_item_purchased",{item_type:"background",item_id:id});
+      showToast("Background unlocked");
+    }
     return result;
   };
   const handleEquipBackground=async id=>{
@@ -11744,6 +11768,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       timerStyle: "standard",
     });
     if (!ok) throw new Error("Could not save your study plan. Check your connection and retry.");
+    posthog.capture("onboarding_completed", {
+      is_replay: replay,
+      focus_minutes: plan.focus,
+      study_days_per_week: plan.days.length,
+      subject_count: nextSubjects.length,
+    });
     setSubjects(nextSubjects);
     lsSet(LS_SUBJECTS, nextSubjects);
     setCharacterAvatar(avatar);

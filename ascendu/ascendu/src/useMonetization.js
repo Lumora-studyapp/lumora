@@ -1,3 +1,4 @@
+import posthog from 'posthog-js';
 import {track} from './journeyEvents.js';
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
@@ -181,9 +182,11 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
               return;
             }
             if (!canShow(uid)) return;
+            posthog.capture('premium_purchase_started', {plan_id:plan.id, platform:config.platform, store_mode:config.mode});
             const result = plan.option
               ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
               : await Purchases.purchasePackage({aPackage:plan.pkg});
+            posthog.capture('premium_purchase_completed', {plan_id:plan.id, platform:config.platform, store_mode:config.mode});
             if (active(uid) && refs.current.onboarding) pendingConversion.current = uid;
             safeSet(uid, {customerInfo:result.customerInfo});
             message = 'Purchase received. Checking premium access.';
@@ -196,15 +199,25 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
             if (!canShow(uid)) return;
             await RevenueCatUI.presentCustomerCenter();
           }
-        } catch (error) { message = purchaseMessage(error, PURCHASES_ERROR_CODE); }
+        } catch (error) {
+          if (action === 'purchase') posthog.capture('premium_purchase_failed', {plan_id:displayedPlan?.id, platform:config.platform,
+            store_mode:config.mode, error_code:error?.code, cancelled:Boolean(error?.userCancelled || error?.code === PURCHASES_ERROR_CODE?.PURCHASE_CANCELLED_ERROR)});
+          message = purchaseMessage(error, PURCHASES_ERROR_CODE);
+        }
         const info = await Purchases.getCustomerInfo().catch(() => null);
         if (info) safeSet(uid, {customerInfo:info.customerInfo});
       });
       const verified = await verifyStatus(uid, config);
       if (verified?.premium?.active) message = 'Premium is active on your Lumora account.';
-      else if (message.startsWith('Purchase received') || message.startsWith('Purchase found')) message = 'Purchase received. Premium verification is pending. Check again shortly.';
+      else if (message.startsWith('Purchase received') || message.startsWith('Purchase found')) {
+        posthog.logger.warn('premium verification pending', {action, platform:config.platform, store_mode:config.mode});
+        message = 'Purchase received. Premium verification is pending. Check again shortly.';
+      }
       safeSet(uid, {message});
-    } catch { safeSet(uid, {message:'The store could not complete your request. Try again.'}); }
+    } catch {
+      posthog.logger.error('store request failed', {action, platform:config.platform, store_mode:config.mode});
+      safeSet(uid, {message:'The store could not complete your request. Try again.'});
+    }
     finally { working.current = false; safeSet(uid, {working:false}); }
   }
 
@@ -229,7 +242,10 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
         return eligibleForAds(latest, stateRef.current.customerInfo);
       });
       if (claimId && result.shown) {
-        if (!await reconcileReward(uid,config,claimId,6)) safeSet(uid,{message:result.earned ? 'Reward verification is pending. Your wallet updates after Google confirms it.' : 'Reward video closed. Any completed reward will be verified before it is added.'});
+        if (!await reconcileReward(uid,config,claimId,6)) {
+          if (result.earned) posthog.logger.warn('reward verification pending', {platform:config.platform});
+          safeSet(uid,{message:result.earned ? 'Reward verification is pending. Your wallet updates after Google confirms it.' : 'Reward video closed. Any completed reward will be verified before it is added.'});
+        }
       } else if (config.ads.testing && result.earned) safeSet(uid,{message:'Test video completed. Test advertisements do not credit real coins.'});
       else safeSet(uid,{message:'No reward earned. You can try again when an ad is available.'});
     } catch (error) { safeSet(uid,{message:error.message || 'No ad available right now.'}); }

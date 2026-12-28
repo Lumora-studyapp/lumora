@@ -1,4 +1,5 @@
 import DialogCloseButton from "./DialogCloseButton.jsx";
+import posthog from 'posthog-js';
 import {useEffect,useRef,useState} from 'react';
 import {feedbackAdminApi,feedbackError,sendFeedback} from './feedbackClient.js';
 
@@ -26,7 +27,7 @@ export default function FeedbackPanel({onClose,onBack,enabled=false,submit=sendF
       request.current={...content,submissionId:crypto.randomUUID()};
     }
     sending.current=true;setBusy(true);setError('');
-    try{await submit(request.current);if(alive.current)setReceived(true);}
+    try{await submit(request.current);posthog.capture('feedback_submitted',{category});if(alive.current)setReceived(true);}
     catch(e){if(alive.current)setError(feedbackError(e));}
     finally{sending.current=false;if(alive.current)setBusy(false);}
   };
