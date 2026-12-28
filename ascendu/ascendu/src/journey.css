@@ -30,6 +30,7 @@
   padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
     max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
+.lm-journey-progress,
 .lm-journey > header,
 .lm-journey > footer,
 .lm-step {
@@ -39,24 +40,13 @@
 .lm-journey > header {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 14px;
   min-height: 48px;
 }
-.lm-journey [role='progressbar'] {
-  flex: 1;
-  height: 7px;
-  border-radius: 7px;
-  background: #e9dfed;
-  overflow: hidden;
-}
-.lm-journey [role='progressbar'] i {
-  display: block;
-  height: 100%;
-  background: #804093;
-  border-radius: 7px;
-  transition: width 0.26s ease;
-}
+.lm-journey-progress { margin-block: 6px 0; }
+.lm-journey > header > button:last-child { margin-inline-start: auto; }
+.lm-journey > header > button[aria-label='Back']:last-child { margin-inline-start: 0; }
 .lm-journey button,
 .lm-week button,
 .lm-journey input:not([type='range']),
@@ -739,32 +729,11 @@ button.lm-signin {
   }
 }
 
-.lm-end-progress {
-  display: block;
-  width: min(100%, 442px);
-  height: 8px;
-  accent-color: #804093;
-  appearance: none;
-  background: #e9dfed;
-  border: none;
-  border-radius: 6px;
-  overflow: hidden;
-}
 .lumora-premium-overlay[data-entry='onboarding'] .lumora-premium-header {
   grid-template-columns: 1fr 1fr 52px;
 }
-.lumora-premium-header > .lm-end-progress {
+.lumora-premium-header > .lm-onboarding-progress {
   grid-area: 1/1/2/3;
-}
-.lm-end-progress::-webkit-progress-bar {
-  background: transparent;
-}
-.lm-end-progress::-webkit-progress-value {
-  background: #804093;
-  border-radius: 6px;
-}
-.lm-end-progress::-moz-progress-bar {
-  background: #804093;
 }
 .lm-step input,
 .lm-journey button {

@@ -1,3 +1,14 @@
+.lm-auth-scene > .lm-onboarding-progress {
+  align-self: center;
+  width: min(100%, 390px);
+  margin-block: 2px 8px;
+  --lm-progress-track: #ffffff38;
+  --lm-progress-fill: var(--lm-auth-accent);
+}
+.lm-auth-scene[data-onboarding] .lm-auth-content { width: min(100%, 390px); }
+.lm-auth-scene[data-onboarding] .lm-auth-back {
+  margin-inline-start: max(0px, calc((100% - 390px) / 2));
+}
 .lm-auth-scene {
   --lm-auth-ink: #fff8ee;
   --lm-auth-muted: #e6ded1;

@@ -1,3 +1,4 @@
+import OnboardingProgress from './OnboardingProgress.jsx';
 import { AnalyticsConsent } from './AnalyticsConsent.jsx';
 import { analytics, permissionResult } from './analytics.js';
 import { useEffect, useRef, useState } from 'react';
@@ -575,22 +576,14 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
           void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
       }}
     >
+      <div className="lm-journey-progress">
+        <OnboardingProgress step={step === 1 ? 1 : step + 2}/>
+      </div>
       <header>
         {(step > 2 || (step === 2 && replay)) && (
           <button aria-label="Back" onClick={() => go(step - 1)} disabled={busy}>
             ‹
           </button>
-        )}
-        {step > 1 && (
-          <div
-            role="progressbar"
-            aria-label="Onboarding"
-            aria-valuemin={1}
-            aria-valuemax={21}
-            aria-valuenow={step}
-          >
-            <i style={{ width: (step / 21) * 100 + '%' }} />
-          </div>
         )}
         {replay ? (
           <button onClick={onExit}>Exit</button>
@@ -798,7 +791,7 @@ export function Finish({ plan, subject, still, coins, imported, onStart, onExplo
   }, []);
   return (
     <main className="lm-journey" data-still={still}>
-      <progress className="lm-end-progress" aria-label="Onboarding" value={21} max={21} />
+      <div className="lm-journey-progress"><OnboardingProgress step={23}/></div>
       <article className="lm-step">
         <div className="lm-demo-win">
           <Celebration still={still} />

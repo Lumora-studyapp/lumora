@@ -1,4 +1,5 @@
 import {useEffect, useId, useRef, useState} from 'react';
+import OnboardingProgress from './OnboardingProgress.jsx';
 import './authScene.css';
 
 export function AuthMethodIcon({method}) {
@@ -10,14 +11,15 @@ export function AuthMethodIcon({method}) {
   </svg>;
 }
 
-export function AuthScene({signup = false, title, logo, onBack, busy, children, footer}) {
+export function AuthScene({signup = false, title, logo, onBack, busy, onboarding, children, footer}) {
   const heading = useRef(null);
   const titleId = useId();
   useEffect(() => {
     heading.current?.focus({preventScroll: true});
   }, [title]);
 
-  return <main className="lm-auth-scene" data-intent={signup ? 'signup' : 'signin'} aria-labelledby={titleId}>
+  return <main className="lm-auth-scene" data-intent={signup ? 'signup' : 'signin'} data-onboarding={onboarding || undefined} aria-labelledby={titleId}>
+    {onboarding && <OnboardingProgress step={3}/>}
     {onBack && <button type="button" className="lm-auth-back" aria-label="Go back" disabled={busy} onClick={onBack}>←</button>}
     <div className="lm-auth-content">
       {logo && <img className="lm-auth-mark" src={logo} alt="" width="38" height="38"/>}

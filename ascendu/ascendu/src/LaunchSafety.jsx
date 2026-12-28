@@ -1,3 +1,5 @@
+import OnboardingProgress from './OnboardingProgress.jsx';
+import PrivacyPolicyLink from './PrivacyPolicyLink.jsx';
 import { MIN_STUDY_AGE_NOTICE, meetsStudyAge } from './studyAge.js';
 import { ageConfirmation } from './AnalyticsConsent.jsx';
 import { report } from './analytics.js';
@@ -16,7 +18,6 @@ export const STUDY_SAVING_ENABLED = import.meta.env.VITE_LUMORA_SESSION_SAVING =
 const studyCallables = new Set(["saveLaunchSession","editLaunchSession"]);
 const walletCallables = new Set(["updateLaunchWallet","claimLaunchGroupReward"]);
 export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
-export const privacyPath = () => isNativeApp() ? "/?privacy-policy" : "/privacy";
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
 const accountBoardCalls = new Set(["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking",
@@ -82,6 +83,7 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
 
   return <main className="lm-age-screen" data-study-setup={studySetup || undefined} data-motion={motionDisabled?"off":"on"}>
     <form className="lm-age-form" onSubmit={submit} aria-labelledby="lumora-age-title">
+      {studySetup&&onBack&&<OnboardingProgress step={2}/>}
       <header>
         {onBack&&<button type="button" className="lm-picker-back" onClick={onBack}>Back</button>}
         <h1 ref={heading} tabIndex={-1} id="lumora-age-title">How old are you?</h1>
@@ -95,7 +97,7 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
           {busy?"Checking…":"Continue"}
         </button>
         <nav className="lm-age-actions" aria-label="Account options">
-          <a href={privacyPath()}>Privacy policy</a>
+          <PrivacyPolicyLink/>
           <a href={deletionPath()}>Delete account</a>
           <a href="mailto:lumora.studyapp@gmail.com">Support</a>
         </nav>
@@ -111,7 +113,7 @@ export function CommunityRules() {
     <p>Choose a username that does not expose your real name, school, or contact details. Share group and friend codes with people you know.</p>
     <p>Use Report or Block in Friends or a private group’s member list. Lumora may restrict community access after reviewing a report.</p>
     <a href="mailto:lumora.studyapp@gmail.com">Contact Lumora support</a>
-    <a href={privacyPath()}>Privacy policy</a>
+    <PrivacyPolicyLink/>
     <a href="/">Return to Lumora</a>
   </article></main>;
 }

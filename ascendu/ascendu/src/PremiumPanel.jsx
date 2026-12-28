@@ -1,3 +1,5 @@
+import OnboardingProgress from './OnboardingProgress.jsx';
+import PrivacyPolicyLink from './PrivacyPolicyLink.jsx';
 import { report } from './analytics.js';
 import {useState,useEffect,useRef} from 'react';
 import DialogCloseButton from './DialogCloseButton.jsx';
@@ -72,7 +74,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
           ? <button className="lumora-premium-back" type="button" disabled={dismissDisabled} onClick={dismiss}>Back</button>
           : <DialogCloseButton aria-label="Close subscriptions" disabled={dismissDisabled} onClick={dismiss}/>}
         {canGoBack&&<span>Subscriptions</span>}
-        {onboarding&&<progress className="lm-end-progress" aria-label="Onboarding" max={21} value={20}/>}
+        {onboarding&&<OnboardingProgress step={22}/>}
       </header>
       <div className="lumora-premium-body">
         <picture className="lumora-premium-art" aria-hidden="true">
@@ -147,7 +149,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
           {billing.nativeStore&&billing.config.mode!=='test'&&<a className="lumora-premium-text" target="_blank" rel="noreferrer" href={storeSettings}>Store subscription settings</a>}
           {!onboarding&&billing.adsPrivacyAvailable&&<AdPrivacyButton billing={billing} disabled={busy}/>}
         </div>}
-        <nav className="lumora-premium-legal" aria-label="Subscription policies"><a href="https://lumora-one.vercel.app/privacy" target="_blank" rel="noreferrer">Privacy policy</a><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></nav>
+        <nav className="lumora-premium-legal" aria-label="Subscription policies"><PrivacyPolicyLink/><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></nav>
       </div>
     </SlideOut>
   </div>;

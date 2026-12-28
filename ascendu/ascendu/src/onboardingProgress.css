@@ -1,0 +1,22 @@
+.lm-onboarding-progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--lm-progress-track, #e9dfed);
+}
+
+.lm-onboarding-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lm-progress-fill, #804093);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-animation-disabled="true"]) .lm-onboarding-progress > span {
+    transition: width 180ms cubic-bezier(.2,.75,.25,1);
+  }
+}
