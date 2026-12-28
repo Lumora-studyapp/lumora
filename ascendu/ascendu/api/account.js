@@ -1,5 +1,6 @@
 import { AccountError, resolveAccount } from '../server/account.js';
 import { accountServices } from '../server/accountIdentity.js';
+import { sendLog } from '../server/posthogLogs.js';
 
 async function readBody(req) {
   if (req.body !== undefined && typeof req.body === 'object') return req.body;
@@ -33,5 +34,6 @@ export default async function account(req, res) {
     res.statusCode = error instanceof AccountError ? error.status : invalidSession ? 401 : 503;
     if (res.statusCode === 503) console.error('Account service unavailable', error.code || error.name);
     res.end(JSON.stringify({ok:false,...(error instanceof AccountError && error.details ? {details:error.details} : {}),error: error instanceof AccountError ? error.message : invalidSession ? 'Your session expired. Sign in again.' : 'Lumora could not check your account. Please try again.'}));
+    if (res.statusCode === 503) await sendLog('error', 'account service unavailable', {error_code: error.code || error.name});
   }
 }

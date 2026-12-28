@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
+import posthog from "posthog-js";
 import { AccountConfirmation, SignOutConfirmation } from "./AccountConfirmation.jsx";
 import { auth, isIOSWebView } from "./firebase.js";
 import { iosAppleSignInEnabled } from "./iosAppleAuth.js";
@@ -199,6 +200,7 @@ export default function AccountDeletion() {
     try {
       await verifyDeletionIdentity(user, kind, currentPassword);
       const value = await submitDeletion(user);
+      posthog.capture("account_deletion_requested", { method: kind });
       setShowDeletion(false);
       setReceipt(value);
       if (!auth.currentUser || auth.currentUser.uid === user.uid) {

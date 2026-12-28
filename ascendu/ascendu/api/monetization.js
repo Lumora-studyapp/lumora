@@ -1,6 +1,7 @@
 import { AccountError } from '../server/account.js';
 import { accountServices } from '../server/accountIdentity.js';
 import { resolveMonetization } from '../server/monetization.js';
+import { sendLog } from '../server/posthogLogs.js';
 
 export default async function monetization(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -26,9 +27,12 @@ export default async function monetization(req, res) {
     const identity = await auth.verifyIdToken(token, true);
     res.statusCode = 200;
     res.end(JSON.stringify(await resolveMonetization(db, identity, body)));
+    // Status reads are polled, so only new reward claims are logged.
+    if (body.action === 'beginReward') await sendLog('info', 'rewarded ad claim issued');
   } catch (error) {
     res.statusCode = error instanceof AccountError ? error.status : error.code?.startsWith('auth/') ? 401 : 503;
     if (res.statusCode === 503) console.error('Monetization service unavailable', error.code || error.name);
     res.end(JSON.stringify({ok:false, error:error instanceof AccountError ? error.message : 'Lumora could not check subscriptions or rewards. Please try again.'}));
+    if (res.statusCode === 503) await sendLog('error', 'monetization service unavailable', {error_code: error.code || error.name});
   }
 }

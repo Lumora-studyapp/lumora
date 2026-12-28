@@ -1,5 +1,7 @@
 import './emoji-font.css'
 import './mobile-layout.css'
+import './posthog.js'
+import posthog from 'posthog-js'
 import React, { useEffect, useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
@@ -10,6 +12,17 @@ import { finishLocalDeletion, isDeletionPage, readPendingDeletion, watchDeletion
 import AccountDeletion from './AccountDeletion.jsx'
 import privacyPolicy from './privacyPolicy.html?raw'
 import { CommunityRules } from './LaunchSafety.jsx'
+
+posthog.logger.info('app started', { native: Boolean(window.Capacitor?.isNativePlatform?.()) })
+
+// Every sign-in, restored session and sign-out passes through Firebase Auth.
+// `__loaded` is false when PostHog is not configured.
+onAuthStateChanged(auth, user => {
+  if (!posthog.__loaded) return
+  // Reset only when leaving an identified user, so anonymous history is kept.
+  if (posthog.get_property('$user_state') === 'identified' && posthog.get_distinct_id() !== user?.uid) posthog.reset()
+  if (user) posthog.identify(user.uid)
+})
 
 function LumoraRoot({ deletionOpen }) {
   const [weekRolloverToken, setWeekRolloverToken] = useState(() => getStudyWeekKey())
@@ -87,7 +100,8 @@ function Route() {
 class StartupBoundary extends React.Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { window.lumoraStartupFailed('render'); }
+  // React keeps errors caught here away from window.onerror, so report them to PostHog directly.
+  componentDidCatch(error) { posthog.captureException(error); window.lumoraStartupFailed('render'); }
   componentDidMount() { if (!this.state.failed) window.lumoraStartupReady(); }
   render() { return this.state.failed ? null : this.props.children; }
 }
