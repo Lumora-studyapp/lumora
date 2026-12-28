@@ -100,13 +100,14 @@
   min-height: 100dvh;
   display: flex;
   justify-content: center;
-  padding: max(22px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   background: var(--lm-onboarding-night, #281a31);
   color: #fff7e8;
   box-sizing: border-box;
 }
 .lm-age-form { display: flex; flex-direction: column; width: min(100%, 390px); min-width: 0; }
+.lm-age-form > .lm-onboarding-progress { margin-bottom: 8px; }
 .lm-age-form h1 { margin: 12px 0 8px; font-size: clamp(28px, 7vw, 40px); line-height: 1.1; letter-spacing: -.025em; }
 .lm-age-form p { margin: 0; color: var(--lm-age-muted); line-height: 1.45; }
 .lm-age-form h1:focus { outline: 0; }

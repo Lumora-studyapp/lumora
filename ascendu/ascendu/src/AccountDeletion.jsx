@@ -8,6 +8,7 @@ import {
   publicDeletionUrl, readPendingDeletion, readReceipt, receiptUrl, signInForDeletion, signInWithDeletionProvider,
   submitDeletion, submitVerifiedDeletion, verifyDeletionIdentity, watchDeletionLock,
 } from "./accountDeletion.js";
+import PrivacyPolicyLink from "./PrivacyPolicyLink.jsx";
 import "./accountDeletion.css";
 
 const supportLink = "mailto:lumora.studyapp@gmail.com?subject=Lumora%20account%20deletion%20request&body=Please%20help%20me%20request%20deletion%20of%20my%20Lumora%20account.%0A%0ALumora%20username%20or%20registered%20email%3A%20";
@@ -79,7 +80,7 @@ function Status({ receipt, onStart }) {
   const [vendorStatus, setVendorStatus] = useState(null);
   const [check, setCheck] = useState(0);
   const [copied, setCopied] = useState(false);
-  const receiptDetails = useRef(null);
+  const [showReceiptLink, setShowReceiptLink] = useState(false);
   const receiptInput = useRef(null);
   useEffect(() => {
     let active = true;
@@ -116,19 +117,23 @@ function Status({ receipt, onStart }) {
     error: "Lumora could not check your receipt. Check your connection and try again.",
   }[status];
 
+  useEffect(() => {
+    if (!showReceiptLink) return;
+    receiptInput.current?.focus();
+    receiptInput.current?.select();
+  }, [showReceiptLink]);
+
   async function copyReceipt() {
     try {
       await navigator.clipboard.writeText(receiptUrl(receipt));
       setCopied(true);
     } catch {
-      receiptDetails.current.open = true;
-      receiptInput.current.focus();
-      receiptInput.current.select();
+      if (showReceiptLink) receiptInput.current?.focus();
+      else setShowReceiptLink(true);
     }
   }
 
-  return <section className="lumora-deletion-receipt" aria-labelledby="deletion-status">
-    <h2 id="deletion-status">Deletion status</h2>
+  return <section aria-labelledby="deletion-title">
     <div role="status">
       {hasProgress && <dl className="lumora-deletion-progress">
         <div>
@@ -144,13 +149,11 @@ function Status({ receipt, onStart }) {
     </div>
     <div className="lumora-deletion-actions">
       {canCopy && <button className="lumora-deletion-primary" type="button" onClick={copyReceipt}>{copied ? "Link copied" : "Copy private link"}</button>}
-      {canRefresh && <button type="button" onClick={() => setCheck(value => value + 1)}>Check again</button>}
+      {canRefresh && <button className="lumora-deletion-text" type="button" onClick={() => setCheck(value => value + 1)}>Check again</button>}
     </div>
-    {canCopy && <details ref={receiptDetails} className="lumora-deletion-details">
-      <summary>Show private receipt link</summary>
-      <input ref={receiptInput} aria-label="Private receipt link" readOnly value={receiptUrl(receipt)} onFocus={event => event.target.select()}/>
-    </details>}
-    {["unavailable", "completed"].includes(status) && <button type="button" onClick={onStart}>Go to account deletion</button>}
+    {canCopy && showReceiptLink && <input ref={receiptInput} aria-label="Private receipt link" readOnly
+      value={receiptUrl(receipt)} onFocus={event => event.target.select()}/>}
+    {["unavailable", "completed"].includes(status) && <button className="lumora-deletion-text" type="button" onClick={onStart}>Start another request</button>}
     <p className="lumora-deletion-footer">If you used Sign in with Apple, you can also <a href={appleHelp}>manage Lumora’s access in your Apple Account</a>.</p>
   </section>;
 }
@@ -266,11 +269,11 @@ export default function AccountDeletion() {
       }}>
         {cameFromApp ? "Back" : "Back to Lumora"}
       </a>
-      <h1>{receipt ? "Account deletion" : "Delete your account"}</h1>
+      <h1 id="deletion-title">{receipt ? "Deletion status" : "Delete your account"}</h1>
       {!receipt && new URLSearchParams(window.location.search).has("account-removed") &&
         <p role="status">A deletion request ended this device’s session. Check the original request’s receipt for completion.</p>}
-      {receipt ? <Status receipt={receipt} onStart={() => { clearDeletionReceipt(); setReceipt(""); }} /> : <>
-        <p>Once Lumora accepts your request, you’ll lose access while your account and study data are permanently removed.</p>
+      {receipt ? <Status key={receipt} receipt={receipt} onStart={() => { clearDeletionReceipt(); setReceipt(""); }} /> : <>
+        <p>Deleting your account permanently removes your Lumora profile and study data.</p>
         <details className="lumora-deletion-details">
           <summary>What happens to my data?</summary>
           <p>We remove your study sessions, planner data, settings, profile and images, social connections, leaderboard entries, and community contributions. Groups with other members can continue under a new owner.</p>
@@ -283,7 +286,7 @@ export default function AccountDeletion() {
           {availableProviders.length > 0
             ? <button type="button" className="lumora-deletion-danger" disabled={busy} onClick={() => setShowDeletion(true)}>Delete account</button>
             : <BrowserVerification />}
-          <button type="button" disabled={busy} onClick={() => setSwitchingAccount(true)}>Switch account</button>
+          <button className="lumora-deletion-text" type="button" disabled={busy} onClick={() => setSwitchingAccount(true)}>Switch account</button>
           {switchingAccount && <SignOutConfirmation onCancel={() => setSwitchingAccount(false)} onConfirm={async () => {
                 if (auth.currentUser?.uid === user.uid) await signOut(auth);
                 setPassword("");
@@ -308,10 +311,12 @@ export default function AccountDeletion() {
             <label htmlFor="deletion-signin-password">Password</label>
             <input type="password" id="deletion-signin-password" autoComplete="current-password" required value={password}
               onChange={event => setPassword(event.target.value)} />
-            <button type="submit" disabled={busy}>Sign in to request deletion</button>
+            <button className="lumora-deletion-primary" type="submit" disabled={busy}>Sign in to request deletion</button>
           </form>
-          <button type="button" disabled={busy} onClick={() => void run(() => signInWithDeletionProvider("google.com"))}>Sign in with Google</button>
-          <button type="button" disabled={busy} onClick={() => void run(() => signInWithDeletionProvider("apple.com"))}>Sign in with Apple</button>
+          <div className="lumora-deletion-actions">
+            <button className="lumora-deletion-text" type="button" disabled={busy} onClick={() => void run(() => signInWithDeletionProvider("google.com"))}>Sign in with Google</button>
+            <button className="lumora-deletion-text" type="button" disabled={busy} onClick={() => void run(() => signInWithDeletionProvider("apple.com"))}>Sign in with Apple</button>
+          </div>
         </>}
         {busy && <p role="status">Verifying your request…</p>}
         {error && <p role="alert">{error}</p>}
@@ -337,7 +342,7 @@ export default function AccountDeletion() {
           {supportReceipt && <p role="status">Request accepted. Share this private <a href={receiptUrl(supportReceipt)}>status link</a> with the verified requester.</p>}
         </form>}
       </>}
-      <p className="lumora-deletion-footer"><a href={isNativeApp() ? "/?privacy-policy=1" : "/privacy-policy"}>Privacy policy</a></p>
+      <p className="lumora-deletion-footer"><PrivacyPolicyLink/></p>
     </div>
   </main>;
 }

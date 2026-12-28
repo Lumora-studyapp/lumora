@@ -1,3 +1,4 @@
+import PrivacyPolicyLink from './PrivacyPolicyLink.jsx';
 import React, { useEffect, useSyncExternalStore, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -129,7 +130,7 @@ export function AnalyticsConsent({welcome=false,flow='journey'}) {
       <input type="checkbox" checked={enabled} disabled={busy || (blocked() && !enabled)} onChange={change}/>
       <span>{welcome?'I’m 18+ and agree to optional PostHog analytics for setup and my new account.':'Share optional usage analytics with PostHog.'}
         {' '}Includes study duration, feature use, errors, ad and subscription events. Change in Account settings.
-        {' '}<a href="/?privacy-policy" target="_blank" rel="noreferrer">Privacy</a></span>
+        {' '}<PrivacyPolicyLink>Privacy</PrivacyPolicyLink></span>
     </label>
     {error && <p role="alert">Couldn’t update your account. Reconnect to sync your choice.</p>}
   </div>;

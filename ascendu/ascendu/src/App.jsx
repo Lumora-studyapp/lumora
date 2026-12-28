@@ -1,3 +1,5 @@
+import OnboardingProgress from './OnboardingProgress.jsx';
+import PrivacyPolicyLink, { PRIVACY_POLICY_URL } from './PrivacyPolicyLink.jsx';
 import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
 import { analytics, report, studyEvent, permissionResult } from './analytics.js';
 import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup} from "./Journey.jsx";
@@ -25,7 +27,7 @@ import { customerHasPremium } from "./monetizationBilling.js";
 import PremiumPanel, {CoinRewardsPanel, AdReportLink} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
-import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
+import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
@@ -58,7 +60,6 @@ import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize}
 import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
 import {canSaveSession, focusSessionLimit, STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
 import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch,localTaskDate,getDueSoonTasks,hasOverdueTasks} from "./taskRecurrence.js";
-import PRIVACY_POLICY_HTML from "./privacyPolicy.html?raw";
 import { auth, db, functions, isIOSWebView } from "./firebase.js";
 import {
   advancePomodoroClock, createPomodoroState,
@@ -103,13 +104,6 @@ import {
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
-
-const PRIVACY_POLICY_WITHOUT_BRANDING = PRIVACY_POLICY_HTML
-  .replace(/<span style="display: block;margin: 0 auto 3\.125rem;[\s\S]*?<\/span>\s*(?=<div data-custom-class="body">)/i,"")
-  .replace(/<div style="display: none;"><a class="privacy123"[\s\S]*?<\/a><\/div>/gi,"")
-  .replace(/https:\/\/app\.termly\.io\/dsar\/[a-z0-9-]+/gi,"mailto:lumora.studyapp@gmail.com?subject=Data%20subject%20access%20request")
-  .replace(/<br><div><span data-custom-class='body_text'>This Privacy Policy was created using Termly's[\s\S]*?<\/div>\s*$/i,"")
-  .replace("</head>","<style>:root,html,body{background:transparent!important}</style></head>");
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const LS_USER     = "studygrove_username";
@@ -168,21 +162,12 @@ export const APP_CSS = `
 }
 .lm-onboarding-top[data-account="true"] { background: transparent; }
 .lm-onboarding-top[data-replay="false"] { margin-bottom: calc(-8px - max(4px, env(safe-area-inset-top))); }
-.lm-onboarding-progress {
-  display: flex;
-  gap: 5px;
-  width: min(100%, 410px);
-  height: 4px;
+.lm-onboarding-top .lm-onboarding-progress { width: min(100%, 410px); }
+.lm-onboarding-top[data-account="true"] .lm-onboarding-progress {
+  --lm-progress-track: #ffffff38;
+  --lm-progress-fill: #f0ce94;
 }
-.lm-onboarding-progress > span {
-  flex: 1 1 0;
-  border-radius: 4px;
-  background: #e1e6dc;
-}
-.lm-onboarding-progress > span[data-complete="true"] { background: #486650; }
-.lm-onboarding-top[data-account="true"] .lm-onboarding-progress > span[data-complete="true"] { background: #f0ce94; }
 @media (prefers-reduced-motion: no-preference) {
-  .lm-onboarding-top[data-motion="on"] .lm-onboarding-progress > span { transition: background-color 170ms ease-out; }
   .lumora-onboarding-slide[data-motion="on"][data-first-visit="true"] .lm-onboarding-options > button {
     animation: lm-onboarding-option-in 150ms var(--lm-arrival) var(--lm-option-delay, 0ms) both;
   }
@@ -728,8 +713,7 @@ export const APP_CSS = `
   background:var(--sg-theme-neutral)!important;
 }
 .sg-shell[data-background] .sg-sheet-anim,
-.sg-shell[data-background] .sg-sheet-theme-header,
-.sg-shell[data-background] .sg-privacy-policy-frame{
+.sg-shell[data-background] .sg-sheet-theme-header{
   background:var(--sg-theme-sheet)!important;
 }
 /* A sticky header needs its own opaque surface while cards scroll under it. */
@@ -6792,7 +6776,8 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
         <section className="lm-account-section" aria-labelledby="account-data">
           <h3 id="account-data">Privacy and support</h3>
           <AnalyticsConsent/>
-          <button className="lm-account-row" type="button" onClick={onPrivacy}>Privacy and data</button>
+          <button className="lm-account-row" type="button" onClick={onPrivacy}>Privacy settings</button>
+          <PrivacyPolicyLink className="lm-account-row"/>
           <button className="lm-account-row" type="button" onClick={onFeedback}>Suggest an improvement</button>
           <DeleteAccountLink asButton className="lm-account-row lm-account-danger"/>
         </section>
@@ -7226,21 +7211,20 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,adsEnab
       <div style={pd.header}>
         <div className="lumora-sheet-header lm-account-header">
           <button className="lm-settings-back" type="button" onClick={onBack||onClose}>Back</button>
-          <DialogCloseButton onClick={onClose} aria-label="Close privacy policy"/>
+          <DialogCloseButton onClick={onClose} aria-label="Close privacy settings"/>
         </div>
-        <h2 id="privacy-data-title" className="lm-account-title">Privacy and data</h2>
+        <h2 id="privacy-data-title" className="lm-account-title">Privacy settings</h2>
       </div>
       <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       {adsEnabled&&<div className="lm-privacy-ad-options"><AdReportLink/></div>}
-      <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
+      <div className="lm-privacy-ad-options"><PrivacyPolicyLink className="lm-ad-report-link"/></div>
     </SlideOut>
   </div>;
 }
 const pd={
   overlay:{...ap.overlay,zIndex:355},
-  sheet:{...ap.modal,maxWidth:720,height:"94dvh",maxHeight:"94dvh",padding:"0",overflow:"hidden",display:"flex",flexDirection:"column",background:"#fdfafe"},
+  sheet:{...ap.modal,maxWidth:720,maxHeight:"80dvh",padding:"0",overflow:"hidden",display:"flex",flexDirection:"column",background:"#fdfafe"},
   header:{flexShrink:0,padding:"12px clamp(18px,5vw,28px) 15px"},
-  policyFrame:{display:"block",width:"100%",flex:"1 1 auto",minHeight:0,border:0,background:"#fdfafe"},
 };
 export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationCount, motionDisabled, initialAccountOpen=false, accountReturnFocus, user, avatar, skinId, coins, streak, badgeCount, plannerOverdue, achievementsNotificationCount, friendRequestsNotificationCount, isAdmin, canAddTestCoins, activeView, onNavigate, themeStyle, backgroundId, animationMode, onAnimationModeChange, onTreeShop, onPremium, premiumActive, onBadges, onSessions, onProfile, onAccount, onPrivacyData, onFeedback, onSoundSettings, onNotifications, onCharacterEditor, onReplayOnboarding, onAdmin, onAddTestCoins, onLogout, onClose }) {
   const [accountOpen,setAccountOpen]=useState(initialAccountOpen);
@@ -7286,7 +7270,9 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
     { icon:"sound", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
     ...(onNotifications ? [{icon:"notifications",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
     ...(onPremium ? [{icon:"subscriptions",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:()=>onPremium("account")}] : []),
-    { icon:"privacy", id:"lumora-menu-privacy", label:"Privacy & Data", sub:"Read the Lumora privacy policy", onClick:onPrivacyData },
+    { icon:"privacy", id:"lumora-menu-privacy", label:"Privacy settings", sub:"Study status and ad reporting", onClick:onPrivacyData },
+    { icon:"privacy", id:"lumora-menu-privacy-policy", label:"Privacy policy", href:PRIVACY_POLICY_URL,
+      onClick:()=>window.open(PRIVACY_POLICY_URL,"_blank","noopener,noreferrer") },
     { icon:"feedback", id:"lumora-menu-feedback", label:"Suggest an improvement", sub:"Share an idea or report a problem", onClick:onFeedback },
   ];
   const boringItems = [
@@ -7420,7 +7406,13 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
               </span>
               {it.label==="Account"&&<span className="lm-menu-expand" aria-hidden="true"/>}
             </button>
-            {it.label==="Account"&&<Disclosure open={accountOpen} id="sg-account-options" contentClassName="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=><button key={option.label} id={option.id} type="button" className="sg-tap-card lm-menu-row" style={hm.item} onClick={option.onClick}><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span><span style={hm.itemSub}>{option.sub}</span></span></button>)}</Disclosure>}
+            {it.label==="Account"&&<Disclosure open={accountOpen} id="sg-account-options" contentClassName="sg-stats-menu-options" role="group" aria-label="Account options">{accountItems.map(option=>{
+              const content=<><MenuIcon name={option.icon}/><span style={{flex:1,textAlign:"left"}}><span style={hm.itemLabel}>{option.label}</span>{option.sub&&<span style={hm.itemSub}>{option.sub}</span>}</span></>;
+              const props={id:option.id,className:"sg-tap-card lm-menu-row",style:hm.item};
+              return option.href
+                ? <PrivacyPolicyLink key={option.label} {...props} style={{...hm.item,textDecoration:"none"}}>{content}</PrivacyPolicyLink>
+                : <button key={option.label} type="button" {...props} onClick={option.onClick}>{content}</button>;
+            })}</Disclosure>}
             </Fragment>
           ))}
         </div>
@@ -8512,7 +8504,7 @@ function LoadingBrand({message}) {
   </div>;
 }
 
-function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onBack, onDone, onSwitchAccount }) {
+function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onboarding=false, onBack, onDone, onSwitchAccount }) {
   const isLinkFlow=flow==="link";
   const [name,setName]=useState(()=>isLinkFlow?auth.currentUser?.email||"":"");
   const [pass,setPass]=useState("");
@@ -8537,7 +8529,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const lastMethod=lsRaw(lastSignInMethodKey,"");
   const alert=err&&<p className="lm-auth-alert" role="alert">{err}</p>;
   const legal=<nav className="lm-auth-legal" aria-label="Account information">
-    <a href={privacyPath()}>Privacy policy</a><DeleteAccountLink/>
+    <PrivacyPolicyLink/><DeleteAccountLink/>
   </nav>;
 
   const moveTo=(next,{signup=emailSignup,clearName=false}={})=>{
@@ -8674,7 +8666,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
     setSocialUser(null);setSocialUsername("");setErr("");
   };
 
-  const scene={signup:emailSignup,logo:LUMORA_LOGO_IMAGE,busy:loading,footer:legal};
+  const scene={signup:emailSignup,onboarding,logo:LUMORA_LOGO_IMAGE,busy:loading,footer:legal};
   const submit=action=>event=>{event.preventDefault();action();};
 
   if(socialUser){
@@ -8834,7 +8826,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
         {isLinkFlow&&onSwitchAccount&&<button type="button" className="lumora-auth-footer-link"
           onClick={onSwitchAccount} disabled={loading}>Sign out to create a separate account</button>}
         <nav className="launch-legal" aria-label="Account information">
-          <a href={privacyPath()}>Privacy policy</a><span aria-hidden="true">·</span><DeleteAccountLink/>
+          <PrivacyPolicyLink/><span aria-hidden="true">·</span><DeleteAccountLink/>
         </nav>
       </section>
     </main>
@@ -12051,11 +12043,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
         </button>}
-        <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
-          aria-valuemin={0} aria-valuemax={onboardingSteps.length} aria-valuenow={onboardingPosition}
-          aria-valuetext={`Step ${onboardingPosition} of ${onboardingSteps.length}`}>
-          {onboardingSteps.map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
-        </div>
+        <OnboardingProgress step={onboardingPosition} total={onboardingSteps.length}/>
       </div>}
       <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
@@ -12096,7 +12084,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         ? <OnboardingAgeStep studySetup={journeyEnabled} initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(journeyEnabled?1:7)}
             onContinue={age=>{if(age<18)withdrawWelcomeConsent();onboardingAgeDraft.current=age;navigateOnboarding(9);}}
             motionDisabled={onboardingMotionDisabled}/>
-        : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(8)}
+        : <LoginScreen flow={user?"link":"create"} onboarding={journeyEnabled&&!user} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(8)}
             onDone={async()=>{
               if(onboardingReplayRef.current)await fbSavePrefs(user,{onboardingAnswers});
               onboardingReplayRef.current=false;
