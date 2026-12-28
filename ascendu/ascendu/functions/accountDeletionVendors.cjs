@@ -1,9 +1,5 @@
-const { onSchedule } = require('firebase-functions/v2/scheduler');
-const { defineSecret } = require('firebase-functions/params');
 const { eraseAnalytics } = require('./analyticsDeletion.cjs');
 
-const erasureKey = defineSecret('LUMORA_REVENUECAT_ERASURE_KEY');
-const analyticsProjects = defineSecret('POSTHOG_ERASURE_PROJECTS');
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -40,6 +36,11 @@ async function processVendorErasure(state, uid, providers, checkpoint) {
 }
 
 function createVendorErasure(db) {
+  // The app test suite imports the erasure helpers without installing Functions.
+  const { onSchedule } = require('firebase-functions/v2/scheduler');
+  const { defineSecret } = require('firebase-functions/params');
+  const erasureKey = defineSecret('LUMORA_REVENUECAT_ERASURE_KEY');
+  const analyticsProjects = defineSecret('POSTHOG_ERASURE_PROJECTS');
   return onSchedule({
     schedule:'every 5 minutes', timeoutSeconds:300, secrets:[erasureKey, analyticsProjects],
   }, async () => {
