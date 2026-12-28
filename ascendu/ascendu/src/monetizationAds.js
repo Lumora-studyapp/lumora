@@ -1,6 +1,7 @@
+import { report } from './analytics.js';
 import { MIN_SESSION_SECONDS } from './sessionDuration.js';
 
-let initialized = false;
+let initializedFor;
 let busy = false;
 let presenting = false;
 
@@ -38,10 +39,15 @@ function withTimeout(promise, milliseconds) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function requestConsent(sdk, canPresent) {
+export function adAgeOptions(ageBand) {
+  if (ageBand !== 'teen' && ageBand !== 'adult') return null;
+  // The app stores an age band only. Tag teens in both UMP and the ad SDK.
+  return {tagForUnderAgeOfConsent:ageBand === 'teen'};
+}
+
+async function requestConsent(sdk, canPresent, ageBand) {
   const {AdMob} = sdk;
-  await consentRefresh;
-  let consent = await withTimeout(AdMob.requestConsentInfo({tagForUnderAgeOfConsent:false}), 10_000);
+  let consent = await withTimeout(AdMob.requestConsentInfo(adAgeOptions(ageBand)), 10_000);
   if (consent.isConsentFormAvailable && canPresent()) {
     presenting = true;
     try { consent = await AdMob.showConsentForm(); }
@@ -50,31 +56,25 @@ async function requestConsent(sdk, canPresent) {
   return consent;
 }
 
-// Request UMP status on launch once the signed-in account is approved for
-// advertising. A required form is presented only at the safe ad entry point.
-let consentRefresh;
-export function refreshAdConsent() {
-  if (!consentRefresh) {
-    consentRefresh = import('@capacitor-community/admob').then(({AdMob}) =>
-      withTimeout(AdMob.requestConsentInfo({tagForUnderAgeOfConsent:false}), 10_000)
-    ).catch(() => { consentRefresh = null; });
-  }
-  return consentRefresh;
-}
-
-async function ensureAds(sdk, testing, canPresent) {
-  const consent = await requestConsent(sdk, canPresent);
+export async function ensureAds(sdk, testing, canPresent, ageBand) {
+  const ageOptions = adAgeOptions(ageBand);
+  if (!ageOptions || !canPresent()) return false;
+  const consent = await requestConsent(sdk, canPresent, ageBand);
   if (!consent.canRequestAds || [sdk.AdmobConsentStatus.UNKNOWN, sdk.AdmobConsentStatus.REQUIRED].includes(consent.status) || !canPresent()) return false;
-  if (!initialized) {
+  const profile = ageBand + ':' + testing;
+  if (initializedFor !== profile) {
+    // The native bridge updates its global request configuration on initialize.
+    // Reapply it before loading an ad when the signed-in age band changes.
+    initializedFor = undefined;
     await withTimeout(sdk.AdMob.initialize({initializeForTesting:testing, tagForChildDirectedTreatment:false,
-      tagForUnderAgeOfConsent:false, maxAdContentRating:sdk.MaxAdContentRating.General}), 35_000);
-    initialized = true;
+      ...ageOptions, maxAdContentRating:sdk.MaxAdContentRating.General}), 35_000);
+    initializedFor = profile;
   }
   return canPresent();
 }
 
 // Native show methods can resolve before the ad is dismissed. Keep the focus lock until a terminal event.
-async function display(sdk, kind, adId, canPresent) {
+export async function display(sdk, kind, adId, canPresent, testing=false, capture=report) {
   const events = kind === 'rewarded' ? sdk.RewardAdPluginEvents : sdk.InterstitialAdPluginEvents;
   const handles = [];
   let resolveTerminal;
@@ -85,11 +85,21 @@ async function display(sdk, kind, adId, canPresent) {
     handles.push(await sdk.AdMob.addListener(events.FailedToShow, () => resolveTerminal(false)));
     if (kind === 'rewarded') handles.push(await sdk.AdMob.addListener(events.Rewarded, () => { earned = true; }));
     if (!canPresent()) return {shown:false, earned:false};
+    // An impression is the native callback, not a successful prepare or show promise.
+    let impressed = false;
+    try {
+      handles.push(await sdk.AdMob.addListener(events.AdImpression, () => {
+        if (!impressed) capture('ad_impression',{format:kind,testing});
+        impressed = true;
+      }));
+    } catch { /* Older bridges may not expose this optional listener. */ }
+    if (!canPresent()) return {shown:false, earned:false};
     presenting = true;
     const show = kind === 'rewarded' ? sdk.AdMob.showRewardVideoAd({adId}) : sdk.AdMob.showInterstitial({adId});
     // Reward promises are resolved by the earned callback; cancellation also has a dismissal event.
     void show.then(result => { if (kind === 'rewarded' && result) earned = true; }).catch(() => resolveTerminal(false));
     const shown = await withTimeout(terminal, 180_000);
+    capture(shown?'ad_dismissed':'ad_failed',{format:kind,testing,earned:shown && earned});
     return {shown, earned:shown && earned};
   } finally {
     presenting = false;
@@ -97,12 +107,12 @@ async function display(sdk, kind, adId, canPresent) {
   }
 }
 
-export async function presentAd(config, kind, canPresent, claimId, verifyBeforeShow = async () => true) {
-  if (!config?.ads || busy || !canPresent()) return {shown:false, earned:false};
+export async function presentAd(config, kind, canPresent, claimId, verifyBeforeShow = async () => true, ageBand) {
+  if (!config?.ads || !adAgeOptions(ageBand) || busy || !canPresent()) return {shown:false, earned:false};
   busy = true;
   try {
     const sdk = await import('@capacitor-community/admob');
-    if (!await ensureAds(sdk, config.ads.testing, canPresent)) return {shown:false, earned:false};
+    if (!await ensureAds(sdk, config.ads.testing, canPresent, ageBand)) return {shown:false, earned:false};
     const adId = config.ads[kind];
     const options = {adId, isTesting:config.ads.testing, npa:true, immersiveMode:false};
     if (kind === 'rewarded') {
@@ -111,16 +121,19 @@ export async function presentAd(config, kind, canPresent, claimId, verifyBeforeS
       await withTimeout(sdk.AdMob.prepareInterstitial(options), 12_000);
     }
     if (!canPresent() || !await verifyBeforeShow()) return {shown:false, earned:false};
-    return await display(sdk, kind, adId, canPresent);
+    return await display(sdk, kind, adId, canPresent, config.ads.testing);
+  } catch (error) {
+    report('ad_failed',{format:kind,testing:config.ads.testing});
+    throw error;
   } finally { busy = false; }
 }
 
-export async function openAdPrivacy(canPresent) {
-  if (busy || !canPresent()) return;
+export async function openAdPrivacy(canPresent, ageBand) {
+  if (!adAgeOptions(ageBand) || busy || !canPresent()) return;
   busy = true;
   try {
     const sdk = await import('@capacitor-community/admob');
-    const consent = await requestConsent(sdk, canPresent);
+    const consent = await requestConsent(sdk, canPresent, ageBand);
     if (!canPresent()) return;
     if (consent.privacyOptionsRequirementStatus !== 'REQUIRED') return 'No additional advertising privacy choices are required at this time.';
     presenting = true;

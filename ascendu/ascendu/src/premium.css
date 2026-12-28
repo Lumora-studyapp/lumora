@@ -259,3 +259,42 @@
   :root:not([data-animation-disabled="true"]) .lumora-premium-pending > i { animation: lumora-premium-spin 700ms linear infinite; }
   @keyframes lumora-premium-spin { to { transform: rotate(1turn); } }
 }
+
+.lm-coin-ad-options {
+  margin-top: 16px;
+  border-top: 1px solid var(--premium-rule);
+}
+.lm-privacy-ad-options {
+  flex: 0 0 auto;
+  padding-inline: clamp(18px, 5vw, 28px);
+  border-bottom: 1px solid var(--lm-settings-line);
+}
+.lm-ad-report-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 9px 0;
+  border: 0;
+  background: transparent;
+  color: var(--premium-accent, var(--lm-settings-accent, #632477));
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 650;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.lm-ad-report-link + .lm-ad-report-link { border-top: 1px solid var(--premium-rule); }
+.lm-ad-report-link small {
+  display: block;
+  color: var(--premium-muted, var(--lm-settings-muted, #66526e));
+  font-size: .8125rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.lm-ad-report-link > :last-child { flex: 0 0 auto; font-size: 1.15em; }
+.lm-ad-report-link:disabled { opacity: .56; cursor: default; }

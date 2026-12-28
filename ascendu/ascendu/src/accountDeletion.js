@@ -1,3 +1,4 @@
+import { analytics } from './analytics.js';
 import { clearStudy } from "./iosStudyStore.js";
 import { activeStudyKey, LEGACY_ACTIVE_STUDY_KEY } from "./activeStudyStorage.js";
 import { activeBelongsToUser, parseActiveSnapshot } from "./sessionRecovery.js";
@@ -95,6 +96,7 @@ function storePendingDeletion(value) {
 }
 
 export async function finishLocalDeletion(receipt) {
+  analytics.reset();
   const uid=auth.currentUser?.uid;
   if(uid)await clearStudy(uid).catch(error=>console.error("Could not clear saved study data",error));
   storePendingDeletion(null);
@@ -188,9 +190,13 @@ export async function submitDeletion(user) {
   }
 }
 
+export async function getDeletionProgress(receipt) {
+  if (!validReceipt(receipt)) return {status:"unavailable"};
+  return (await callStatus({ receipt })).data;
+}
+
 export async function getDeletionStatus(receipt) {
-  if (!validReceipt(receipt)) return "unavailable";
-  return (await callStatus({ receipt })).data.status;
+  return (await getDeletionProgress(receipt)).status;
 }
 
 export async function hasPrivacyRole(uid) {

@@ -93,6 +93,10 @@
 .launch-age-card [role="alert"] { color: #96354e; font-size: .85rem; }
 
 .lm-age-screen {
+  --lm-age-accent: #f0ce94;
+  --lm-age-button-text: #202a21;
+  --lm-age-muted: #eadbec;
+  --lm-age-error: #ffd0c5;
   min-height: 100dvh;
   display: flex;
   justify-content: center;
@@ -104,8 +108,11 @@
 }
 .lm-age-form { display: flex; flex-direction: column; width: min(100%, 390px); min-width: 0; }
 .lm-age-form h1 { margin: 12px 0 8px; font-size: clamp(28px, 7vw, 40px); line-height: 1.1; letter-spacing: -.025em; }
-.lm-age-form p { margin: 0; color: #eadbec; line-height: 1.45; }
-.lm-age-picker { margin: clamp(24px, 9dvh, 90px) 0 8px; }
+.lm-age-form p { margin: 0; color: var(--lm-age-muted); line-height: 1.45; }
+.lm-age-form h1:focus { outline: 0; }
+.lm-age-picker {
+  margin: clamp(28px, 8dvh, 64px) 0 0;
+}
 .lm-age-readout { display: grid; justify-content: center; justify-items: center; gap: 5px; }
 .lm-age-readout strong { font-size: clamp(62px, 16vw, 92px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
 .lm-age-ruler {
@@ -116,16 +123,15 @@
   --lm-ruler-marker: #f0ce94;
   margin-top: 24px;
 }
-.lm-age-note { min-height: 2.9em; margin-block: 14px 8px; font-size: 14px; }
-.lm-age-note p[role="alert"] { color: #ffd0c5; }
-.lm-age-form footer { margin-top: auto; }
+.lm-age-form .lm-age-note { margin-top: 8px; color: var(--lm-age-error); font-size: .875rem; }
+.lm-age-form footer { margin-top: 20px; }
 .lm-picker-back {
   min-height: 44px;
   padding: 0 8px;
   margin-inline-start: -8px;
   border: 0;
   background: transparent;
-  color: #f0ce94;
+  color: var(--lm-age-accent);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
@@ -135,8 +141,8 @@
   min-height: 50px;
   border: 0;
   border-radius: 13px;
-  background: #f0ce94;
-  color: #202a21;
+  background: var(--lm-age-accent);
+  color: var(--lm-age-button-text);
   font: inherit;
   font-weight: 750;
   cursor: pointer;
@@ -150,14 +156,80 @@
   min-height: 44px;
   border: 0;
   background: transparent;
-  color: #fff7e8;
+  color: var(--lm-age-muted);
   font: inherit;
   font-size: 13px;
   text-decoration: none;
   cursor: pointer;
 }
-.lm-age-screen :is(a,button):focus-visible { outline: 2px solid #f0ce94; outline-offset: 3px; border-radius: 3px; }
+.lm-age-screen :is(a,button):focus-visible { outline: 2px solid var(--lm-age-accent); outline-offset: 3px; border-radius: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .lm-age-screen[data-motion="on"] .lm-age-readout strong { animation: lm-age-tick-in 110ms ease-out both; }
   @keyframes lm-age-tick-in { from { opacity: .78; transform: translateY(3px); } }
 }
+
+/* Match the light study setup palette. */
+.lm-age-screen[data-study-setup] {
+  background: #faf7fc;
+  color: #361c40;
+  --lm-age-accent: #632477;
+  --lm-age-button-text: #fff;
+  --lm-age-muted: #66526e;
+  --lm-age-error: #8c2549;
+}
+.lm-age-screen[data-study-setup] .lm-age-ruler {
+  --lm-ruler-line: #d7c5df;
+  --lm-ruler-tick: #ae97b6;
+  --lm-ruler-major: #81568e;
+  --lm-ruler-label: #614569;
+  --lm-ruler-marker: var(--lm-age-accent);
+}
+.launch-user-safety {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  --lm-safety-accent: var(--lm-accent-text, var(--sg-theme-accent-strong, #632477));
+  --lm-safety-border: var(--lm-border, var(--sg-theme-border, #e5dce8));
+  --lm-safety-surface: var(--lm-surface, var(--sg-theme-panel-solid, #faf7fc));
+}
+.lm-safety-form {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--lm-safety-border);
+}
+.lm-safety-form label { display: grid; gap: 6px; font-size: .875rem; font-weight: 650; }
+.lm-safety-form select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--lm-safety-border);
+  border-radius: 10px;
+  background: var(--lm-safety-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+.lm-safety-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.lm-safety-form .lm-safety-actions { justify-content: end; }
+.launch-user-safety .lm-safety-actions button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--lm-safety-accent);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.launch-user-safety .lm-safety-actions button.lm-safety-primary { background: var(--lm-primary, #632477); color: #fff; }
+.launch-user-safety .lm-safety-actions button.lm-safety-danger { background: #8c2549; color: #fff; }
+.launch-user-safety .lm-safety-actions button:disabled { opacity: .56; cursor: default; }
+.launch-user-safety :is(button,select):focus-visible { outline: 2px solid var(--lm-safety-accent); outline-offset: 2px; }
+.lm-safety-message, .lm-safety-block p { margin: 0; font-size: .875rem; line-height: 1.45; }
+.lm-safety-message[role="alert"] { color: var(--lm-danger, #8c2549); }

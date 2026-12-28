@@ -1,9 +1,10 @@
+import { report } from './analytics.js';
 import {track} from './journeyEvents.js';
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
 import {loadMonetizationConfig, BONUS_COINS} from './monetizationConfig.js';
 import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, currentPlans, purchaseMessage} from './monetizationBilling.js';
-import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, refreshAdConsent, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
+import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, adAgeOptions, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 
 const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], working:false, loading:true, message:''});
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -22,7 +23,7 @@ function updatePendingRewards(uid, claims) {
     else localStorage.removeItem(pendingKey(uid));
   } catch {}
 }
-const eligibleForAds = (status, customerInfo) => Boolean(status?.adsEnabled && status.adult === true &&
+const eligibleForAds = (status, customerInfo) => Boolean(status?.adsEnabled && adAgeOptions(status.ageBand) &&
   status.premium?.active === false && !customerHasPremium(customerInfo));
 
 export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, onboarding, subscriptionsOpen}) {
@@ -97,9 +98,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     const current = () => !disposed && active(uid);
     const refresh = async (loadPlans = false) => {
       if (!current() || !config) return;
-      const [statusResult] = await Promise.allSettled([verifyStatus(uid, config), refreshNative(uid, config, loadPlans)]);
-      if (!refs.current.onboarding && config.ads && current() && statusResult.status === 'fulfilled' &&
-          eligibleForAds(statusResult.value, stateRef.current.customerInfo)) void refreshAdConsent();
+      await Promise.allSettled([verifyStatus(uid, config), refreshNative(uid, config, loadPlans)]);
       if (config.backendMode === 'production' && current() && !reconciling) {
         reconciling = true;
         void (async () => {
@@ -181,22 +180,29 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
               return;
             }
             if (!canShow(uid)) return;
+            report('checkout_started',{plan:plan.id});
             const result = plan.option
               ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
               : await Purchases.purchasePackage({aPackage:plan.pkg});
+            if (active(uid)) report('checkout_result',{outcome:'received',plan:plan.id});
             if (active(uid) && refs.current.onboarding) pendingConversion.current = uid;
             safeSet(uid, {customerInfo:result.customerInfo});
             message = 'Purchase received. Checking premium access.';
           } else if (action === 'restore') {
+            report('restore_requested');
             const {customerInfo} = await Purchases.restorePurchases();
             safeSet(uid, {customerInfo});
             message = customerHasPremium(customerInfo) ? 'Purchase found. Checking premium access.' : 'No active subscription was found on this store account.';
           } else if (action === 'manage') {
             const {RevenueCatUI} = await import('@revenuecat/purchases-capacitor-ui');
             if (!canShow(uid)) return;
+            report('subscription_managed');
             await RevenueCatUI.presentCustomerCenter();
           }
-        } catch (error) { message = purchaseMessage(error, PURCHASES_ERROR_CODE); }
+        } catch (error) {
+          message = purchaseMessage(error, PURCHASES_ERROR_CODE);
+          if (active(uid) && isPurchase) report('checkout_result',{outcome:message==='Purchase cancelled.'?'cancelled':'failed'});
+        }
         const info = await Purchases.getCustomerInfo().catch(() => null);
         if (info) safeSet(uid, {customerInfo:info.customerInfo});
       });
@@ -226,8 +232,8 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       }
       const result = await presentAd(config,'rewarded',() => canShow(uid),claimId,async () => {
         const latest = await verifyStatus(uid,config);
-        return eligibleForAds(latest, stateRef.current.customerInfo);
-      });
+        return latest?.ageBand === status.ageBand && eligibleForAds(latest, stateRef.current.customerInfo);
+      }, status.ageBand);
       if (claimId && result.shown) {
         if (!await reconcileReward(uid,config,claimId,6)) safeSet(uid,{message:result.earned ? 'Reward verification is pending. Your wallet updates after Google confirms it.' : 'Reward video closed. Any completed reward will be verified before it is added.'});
       } else if (config.ads.testing && result.earned) safeSet(uid,{message:'Test video completed. Test advertisements do not credit real coins.'});
@@ -245,16 +251,16 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     try {
       await presentAd(config,'interstitial',() => Date.now()<deadline && canShowInterstitial(uid),undefined,async () => {
         const latest = await verifyStatus(uid,config);
-        return eligibleForAds(latest, stateRef.current.customerInfo);
-      });
+        return latest?.ageBand === server.ageBand && eligibleForAds(latest, stateRef.current.customerInfo);
+      }, server.ageBand);
     } catch { /* A missed ad does not delay the completed session or carry over. */ }
   }
 
   async function privacyOptions() {
     const {config,server} = stateRef.current;
-    if (!config?.ads || !server?.adsEnabled || server.adult !== true || !canShow(uid) || working.current) return;
+    if (!config?.ads || !server?.adsEnabled || !adAgeOptions(server.ageBand) || !canShow(uid) || working.current) return;
     working.current=true; safeSet(uid,{working:true,message:''});
-    try { safeSet(uid,{message:await openAdPrivacy(() => canShow(uid)) || ''}); }
+    try { safeSet(uid,{message:await openAdPrivacy(() => canShow(uid), server.ageBand) || ''}); }
     catch { safeSet(uid,{message:'Advertising privacy options are currently unavailable.'}); }
     finally { working.current=false; safeSet(uid,{working:false}); }
   }
@@ -265,7 +271,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled) ||
       (view.config.mode === 'production' && view.config.productionPurchases && view.server?.purchasesEnabled && view.server.premium))),
     adsAvailable:Boolean(view.config?.ads && eligibleForAds(view.server, view.customerInfo)),
-    adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && view.server?.adult === true),
+    adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && adAgeOptions(view.server?.ageBand)),
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
     buy:plan=>storeAction('purchase',plan), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
     showReward, privacyOptions};

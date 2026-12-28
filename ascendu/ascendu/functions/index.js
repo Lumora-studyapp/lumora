@@ -215,3 +215,19 @@ exports.purchaseWardrobe = onCall(async request => {
 exports.submitFeedback = onCall(require("./feedback.cjs").createSubmitFeedback({db, ErrorType: HttpsError, authorize: (request, tx) => launchIdentity(db, request, false, tx)}));
 
 Object.assign(exports, require("./journey").createJourney(db));
+
+exports.resumeAccountVendorErasure = require('./accountDeletionVendors.cjs').createVendorErasure(db);
+
+// Handle legacy deletion jobs and removals outside the current deletion flow.
+const { onDocumentDeleted } = require('firebase-functions/v2/firestore');
+const { defineSecret } = require('firebase-functions/params');
+const analyticsProjects = defineSecret('POSTHOG_ERASURE_PROJECTS');
+exports.erasePostHogAccount = onDocumentDeleted({
+  document:'launch_accounts/{uid}', retry:true, secrets:[analyticsProjects],
+}, async event => {
+  const choices=event.data?.get('analytics');
+  if (!choices) return;
+  const lock = await db.collection('accountDeletionLocks').doc(event.params.uid).get();
+  if (lock.get('vendorErasureTracked')) return;
+  await require('./analyticsDeletion.cjs').eraseAnalytics(choices,JSON.parse(analyticsProjects.value()));
+});

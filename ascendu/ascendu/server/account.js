@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import communityBoard from "../functions/communityBoard.cjs";
 import globalBoard from '../functions/globalBoard.cjs';
 import { eligibilityForAgeInput } from '../functions/accountEligibility.cjs';
@@ -37,14 +38,15 @@ function resolveBoard(db, uid, action, data) {
   }
 
   const handler = createGlobalBoard(db, BoardError, identify)[action] ?? communityBoard.createCommunityBoard(db, BoardError, identify)[action];
-  return handler({ data });
+  const hasOperation = action === 'launchUserSafety' || action === 'updateLaunchGroup';
+  return handler({ data: hasOperation ? {...data, action:data.operation} : data });
 }
 
 export async function resolveAccount(db, identity, input) {
   const { uid, email } = identity;
   const action = input?.action;
   if (boardActions.has(action)) return resolveBoard(db, uid, action, input);
-  if (!['status', 'confirmAge', 'claimUsername'].includes(action)) throw new AccountError(400, 'Unknown account action.');
+  if (!['status', 'confirmAge', 'claimUsername', 'analyticsConsent'].includes(action)) throw new AccountError(400, 'Unknown account action.');
   const eligibility = action === 'confirmAge' ? eligibilityForAgeInput(input) : null;
   if (eligibility && !eligibility.eligible) throw new AccountError(422, 'This account cannot continue. Contact Lumora support for help.');
   const requested = typeof input.username === 'string' ? input.username.trim().normalize('NFC').toLowerCase() : '';
@@ -58,6 +60,11 @@ export async function resolveAccount(db, identity, input) {
     if (lock.exists) throw new AccountError(403, 'Account deletion is in progress.');
     if (action === 'confirmAge') {
       if (state.get('eligible') === true) return { ok: true };
+      const project = input.analyticsOptIn;
+      if (eligibility.adsAdultEligible && state.get('adsAdultEligible') !== false &&
+          ['production','development'].includes(project) && !state.get('analytics')?.[project]) {
+        tx.set(account,{analytics:{[project]:{enabled:true,id:'lumora_'+randomUUID(),updatedAt:Date.now()}}},{merge:true});
+      }
       tx.set(account, { eligible: true, ...(typeof state.get('adsAdultEligible') === 'boolean' ? {} : {
         adsAdultEligible: eligibility.adsAdultEligible, adsAgeCheckedAt: Date.now(),
       }) }, { merge: true });
@@ -66,6 +73,20 @@ export async function resolveAccount(db, identity, input) {
     if (state.get('eligible') !== true) {
       if (action === 'status') return { ok: true, eligible: false };
       throw new AccountError(403, 'Complete the eligibility check first.');
+    }
+    if (action === 'analyticsConsent') {
+      const {environment,enabled} = input;
+      if (!['production','development'].includes(environment) || typeof enabled !== 'boolean') {
+        throw new AccountError(400,'Invalid analytics choice.');
+      }
+      if (enabled && state.get('adsAdultEligible') !== true) throw new AccountError(403,'Unavailable for this account.');
+      const previous = state.get('analytics')?.[environment];
+      if (previous?.enabled !== enabled) {
+        const choice = {enabled,updatedAt:Date.now()};
+        if (enabled || previous?.id) choice.id = previous?.id || 'lumora_' + randomUUID();
+        tx.set(account,{analytics:{[environment]:choice}},{merge:true});
+      }
+      return {ok:true};
     }
     const mappings = await tx.get(names.where('uid', '==', uid).limit(2));
     const username = mappings.docs[0]?.id ?? null;

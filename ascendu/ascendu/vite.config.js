@@ -464,13 +464,15 @@ export default defineConfig({
     manifest: 'lumora-bundle-manifest.json',
     copyPublicDir: false,
     chunkSizeWarningLimit: 600,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          firebase: ['firebase/app', 'firebase/firestore'],
-          react: ['react', 'react-dom'],
-        }
-      }
-    }
+        codeSplitting: {
+          groups: [
+            {name:'firebase', test:/node_modules[\/](?:@firebase|firebase)[\/]/},
+            {name:'react', test:/node_modules[\/](?:react|react-dom|scheduler)[\/]/},
+          ],
+        },
+      },
+    },
   }
 })

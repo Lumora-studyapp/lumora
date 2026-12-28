@@ -123,7 +123,7 @@ test("deletion receipts, stale sessions and shared data are correct after duplic
   });
   assert.equal(staleWrite.status, 403, await staleWrite.text());
 
-  assert.deepEqual(await waitForStatus(key, "completed"), { status: "completed" });
+  assert.deepEqual(await waitForStatus(key, "completed"), { status: "completed", vendorStatus: "completed" });
   await assert.rejects(auth.getUser(owner.uid), { code: "auth/user-not-found" });
   assert.equal((await media.exists())[0], false);
   for (const path of ["launch_accounts/delete-owner", "launch_friend_codes/LOCALCODE", "launch_blocks/owner/blocked/alpha", "launch_reports/fixture", "usernames/owner", "username_directory/owner", "prefs/owner", "history/owner",
@@ -176,7 +176,7 @@ test("a verified support request resumes after a group cleanup failure", { timeo
   await job.update({ retryAfter: 0 });
   const { createAccountDeletion } = require("../accountDeletion");
   await createAccountDeletion(db, auth, getStorage(app)).resumeAccountDeletions.run();
-  assert.deepEqual(await waitForStatus(key, "completed"), { status: "completed" });
+  assert.deepEqual(await waitForStatus(key, "completed"), { status: "completed", vendorStatus: "completed" });
   assert.equal((await doc("leaderboard_groups/retry-team").get()).data().owner, "imported_peer");
   assert.equal((await doc("history/retry_owner").get()).exists, false);
 });

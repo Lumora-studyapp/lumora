@@ -1,4 +1,6 @@
-import {Journey,Finish,draftKey,pendingKey,readSetup} from "./Journey.jsx";
+import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
+import { analytics, report, studyEvent, permissionResult } from './analytics.js';
+import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup} from "./Journey.jsx";
 import {WeeklyPlan,CountdownSlider,Rain} from "./PlanControls.jsx";
 import {buildPlan,validPlan,nextBlock,planProgress} from "./weeklyPlan.js";
 import {track,bindJourney,clearJourney} from "./journeyEvents.js";
@@ -20,7 +22,7 @@ import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { useMonetization } from "./useMonetization.js";
 import { customerHasPremium } from "./monetizationBilling.js";
-import PremiumPanel, {CoinRewardsPanel} from "./PremiumPanel.jsx";
+import PremiumPanel, {CoinRewardsPanel, AdReportLink} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
@@ -2127,15 +2129,20 @@ async function fbSaveSession(usernameRaw, subjId, secs, skin, meta) {
     if(!profile||profile.username!==canonUsername(usernameRaw))throw new Error("Study account changed");
   }
   await putStudy(uid,entry);
+  if(auth.currentUser?.uid===uid)studyEvent("study_session_completed",entry,!!m.recovered);
   return {ok:true,queued:true,uid,id:entry.sessionId};
 }
 
 async function fbSendFriendRequest(code){
-  return launchCall("sendLaunchFriendRequest",{code});
+  const result=await launchCall("sendLaunchFriendRequest",{code});
+  report("friend_action",{action:"send",success:result.ok});
+  return result;
 }
 
 async function fbRespondFriendRequest(connectionId,accept){
-  return launchCall("respondLaunchFriendRequest",{connectionId,accept});
+  const result=await launchCall("respondLaunchFriendRequest",{connectionId,accept});
+  report("friend_action",{action:accept?"accept":"decline",success:result.ok});
+  return result;
 }
 
 async function fbCancelFriendRequest(connectionId){
@@ -2149,6 +2156,7 @@ async function fbCancelFriendRequest(connectionId){
       if(connection.status!=="pending"||connection.requesterUid!==currentUid)throw new Error("That request can't be cancelled.");
       tx.delete(ref);
     });
+    report("friend_action",{action:"cancel",success:true});
     return {ok:true};
   }catch(e){return {ok:false,error:e.message||"Couldn't cancel that request."};}
 }
@@ -2168,6 +2176,7 @@ async function fbRemoveFriend(currentUsernameRaw,friend){
       tx.delete(doc(db,"friend_access",currentUsername,"viewers",otherUid));
       tx.delete(doc(db,"friend_access",otherUsername,"viewers",currentUid));
     });
+    report("friend_action",{action:"remove",success:true});
     return {ok:true};
   }catch(e){return {ok:false,error:e.message||"Couldn't remove that friend."};}
 }
@@ -2524,6 +2533,7 @@ async function fbLoadHistory(usernameRaw) {
     const snap = await getDoc(doc(db, "history", username));
     return snap.exists() ? (snap.data().sessions || []) : [];
   } catch(e) {
+    report("sync_failed",{source:"history"});
     console.error("Firebase history error:", e);
     const error=new Error("Could not load study history. The data was left unchanged.");
     error.code=e?.code||"firebase/history-read-failed";
@@ -2538,6 +2548,7 @@ async function fbLoadPrefs(usernameRaw) {
     const snap = await getDoc(doc(db, "prefs", username));
     return snap.exists() ? snap.data() : null;
   } catch(e) {
+    report("sync_failed",{source:"preferences"});
     console.error("Firebase prefs load error:", e);
     const error=new Error("Could not load account preferences. Existing local and cloud settings were left unchanged.");
     error.code=e?.code||"firebase/prefs-read-failed";
@@ -6780,6 +6791,7 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
 
         <section className="lm-account-section" aria-labelledby="account-data">
           <h3 id="account-data">Privacy and support</h3>
+          <AnalyticsConsent/>
           <button className="lm-account-row" type="button" onClick={onPrivacy}>Privacy and data</button>
           <button className="lm-account-row" type="button" onClick={onFeedback}>Suggest an improvement</button>
           <DeleteAccountLink asButton className="lm-account-row lm-account-danger"/>
@@ -7208,7 +7220,7 @@ const announceStyles = {
   preview:{border:"1px solid #E3E9E1",borderRadius:11,background:"#FAFCF9",padding:11},
 };
 
-function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
+function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,adsEnabled}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
     <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim lm-settings-sheet" aria-labelledby="privacy-data-title">
       <div style={pd.header}>
@@ -7219,6 +7231,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
         <h2 id="privacy-data-title" className="lm-account-title">Privacy and data</h2>
       </div>
       <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
+      {adsEnabled&&<div className="lm-privacy-ad-options"><AdReportLink/></div>}
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </SlideOut>
   </div>;
@@ -8479,6 +8492,7 @@ function OnboardingWelcome({ onNext, onSignIn }) {
           <ImageAsset src={ONBOARDING_WELCOME_IMAGE} alt="" fetchPriority="high" style={S.onboardingMascot}/>
         </div>
 
+        {onSignIn&&<AnalyticsConsent welcome flow="legacy"/>}
         <button id="onboarding-next" type="button" style={S.onboardingNextButton} onClick={onNext}>
           Build my plan
         </button>
@@ -8996,7 +9010,7 @@ function LeaderboardPeriods({view,weekOffset,setView,setWeekOffset}){
   return <>
     <SlidingGroup className="lm-board-periods" role="group" aria-label="Leaderboard period">
       {BOARD_PERIODS.map(([id,title])=><button type="button" key={id} aria-pressed={view===id}
-        onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);setView(id);}}>{title}</button>)}
+        onClick={()=>{if(id==="past"&&view!==id)setWeekOffset(1);if(view!==id)report("leaderboard_period",{period:id});setView(id);}}>{title}</button>)}
     </SlidingGroup>
     {view==="past"&&<div className="lm-board-week" role="group" aria-label="Leaderboard week">
       <button className="lm-board-action" type="button" onClick={()=>setWeekOffset(weekOffset+1)} aria-label="Show an older week"><span aria-hidden="true">‹</span> Older</button>
@@ -9087,11 +9101,13 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
     <div className="lm-board-week-label"><strong>This week</strong><small>Resets Monday, 4 am Sydney time</small></div>
     {ranking&&!ranking.ok?<BoardError retryLabel="Retry rankings" onRetry={()=>setAttempt(value=>value+1)}>{ranking.error}</BoardError>:
       <LeaderboardRows entries={ranking?.rows||[]} currentUser={currentUser} subjects={[]} loading={!ranking}
-        periodLabel="This week" onOpenProfile={onOpenProfile}/>}
+        periodLabel="This week" onOpenProfile={(name,stats)=>onOpenProfile(name,stats,{
+          onBlock:()=>{onRetryNetwork();setAttempt(value=>value+1);}
+        })}/>}
     {!dialog&&status&&<p className="lm-board-message" role="status">{status}</p>}
     {network.friends.length>0?<ul className="lm-board-list lm-board-items" role="list" aria-label="Friends">
       {network.friends.map(friend=><li key={friend.id} className="lm-board-person">
-        <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username)}
+        <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username,null,{onBlock:()=>{onRetryNetwork();setAttempt(value=>value+1);}})}
           aria-label={"View "+friend.username+"'s study profile"}>
           <span className="lm-board-friend-avatar" aria-hidden="true">{friend.username.charAt(0).toUpperCase()}</span>
           <strong>{friend.username}</strong>
@@ -9208,6 +9224,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
     if(busy)return;
     setBusy(true);setError("");setStatus("");setLimitReached(false);
     const response=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
+    report("group_action",{action,success:response.ok});
     if(response.ok){
       if(action==="join")setCode("");
       if(["create","join","delete","leave"].includes(action))openDialog(null);
@@ -9249,7 +9266,11 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
       <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
       {result&&!result.ok?<BoardError onRetry={()=>setBoardRetry(value=>value+1)} retryLabel="Retry rankings">{result.error}</BoardError>:
         <LeaderboardRows entries={result?.rows||[]} currentUser={currentUser} subjects={subjects} loading={!result}
-          periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
+          periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"}
+          onOpenProfile={(name,stats)=>onOpenProfile(name,stats,{groupId:active.id,onBlock:()=>{
+            void refresh(active.id);
+            setBoardRetry(value=>value+1);
+          }})}/>}
       {result?.ok&&view!=="allTime"&&<WeeklyGroupRewards key={boardKey} group={active} weeklyEntries={result.rows}
         rewardDate={week.weekStart} historical={view==="past"}/>}
     </>}
@@ -9378,7 +9399,7 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
     {loadError?<BoardError onRetry={reload} retryLabel="Retry rankings">{loadError}</BoardError>:
       <LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
         emptyBody={enrolled?"Complete a study session to appear here.":"Join the leaderboard and save a study session to appear here."}
-        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,reload)}/>}
+        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,{source:"global",onBlock:reload})}/>}
     {visible&&sharingOpen&&<BoardDialog title={enrolled?"Leaderboard sharing":"Join the leaderboard?"}
       onClose={()=>setSharingOpen(false)} busy={updating}>
       <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
@@ -9394,6 +9415,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     const params=new URLSearchParams(location.search);
     return params.has("group")||params.has("groupInvite")?"groups":"global";
   });
+  useEffect(()=>{if(visible)report("leaderboard_viewed",{section});},[visible,section]);
   return <><CommunityAccess visible={visible}>{(account, reloadAccount)=><>
     <h1 className="lm-board-title">Leaderboard</h1>
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
@@ -9796,6 +9818,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [badges,setBadges]=useState(()=>lsGet(LS_BADGES,[]));            // unlocked badge ids
   const [showBackgroundShop,setShowBackgroundShop]=useState(false);
   const [showBadges,setShowBadges]=useState(false);
+  useEffect(()=>{
+    if(showShop || showBackgroundShop || showCoinRewards)
+      report("shop_opened",{item:showShop?"character":showBackgroundShop?"background":"coins"});
+  },[showShop,showBackgroundShop,showCoinRewards]);
+  useEffect(()=>{if(showBadges)report("achievements_opened");},[showBadges]);
   const menuAnchor=useRef(null);
   const [showMenu,setShowMenu]=useState(false);       // header overflow menu
   const [showSessions,setShowSessions]=useState(false); // my-sessions self-edit panel
@@ -9825,11 +9852,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const skinId=ownedSkins.includes(selectedSkinId)&&TREE_SKINS.some(skin=>skin.id===selectedSkinId&&skin.characterImage)?selectedSkinId:'lumora-scholar-'+next.model;
     const saved=await withTimeout(fbSavePrefs(user,{characterAvatar:next,activeSkin:skinId}),10000,'Saving your character is taking too long. Please try again.');
     if(!saved)throw new Error('Could not save your character. Please check your connection and try again.');
+    report("character_customised");
     setCharacterAvatar(next);setActiveSkin(skinId);lsSetR(LS_SKIN,skinId);lsSet('lumora_character_avatar_'+user,next);lsRemove('lumora_character_avatar_draft');setShowCharacterEditor(false);
   };
   const [profileSelection,setProfileSelection]=useState(null);
-  const openStudyProfile=useCallback((username,sharedStats=null,onGlobalBlock=null)=>{
-    setProfileSelection({username,sharedStats,onGlobalBlock});
+  const openStudyProfile=useCallback((username,sharedStats=null,safety=null)=>{
+    setProfileSelection({username,sharedStats,safety});
   },[]);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
@@ -9845,6 +9873,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setShowMenu(true);
   };
   const [needsOnboardingAge,setNeedsOnboardingAge]=useState(false);
+  useEffect(()=>{
+    if(onboardingReplayRef.current || !onboardingStep)return;
+    const screen={8:"age",9:"account",19:"apply",22:"import"}[onboardingStep];
+    if(!journeyEnabled || screen)analytics.step(onboardingStep,screen||"setup",journeyEnabled?"journey":"legacy");
+  },[onboardingStep]);
   const [privacyPrefs,setPrivacyPrefs]=useState({sharePresence:false});
   const [accountFromMenu,setAccountFromMenu]=useState(false);
   const [menuAccountExpanded,setMenuAccountExpanded]=useState(false);
@@ -9919,7 +9952,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         const age=onboardingStepRef.current===9?onboardingAgeDraft.current:null;
         if(!account.eligible&&age!==null){
           try{
-            await accountRequest(firebaseUser,"confirmAge",{age});
+            await accountRequest(firebaseUser,"confirmAge",ageConfirmation(age));
             account=await accountRequest(firebaseUser,"status");
           }catch(error){
             if(!active||revision!==authRevision||auth.currentUser?.uid!==firebaseUser.uid)return;
@@ -9946,7 +9979,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           lsSetR(LS_ONBOARDING_COMPLETE,"1");
           if(!onboardingReplayRef.current){
             const pending=pendingSetup(firebaseUser.uid);
-            setOnboardingStep(journeyEnabled && ([20,21,22].includes(pending.stage)||pending.answers) ? pending.stage||19 : 0);
+            setOnboardingStep(journeyEnabled && ([1,20,21,22].includes(pending.stage)||pending.answers) ? pending.stage||19 : 0);
           }
         }else{
           notifications.clearForAccount(null, true);
@@ -9954,7 +9987,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           setUser(null);
           setAccountHydrationError("");
           setRedirectSocialUser(firebaseUser);
-          if(journeyEnabled&&readSetup().step>=19)setOnboardingStep(9);
+          if(journeyEnabled&&onboardingStepRef.current!==0)setOnboardingStep(9);
           else if(!onboardingStepRef.current)setOnboardingStep(0);
         }
       }catch(error){
@@ -9987,7 +10020,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Match the document and status bar to the surface currently in view.
   useLayoutEffect(()=>{
     const accountSurface=!authReady||needsOnboardingAge||onboardingStep>=8||(!user&&!onboardingStep)||(!prefsReady&&!onboardingStep);
-    const pageBackground=needsOnboardingAge||onboardingStep===4||onboardingStep===8?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
+    const pageBackground=needsOnboardingAge||onboardingStep===4||(!journeyEnabled&&onboardingStep===8)?"#281a31":accountSurface||onboardingStep?"#faf7fc":shade(renderedBackgroundAppearance.baseColor,.68);
     document.documentElement.setAttribute("data-theme","light");
     document.documentElement.style.backgroundColor=pageBackground;
     document.body.style.backgroundColor=pageBackground;
@@ -10620,7 +10653,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     try{
       if(!nativeNotificationsAvailable&&"Notification" in window&&Notification.permission==="granted"){
-        new Notification("Lumora",{body:message});
+        new Notification("Lumora",{body:message}).onclick=()=>report("notification_opened");
       }
     }catch{}
     showToast(message,true);
@@ -10710,7 +10743,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               timerMode:"pomodoro",pomodoro:advanced.state,finalizing:true,finalFocusSeconds:secs,ownerUid:recoveryUid,endTs:recoveryEndTs,sessionStartTs:a.sessionStartTs||recoveryEndTs-secs*1000,
               sessionId:recoverySessionId,tabId:tabIdRef.current,hb:Date.now(),
             }))return;
-            const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
+            const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,recovered:true,
               sessionId:recoverySessionId,ownerUid:recoveryUid,startTs:a.sessionStartTs||recoveryEndTs-secs*1000,endTs:recoveryEndTs,
               goalSecs:advanced.state.focusLengthMinutes*60,mode:"timer",timerMode:"pomodoro",billingMode:sessionBillingMode.current,pauses:a.pauseCount||0,
               ...getCompletedCharacterStageMeta(a.skin,secs),
@@ -10779,7 +10812,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             sessionStartTs:a.sessionStartTs||recoveryEndTs-secs*1000,ownerUid:recoveryUid,finalizing:true,endTs:recoveryEndTs,
             sessionId:recoverySessionId,tabId:tabIdRef.current,hb:Date.now(),
           }))return;
-          const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,
+          const saveResult=await fbSaveSession(user,a.subject,secs,a.skin,{avatar:a.avatar,recovered:true,
             sessionId:recoverySessionId, ownerUid:recoveryUid,
             startTs:a.sessionStartTs||recoveryEndTs-secs*1000,
             endTs:recoveryEndTs,
@@ -10871,10 +10904,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       setPreviewBackgroundId(null);setShowShop(false);setShowBackgroundShop(false);
       setFirstStudyPlan(null);
       setElapsed(0);setPaused(false);studyBusyRef.current=true;setRunning(true);
+      studyEvent("study_session_started",{mode,timerMode:timerStyle,sessionId:id});
       soundEffects.play("studyStarted");
       try{
         if(!nativeNotificationsAvailable&&(mode==="timer"||timerStyle==="pomodoro")&&"Notification" in window&&Notification.permission==="default"){
-          Notification.requestPermission();
+          void Notification.requestPermission().then(permissionResult,()=>permissionResult("failed"));
         }
       }catch{}
     }catch(error){
@@ -10943,7 +10977,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setElapsed(trueElapsed);
     setRunning(false);setPaused(false);
     if(canSaveSession(creditedElapsed))finishSession(creditedElapsed,{timerMode:timerStyle,pomodoro:completedPomo||pomodoroRef.current,endTs:cappedEndTs});
-    else{void activeStudyStorage.clear(sessionOwnerRef.current,user,sessionIdRef.current,tabIdRef.current).catch(error=>console.error("Could not discard the local timer",error));sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
+    else{studyEvent("study_session_discarded",{mode,timerMode:timerStyle,secs:creditedElapsed,sessionId:sessionIdRef.current});void activeStudyStorage.clear(sessionOwnerRef.current,user,sessionIdRef.current,tabIdRef.current).catch(error=>console.error("Could not discard the local timer",error));sessionIdRef.current=null;sessionOwnerRef.current=null;sessionStartRef.current=null;activeTaskRef.current=null;setElapsed(0);showToast("Session not saved — at least 5 minutes of focus time is required");}
   };
 
   const showToast=(msg,allowDuringFocus=false)=>{
@@ -10972,15 +11006,28 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const uid=auth.currentUser?.uid;
     if(newProfileUid&&newProfileUid!==uid)return;
     const uname=canonUsername(u);
-    const attach=journeyEnabled&&newProfileUid&&onboardingStep===9&&readSetup().answers;
-    if(attach){
-      storePendingSetup(uid,{...readSetup(),stage:19});
-      if(readSetup(pendingKey(uid)).answers)lsRemove(draftKey);
+    let nextStep=0;
+    if(journeyEnabled&&uid&&!newProfileUid){
+      const pending=pendingSetup(uid);
+      nextStep=pending.stage || (pending.answers ? 19 : 0);
+    }
+    if(journeyEnabled&&newProfileUid){
+      const draft=readSetup();
+      if(draft.answers && [19,21].includes(draft.step)){
+        storePendingSetup(uid,{...draft,stage:19});
+        nextStep=19;
+      }else{
+        if(draft.answers && draft.step>=2 && draft.step<19)lsSet(accountDraftKey(uid),draft);
+        storePendingSetup(uid,{stage:1});
+        nextStep=1;
+      }
+      if(readSetup(pendingKey(uid)).stage)lsRemove(draftKey);
       bindJourney(uid);
     }
     if(newProfileUid){
       verifiedStudy.current={uid,username:uname};
-      if(!journeyEnabled)setNewProfileOfferUid(uid);
+      report("account_created",{},"account-created");
+      if(!journeyEnabled){analytics.complete();setNewProfileOfferUid(uid);}
       if(!journeyEnabled&&acceptedStudyPlan.current){
         setFirstStudyPlan(acceptedStudyPlan.current);
         setDuration(acceptedStudyPlan.current.firstMinutes*60);
@@ -11007,7 +11054,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setRedirectSocialUser(null);setRedirectAuthError("");
     lsSetR(LS_ONBOARDING_COMPLETE,"1");
     onboardingReplayRef.current=false;
-    setOnboardingStep(attach?19:0);
+    setOnboardingStep(nextStep);
     lsSetR(LS_USER,uname);setUser(uname);setAuthReady(true);
   };
 
@@ -11123,6 +11170,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const handleBuySkin=async(id)=>{
     const result=await fbPurchaseSkin(user,id);
+    report("shop_purchase",{item:"character",success:result.ok,character_index:TREE_SKINS.findIndex(s=>s.id===id)});
     if(typeof result.coinBalance==="number"){setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);}
     if(Array.isArray(result.ownedSkins)){setOwnedSkins(result.ownedSkins);lsSet("studygrove_owned_skins",result.ownedSkins);}
     if(!result.ok)return false;
@@ -11130,12 +11178,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     showToast("Character unlocked and equipped");
     return true;
   };
-  const handleEquipSkin=id=>{ if(!ownedSkins.includes(id))return; setActiveSkin(id); lsSetR(LS_SKIN,id); fbSavePrefs(user,{activeSkin:id}); };
+  const handleEquipSkin=id=>{ if(!ownedSkins.includes(id))return; report("character_selected",{character_index:TREE_SKINS.findIndex(s=>s.id===id)}); setActiveSkin(id); lsSetR(LS_SKIN,id); fbSavePrefs(user,{activeSkin:id}); };
   // Permanently upgrade a skin's enhancement tier. Tier lives per-skin on the
   // account, so every existing + future tree of that type renders upgraded.
   const handleEnhanceSkin=async(id)=>{
     const currentTier=enhancements[id]||0;
     const result=await fbUpgradeSkin(user,id,currentTier);
+    report("character_upgraded",{success:result.ok,character_index:TREE_SKINS.findIndex(s=>s.id===id)});
     if(typeof result.coinBalance==="number"){setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);}
     if(result.enhancements){setEnhancements(result.enhancements);lsSet("studygrove_enhancements",result.enhancements);}
     if(!result.ok)return false;
@@ -11152,8 +11201,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Console access needs both a named Lumora admin and roles/{uid}.admin=true.
   // The lightweight test grant is separate and can only update the two named
   // testing accounts' own authenticated preference document.
+  const appStoreRelease = import.meta.env.VITE_LUMORA_APP_STORE_RELEASE === "true";
   const isAdmin = isAdminConsoleUsername(user,ADMIN_USERS)&&adminRoleVerified;
-  const canAddTestCoins=adminRoleVerified&&TEST_COIN_USERS.includes(canonUsername(user));
+  const canAddTestCoins=!appStoreRelease&&adminRoleVerified&&TEST_COIN_USERS.includes(canonUsername(user));
   const addTestCoins=async()=>{
     const result=await fbGrantTestCoins(user,1000);
     if(!result.ok){showToast(result.reason==="forbidden"?"Test coins aren’t enabled for this account":"Couldn’t add test coins");return false;}
@@ -11177,6 +11227,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   };
   const handleBuyBackground=async id=>{
     const result=await fbPurchaseBackground(user,id);
+    report("shop_purchase",{item:"background",success:result.ok});
     if(typeof result.coinBalance==="number"){
       setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
     }
@@ -11218,6 +11269,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setBadges(result.badges);lsSet(LS_BADGES,result.badges);
     setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
     if(!result.newlyEarned.length)return;
+    for(const badge of result.newlyEarned)report("achievement_unlocked",{badge_index:BADGES.findIndex(b=>b.id===badge.id)});
     soundEffects.play('milestone');
     const first=result.newlyEarned[0];
     showToast(result.newlyEarned.length===1
@@ -11588,6 +11640,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
             setCoins(result.coinBalance);lsSet(LS_COINS,result.coinBalance);
             const fresh=await loadTodaySecs();
             if(!current())return;
+            if(!result.alreadySaved && fresh?.streak && fresh.streak!==streak)
+              report("streak_changed",{days:fresh.streak},"streak-"+fresh.streak);
             if(!result.alreadySaved&&!running&&!paused){
               const beforeHours=(history||[]).reduce((sum,row)=>sum+(Number(row.secs)||0),0)/3600;
               if(MILESTONE_STAGES.some(stage=>Number.isFinite(stage.max)&&beforeHours<stage.max&&beforeHours+entry.secs/3600>=stage.max))soundEffects.play("milestone");
@@ -11601,6 +11655,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           if(STUDY_SAVING_ENABLED&&remaining.some(row=>!row.error)){clearTimeout(retryTimer);retryTimer=setTimeout(resume,60000);}
         }
       }catch(error){
+        if(current())report("sync_failed",{source:"study"});
         if(current()&&[401,403,404].includes(error.status)){
           lsRemove(studyProfileKey(identity.uid));setOfflineStudy(false);setAuthReady(false);setAuthHydrationAttempt(n=>n+1);
         }else if(current()&&navigator.onLine){clearTimeout(retryTimer);retryTimer=setTimeout(resume,60000);}
@@ -11746,6 +11801,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     if (!ok) throw new Error("Could not save your study plan. Check your connection and retry.");
     setSubjects(nextSubjects);
     lsSet(LS_SUBJECTS, nextSubjects);
+    report("character_selected",{character_index:TREE_SKINS.findIndex(s=>s.id===skin)});
     setCharacterAvatar(avatar);
     setActiveSkin(skin);
     lsSetR(LS_SKIN, skin);
@@ -11754,7 +11810,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       handleExitOnboarding();
       return;
     }
-    // 22 is a private import decision between plan saving and Premium.
+    lsRemove(accountDraftKey(setupUid));
+    // 22 preserves a saved session from an earlier on-device setup.
     const stage = state.entry ? 22 : 20;
     storePendingSetup(setupUid, { stage, ...(state.entry ? { entry: state.entry } : {}) });
     setOnboardingStep(stage);
@@ -11783,6 +11840,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       showFinish();
       return;
     }
+    analytics.step(20,"offer");
     track("stage", 20);
     track("paywall");
   }, [
@@ -11861,22 +11919,26 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!authReady)return <LoadingBrand message="Opening Lumora"/>;
 
   const replayingOnboarding=Boolean(user&&onboardingReplayRef.current);
-  if (journeyEnabled && onboardingStep === 1)
+  if (journeyEnabled && onboardingStep === 1 && !redirectSocialUser && !accountHydrationError) {
+    if (user && !prefsReady) return <LoadingBrand message="Loading your saved workspace"/>;
     return (
       <>
         <style>{APP_CSS}</style>
         <Journey
+          key={user ? setupUid : "welcome"}
+          uid={user ? setupUid : undefined}
           still={onboardingMotionDisabled}
           defaults={DEFAULT_SUBJECTS}
           replay={replayingOnboarding}
           initial={{ ...weeklyPlan, subjects, model: characterAvatar.model }}
           onExit={handleExitOnboarding}
-          onApply={(state) => applySetup(state, true)}
+          onApply={(state) => applySetup(state, replayingOnboarding)}
           onAccount={() => setOnboardingStep(8)}
-          onSignIn={() => setOnboardingStep(0)}
+          onSignIn={() => {analytics.exit();setOnboardingStep(0);}}
         />
       </>
     );
+  }
   if (journeyEnabled && onboardingStep >= 19) {
     if (setupError)
       return (
@@ -11977,14 +12039,14 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       />
     );
   }
-  const onboardingSteps=journeyEnabled?Array.from({length:21},(_,i)=>i+1):replayingOnboarding?[1,2,4,6,7]:[1,2,4,6,7,8,9];
-  const onboardingPosition=journeyEnabled?19:onboardingSteps.indexOf(onboardingStep)+1;
+  const onboardingSteps=replayingOnboarding?[1,2,4,6,7]:[1,2,4,6,7,8,9];
+  const onboardingPosition=onboardingSteps.indexOf(onboardingStep)+1;
   const showingRuler=onboardingStep===4||onboardingStep===8;
-  if(onboardingStep)return (
+  if(onboardingStep&&!accountHydrationError)return (
     <>
       {signOutConfirmation}
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={replayingOnboarding} data-account={onboardingStep===9&&!user} data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
+      {!journeyEnabled&&<div className="lm-onboarding-top" data-motion={onboardingMotionDisabled?"off":"on"} data-replay={replayingOnboarding} data-account={onboardingStep===9&&!user} data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
         {user&&onboardingReplayRef.current&&<button type="button" onClick={handleExitOnboarding}
           style={{justifySelf:"end",minHeight:44,padding:"8px 14px",border:0,background:"transparent",color:"#5B1B6B",fontSize:14,fontWeight:700,cursor:"pointer"}}>
           Exit onboarding
@@ -11992,13 +12054,13 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         <div className="lm-onboarding-progress" role="progressbar" aria-label="Onboarding progress"
           aria-valuemin={0} aria-valuemax={onboardingSteps.length} aria-valuenow={onboardingPosition}
           aria-valuetext={`Step ${onboardingPosition} of ${onboardingSteps.length}`}>
-          {onboardingSteps.map(step=><span key={step} data-complete={journeyEnabled?step<=19:step<=onboardingStep}/>)}
+          {onboardingSteps.map(step=><span key={step} data-complete={step<=onboardingStep}/>)}
         </div>
-      </div>
+      </div>}
       <div className="lumora-onboarding-stage" data-study-setup={onboardingStep<8} data-ruler={showingRuler}>
       <div ref={onboardingMotion.ref} key={onboardingStep} className="lumora-onboarding-slide" data-motion={onboardingMotionDisabled?"off":"on"}>
         {onboardingStep===1
-        ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>setOnboardingStep(0)}/>
+        ? <OnboardingWelcome onNext={()=>navigateOnboarding(2)} onSignIn={onboardingReplayRef.current?undefined:()=>{analytics.exit();setOnboardingStep(0);}}/>
         : onboardingStep===2
         ? <StudyObstacle initialValue={onboardingAnswers.obstacle} onBack={()=>navigateOnboarding(1)} onNext={obstacle=>{
             setOnboardingAnswers(current=>({...current,obstacle}));
@@ -12031,8 +12093,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               navigateOnboarding(8);
             }}/>
         : onboardingStep===8
-        ? <OnboardingAgeStep initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(journeyEnabled?1:7)}
-            onContinue={age=>{onboardingAgeDraft.current=age;navigateOnboarding(9);}}
+        ? <OnboardingAgeStep studySetup={journeyEnabled} initialAge={onboardingAgeDraft.current} onBack={()=>navigateOnboarding(journeyEnabled?1:7)}
+            onContinue={age=>{if(age<18)withdrawWelcomeConsent();onboardingAgeDraft.current=age;navigateOnboarding(9);}}
             motionDisabled={onboardingMotionDisabled}/>
         : <LoginScreen flow={user?"link":"create"} onLogin={handleLogin} initialSocialUser={redirectSocialUser} initialError={redirectAuthError} onBack={()=>navigateOnboarding(8)}
             onDone={async()=>{
@@ -12134,9 +12196,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         owner={canonUsername(profileSelection.username)===canonUsername(user)}
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
-        safetyActions={profileSelection.onGlobalBlock&&profileSelection.username!==user&&
-          <UserSafety username={profileSelection.username} source="global"
-            onBlock={()=>{profileSelection.onGlobalBlock();setProfileSelection(null);}}/>}
+        safetyActions={profileSelection.safety&&canonUsername(profileSelection.username)!==canonUsername(user)&&
+          <UserSafety username={profileSelection.username} source={profileSelection.safety.source}
+            groupId={profileSelection.safety.groupId}
+            onBlock={()=>{setProfileSelection(null);profileSelection.safety.onBlock?.();}}/>}
         onClose={()=>setProfileSelection(null)}
       />}
       {showSessions&&<MySessionsPanel user={user} history={history} queueRows={queueRows} subjects={subjects} onEdit={handleSessionEdited}
@@ -12154,7 +12217,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED}
         onClose={()=>{setShowFeedback(false);accountSectionOrigin.current=false;}}
         onBack={()=>{setShowFeedback(false);if(accountSectionOrigin.current){accountSectionOrigin.current=false;setShowAccount(true);}else returnToAccountMenu("lumora-menu-feedback");}}/>}
-      {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
+      {showPrivacyData&&<PrivacyDataPanel adsEnabled={monetization.adsPrivacyAvailable} sharePresence={privacyPrefs.sharePresence}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
           if(!sharePresence)setPrivacyPrefs({sharePresence:false});

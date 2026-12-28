@@ -1,9 +1,10 @@
+import { config } from './analytics.js';
 import { Capacitor } from '@capacitor/core';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase.js';
 
 const key = 'lumora.journey.v2';
-const enabled = import.meta.env.VITE_LUMORA_FUNNEL === 'true';
+const enabled = import.meta.env.VITE_LUMORA_APP_STORE_RELEASE !== 'true' && !config && import.meta.env.VITE_LUMORA_FUNNEL === 'true';
 const read = () => JSON.parse(localStorage.getItem(key) || 'null');
 export function clearJourney() {
   try {

@@ -117,3 +117,26 @@
 
 .lumora-deletion-help p, .lumora-deletion-browser p { margin: 4px 0 0; font-size: .875rem; }
 .lumora-deletion-card .lumora-deletion-footer { margin: 16px 0 0; font-size: .875rem; }
+
+.lumora-deletion-progress {
+  margin: 0 0 14px;
+  border-block: 1px solid #e5dce8;
+}
+.lumora-deletion-progress > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 11px 0;
+  font-size: .875rem;
+  font-weight: 650;
+}
+.lumora-deletion-progress > div + div { border-top: 1px solid #e5dce8; }
+.lumora-deletion-progress dd {
+  margin: 0;
+  color: #602d75;
+}
+.lumora-deletion-progress dd[data-complete="true"] { color: #31513d; }
+.lumora-deletion-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.lumora-deletion-actions button { margin: 0; }

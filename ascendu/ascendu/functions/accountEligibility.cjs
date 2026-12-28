@@ -24,4 +24,14 @@ function eligibilityForAgeInput(input, now = new Date()) {
   };
 }
 
-module.exports = { isAgeEligible, isAdultForAdvertising, eligibilityForAgeInput };
+// Preserve verified legacy accounts. A missing adult flag cannot establish which
+// ad treatment applies, even if the account met the minimum study age.
+function advertisingAgeBand(account) {
+  if (account?.eligible !== true) return null;
+  if (account.adsAdultEligible === true) return 'adult';
+  if (account.adsAdultEligible === false && Number.isFinite(account.adsAgeCheckedAt) &&
+      account.adsAgeCheckedAt > 0) return 'teen';
+  return null;
+}
+
+module.exports = { advertisingAgeBand, isAgeEligible, isAdultForAdvertising, eligibilityForAgeInput };

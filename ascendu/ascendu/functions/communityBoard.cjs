@@ -195,7 +195,9 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
         if (!friend.exists && ![username, target].every(member => membersOf(group?.data()).includes(member))) {
           const fromGlobalBoard = source === "global" && sharesGlobalRanking((await tx.get(accounts.doc(targetUid))).data(), target);
           if (!fromGlobalBoard) throw new HttpsError("permission-denied", "This user is outside your study circle.");
-          await assertAccountActive(db, targetUid, tx);
+          if ((await tx.get(db.collection("accountDeletionLocks").doc(targetUid))).exists) {
+            throw new HttpsError("not-found", "That account is unavailable.");
+          }
         }
         if (action === "block") {
           tx.set(blockRef(db, username, target), { target, createdAt: Date.now() });

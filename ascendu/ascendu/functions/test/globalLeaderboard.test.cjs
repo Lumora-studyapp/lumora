@@ -50,6 +50,7 @@ function fixture(readPremium) {
       create: (ref, data) => { assert.ok(!documents.has(ref.path)); documents.set(ref.path, data); },
       set: (ref, data, options) => documents.set(ref.path, options?.merge ? {...documents.get(ref.path), ...data} : data),
       update: (ref, changes) => Object.assign(documents.get(ref.path), changes),
+      delete: ref => documents.delete(ref.path),
     }),
   };
   return { ...createLaunchAccess(db, readPremium), db, documents };
@@ -137,6 +138,11 @@ test("the account API lists groups, enforces private ranks, and preserves old fr
   const period = { groupId: "test-group", view: "weekly", weekKey: getStudyWeekKey() };
   assert.deepEqual((await call("viewer", "getLaunchGroupBoard", period)).rows.map(row => row.username), ["optin", "viewer"]);
   await assert.rejects(call("private", "getLaunchGroupBoard", period), { status: 403 });
+  const joinCode = "R3LEASE7";
+  Object.assign(documents.get("leaderboard_groups/test-group"), {owner:"viewer",inviteCode:joinCode});
+  documents.set("leaderboard_group_invites/" + joinCode, {kind:"code",groupId:"test-group"});
+  assert.equal((await call("private","updateLaunchGroup",{operation:"join",code:joinCode})).ok,true);
+  assert.equal((await call("private","getLaunchGroups")).groups[0].id,"test-group");
 
   const legacyCode = "0123456789ABCDEF0123";
   documents.get("launch_accounts/viewer").friendCode = legacyCode;
@@ -167,4 +173,35 @@ test("acceptance checks the Free cap for both participants and allows Premium be
     premium=true;
     assert.equal((await respond()).ok,true);
   }
+});
+
+test("group profile safety checks membership, while blocking removes an existing friend connection", async () => {
+  const service = fixture();
+  const {resolveAccount} = await import("../../server/account.js");
+  const pairId = "optin__viewer";
+  const {db, documents} = service;
+  const call = (uid, {action:operation,...data}) => resolveAccount(db, {uid}, {action:"launchUserSafety", operation, ...data});
+  await assert.rejects(call("viewer", {username:"private", groupId:"test-group", action:"report",reason:"other"}),
+    error => error.status === 403);
+  await assert.rejects(call("private", {username:"optin", groupId:"test-group", action:"report",reason:"other"}),
+    error => error.status === 403);
+  await call("viewer", {username:"optin", groupId:"test-group", action:"report",reason:"inappropriate"});
+  assert.ok([...documents.keys()].some(key => key.startsWith("launch_reports/")));
+  documents.set("friend_connections/" + pairId, {status:"accepted"});
+  await call("viewer", {username:"optin", groupId:"test-group", action:"block"});
+  assert.equal(documents.has("friend_connections/" + pairId),false);
+  assert.equal(documents.has("launch_blocks/viewer/blocked/optin"),true);
+  const {rows} = await service.getLaunchGlobalBoard.run(request({view:"weekly"}));
+  assert.deepEqual(rows, []);
+});
+
+test("global report checks opt-in and deletion even without a friendship", async () => {
+  const {resolveAccount} = await import("../../server/account.js");
+  const {db, documents} = fixture();
+  const report = username => resolveAccount(db,{uid:"viewer"},
+    {action:"launchUserSafety",operation:"report",source:"global",reason:"other",username});
+  assert.equal((await report("optin")).ok,true);
+  await assert.rejects(report("private"),error=>error.status===403);
+  await assert.rejects(report("deleting"),error=>error.status===404);
+  assert.equal([...documents.keys()].filter(key=>key.startsWith("launch_reports/")).length,1);
 });

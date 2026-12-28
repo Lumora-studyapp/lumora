@@ -2,7 +2,7 @@ import {useRef,useState} from "react";
 import "./swipeRuler.css";
 
 export default function SwipeRuler({
-  value, initialValue=value, min=0, max, step=1, label, valueText,
+  value, initialValue=value, min=0, max, step=1, label, valueText, describedBy,
   tickSpacing=22, labelTick, onChange, onStart, onTick, disabled=false, className="",
 }) {
   const input = useRef(null);
@@ -65,7 +65,7 @@ export default function SwipeRuler({
   return <div className={`lm-swipe-ruler ${className}`} data-dragging={dragPosition!==null} data-disabled={disabled}
     onPointerDown={begin} onPointerMove={move} onPointerUp={event=>release(event)}
     onPointerCancel={event=>release(event,true)} onLostPointerCapture={event=>release(event,true)}>
-    <input ref={input} type="range" aria-label={label} aria-valuetext={valueText}
+    <input ref={input} type="range" aria-label={label} aria-valuetext={valueText} aria-describedby={describedBy}
       min={min} max={max} step={step} value={selected} disabled={disabled}
       onKeyDown={event=>{
         onStart?.();

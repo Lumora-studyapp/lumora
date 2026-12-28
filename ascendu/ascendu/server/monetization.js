@@ -1,6 +1,6 @@
 import { createHash, randomBytes, verify } from 'node:crypto';
 import { AccountError, resolveAccount } from './account.js';
-import { isAdultForAdvertising } from '../functions/accountEligibility.cjs';
+import { isAdultForAdvertising, advertisingAgeBand } from '../functions/accountEligibility.cjs';
 
 import revenueCat from '../functions/revenueCat.cjs';
 
@@ -39,7 +39,8 @@ export async function resolveMonetization(db, identity, input, env = process.env
   if (input.action === 'status') {
     const state = await accountRef.get();
     const premium = await readPremium(uid, mode, env).catch(() => null);
-    return {ok:true, mode, premium, adult:state.get('adsAdultEligible') === true,
+    const ageBand = advertisingAgeBand(state.data());
+    return {ok:true, mode, premium, ageBand, adult:ageBand === 'adult',
       adsEnabled:adsEnabled(mode, env), purchasesEnabled:mode === 'test' ? env.LUMORA_ALLOW_TEST_MONETIZATION === 'true' : env.LUMORA_ENABLE_PRODUCTION_PAYMENTS === 'true'};
   }
   if (input.action === 'rewardStatus') {
@@ -59,7 +60,7 @@ export async function resolveMonetization(db, identity, input, env = process.env
   const claimRef = db.collection('monetizationRewardRequests').doc(claimId);
   return db.runTransaction(async tx => {
     const [state, lock] = await tx.getAll(accountRef, db.collection('accountDeletionLocks').doc(uid));
-    if (lock.exists || state.get('eligible') !== true || state.get('adsAdultEligible') !== true) throw new AccountError(403, 'Rewarded ads are unavailable for this account.');
+    if (lock.exists || !advertisingAgeBand(state.data())) throw new AccountError(403, 'Rewarded ads are unavailable for this account.');
     const previous = state.get('rewardAdLimit') || {};
     const day = dayKey(now);
     const count = previous.day === day ? previous.count || 0 : 0;
@@ -139,7 +140,7 @@ export async function creditVerifiedReward(db, event, env = process.env, now = D
       tx.get(db.collection('launch_accounts').doc(uid)), tx.get(db.collection('accountDeletionLocks').doc(uid)),
       tx.get(db.collection('usernames').where('uid','==',uid).limit(2)),
     ]);
-    if (lock.exists || account.get('eligible') !== true || account.get('adsAdultEligible') !== true || mapping.size !== 1) throw new AccountError(403, 'Account unavailable.');
+    if (lock.exists || !advertisingAgeBand(account.data()) || mapping.size !== 1) throw new AccountError(403, 'Account unavailable.');
     const prefsRef = db.collection('prefs').doc(mapping.docs[0].id);
     const prefs = await tx.get(prefsRef);
     if (prefs.get('ownerUid') && prefs.get('ownerUid') !== uid) throw new AccountError(403, 'Account mismatch.');

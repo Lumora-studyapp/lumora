@@ -117,18 +117,10 @@ workflows:
         script: |
           set -eu
           node scripts/check-ios-config.mjs
-          # Release builds use real Apple products; sandbox uses demo AdMob units.
-          export VITE_LUMORA_MONETIZATION_MODE="${VITE_LUMORA_MONETIZATION_MODE:-sandbox}"
-          if [ "$VITE_LUMORA_MONETIZATION_MODE" = test ]; then
-            echo "Use sandbox for signed TestFlight builds, or test for the simulator workflow."
-            exit 1
-          fi
+          export VITE_LUMORA_APP_STORE_RELEASE=false
+          export VITE_LUMORA_MONETIZATION_MODE=sandbox
           export VITE_LUMORA_REVENUECAT_TEST_KEY=""
-          if [ "$VITE_LUMORA_MONETIZATION_MODE" = sandbox ]; then
-            export LUMORA_IOS_ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
-          elif [ "$VITE_LUMORA_MONETIZATION_MODE" = production ]; then
-            export VITE_LUMORA_ENABLE_PRODUCTION_ADS="${VITE_LUMORA_ENABLE_PRODUCTION_ADS:-true}"
-          fi
+          export LUMORA_IOS_ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511
           npm ci
           npm run ios:configure -- --required
           npm run ios:monetization
@@ -145,6 +137,65 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
+
+  lumora-app-store-release:
+    name: Lumora App Store release candidate
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Lumora App Store Connect
+    environment:
+      groups:
+        - firebase
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lumorastudy.app
+      vars:
+        LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
+        LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE: LumoraLIVE
+        VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
+        VITE_LUMORA_LAUNCH_FUNCTIONS: "true"
+        VITE_LUMORA_SESSION_SAVING: "true"
+        VITE_FEEDBACK_ENABLED: "true"
+        VITE_LUMORA_REVENUECAT_IOS_KEY: appl_SBhTfwCFTfnkxjNSbspTRZcenID
+        LUMORA_IOS_ADMOB_APP_ID: ca-app-pub-6557740185513583~1936750119
+        VITE_LUMORA_ADMOB_IOS_APP_ID: ca-app-pub-6557740185513583~1936750119
+        VITE_LUMORA_ADMOB_IOS_REWARDED_ID: ca-app-pub-6557740185513583/2768284352
+        VITE_LUMORA_ADMOB_IOS_INTERSTITIAL_ID: ca-app-pub-6557740185513583/9714992770
+      node: 24
+      xcode: latest
+    scripts:
+      - name: Build and test App Store candidate
+        working_directory: ascendu/ascendu
+        script: |
+          set -eu
+          node scripts/check-ios-config.mjs
+          export VITE_LUMORA_APP_STORE_RELEASE=true
+          export VITE_LUMORA_MONETIZATION_MODE=production
+          export VITE_LUMORA_ENABLE_PRODUCTION_ADS=true
+          export VITE_LUMORA_ENABLE_PRODUCTION_PAYMENTS=true
+          node scripts/check-app-store-release.mjs
+          npm ci
+          npm run ios:configure -- --required
+          npm run ios:monetization
+          npm run ios:check
+          npm test
+          npm run build
+          npm run ios:sync
+          node scripts/check-ios-bundle.mjs ios/App/App/public
+      - name: Sign and verify Lumora and Live Activity
+        working_directory: ascendu/ascendu
+        script: |
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          sdk_major="${sdk_version%%.*}"
+          if [ "$sdk_major" -lt 26 ]; then
+            echo "The App Store release requires the iOS 26 SDK or later."
+            exit 1
+          fi
+          bash scripts/build-ios-archive.sh
+          node scripts/record-ios-privacy-inventory.mjs ios/App/build/ios/App.xcarchive > ios/App/build/ios/privacy-inventory.json
+    artifacts:
+      - ascendu/ascendu/ios/App/build/ios/ipa/*.ipa
+      - ascendu/ascendu/ios/App/build/ios/privacy-inventory.json
 
   lumora-android-preview:
     name: Lumora Android Test Build
