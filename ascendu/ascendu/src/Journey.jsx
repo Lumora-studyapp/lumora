@@ -1,10 +1,10 @@
+import { useRulerFeedback } from './rulerFeedback.js';
 import OnboardingProgress from './OnboardingProgress.jsx';
-import { AnalyticsConsent } from './AnalyticsConsent.jsx';
 import { analytics, permissionResult } from './analytics.js';
 import { useEffect, useRef, useState } from 'react';
 import { Haptics, NotificationType, ImpactStyle } from '@capacitor/haptics';
 import { CharacterFullBody, CharacterPortrait } from './CharacterAvatar.jsx';
-import { Goal, Days, Rain } from './PlanControls.jsx';
+import { Goal, Days } from './PlanControls.jsx';
 import { days, goalDuration, MAX_PLAN_FOCUS_MINUTES, projection, recommendations } from './weeklyPlan.js';
 import { nativeNotificationsAvailable, LocalNotifications } from './nativeNotifications.js';
 import { soundEffects } from './soundEffects.js';
@@ -12,6 +12,14 @@ import { track } from './journeyEvents.js';
 import './journey.css';
 
 export const draftKey = 'lumora.setup.v2';
+const signupDraftKey = 'lumora.signup-setup';
+export function readSignupSetup() {
+  try { return JSON.parse(sessionStorage.getItem(signupDraftKey)) || readSetup(); }
+  catch { return readSetup(); }
+}
+export function clearSignupSetup() {
+  try { sessionStorage.removeItem(signupDraftKey); } catch { /* Storage can be unavailable. */ }
+}
 export const accountDraftKey = (uid) => draftKey + '.' + uid;
 export const pendingKey = (uid) => 'lumora.setup.pending.' + uid;
 export function readSetup(key = draftKey) {
@@ -281,6 +289,7 @@ function AnalyticsPreview({ subjects, focus }) {
   );
 }
 function TimerPreview({ plan, update }) {
+  const feedback = useRulerFeedback();
   const [running, setRunning] = useState(false),
     [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -315,7 +324,6 @@ function TimerPreview({ plan, update }) {
           <button onClick={reset}>Reset</button>
         </div>
       </div>
-      <Rain playing={plan.rain && running} />
       <label>
         Focus · {plan.focus} min
         <input
@@ -323,7 +331,9 @@ function TimerPreview({ plan, update }) {
           min={5}
           max={Math.min(plan.daily, MAX_PLAN_FOCUS_MINUTES)}
           value={plan.focus}
+          onPointerDown={feedback.start} onKeyDown={feedback.start}
           onChange={(e) => {
+            feedback.tick();
             reset();
             update({ focus: +e.target.value });
           }}
@@ -336,7 +346,8 @@ function TimerPreview({ plan, update }) {
           min={1}
           max={60}
           value={plan.rest}
-          onChange={(e) => update({ rest: +e.target.value })}
+          onPointerDown={feedback.start} onKeyDown={feedback.start}
+          onChange={(e) => { feedback.tick(); update({ rest: +e.target.value }); }}
         />
       </label>
       <label>
@@ -345,10 +356,6 @@ function TimerPreview({ plan, update }) {
           <option>Study Corner</option>
           <option>Quiet plum</option>
         </select>
-      </label>
-      <label>
-        Rain during Focus
-        <input type="checkbox" checked={plan.rain} onChange={(e) => update({ rain: e.target.checked })} />
       </label>
     </>
   );
@@ -493,13 +500,13 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
       }
       return { step: 1, answers: { ...initial, subjects: [...subjects.values()] } };
     }
-    if (!uid) return { step: 1, answers: {} };
-    const saved = readSetup(accountDraftKey(uid));
+    const saved = uid ? readSetup(accountDraftKey(uid)) : readSignupSetup();
+    if (!uid && saved.step === 21 && saved.answers) return { ...saved, step: 19 };
     return Number.isInteger(saved.step) &&
       (saved.step >= 2 && saved.step <= 19) &&
       saved.answers
       ? { ...saved, step: [10, 11].includes(saved.step) && saved.scheduleFirst !== true ? 10 : saved.step }
-      : { step: 2, answers: {} };
+      : { step: uid ? 2 : 1, answers: {} };
   });
   const { step, answers: a } = state;
   const [error, setError] = useState(''),
@@ -512,19 +519,21 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
     set((old) => ({ ...old, step: next, back: next < old.step, answers: { ...old.answers, ...patch } }));
   }
   useEffect(() => {
-    if (uid && !replay) {
+    if (!replay && step > 1) {
       try {
-        localStorage.setItem(accountDraftKey(uid), JSON.stringify({ ...state, scheduleFirst: true }));
+        const draft = JSON.stringify({ ...state, scheduleFirst: true });
+        if (uid) localStorage.setItem(accountDraftKey(uid), draft);
+        else sessionStorage.setItem(signupDraftKey, draft);
       } catch {
         setError('Device storage is full. Free space to save your progress.');
       }
     }
-  }, [state, replay, uid]);
+  }, [state, step, replay, uid]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.closest('article')?.scrollTo(0, 0);
-    if (!replay) { analytics.step(step,'setup'); track('stage', step); }
-  }, [step, replay]);
+    if (uid && !replay) { analytics.step(step,'setup'); track('stage', step); }
+  }, [step, replay, uid]);
   const single = (items, key, values = items) => (
     <Choices
       items={items}
@@ -537,8 +546,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
   const auto = [3, 7, 8].includes(step);
   async function next() {
     if (busy) return;
-    if (!uid && !replay) { onAccount(); return; }
-    if (step === 18 && nativeNotificationsAvailable) {
+    if (step === 18 && nativeNotificationsAvailable && uid) {
       setBusy(true);
       try {
         let { display } = await LocalNotifications.checkPermissions();
@@ -556,9 +564,12 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
     if (step === 19) {
       setBusy(true);
       try {
-        await onApply(state);
+        if (!uid && !replay) {
+          sessionStorage.setItem(signupDraftKey, JSON.stringify({ ...state, scheduleFirst: true }));
+          onAccount();
+        } else await onApply(state);
       } catch (e) {
-        setError(e.message);
+        setError(!uid && !replay ? 'Allow device storage to continue with your study plan.' : e.message);
       } finally {
         setBusy(false);
       }
@@ -577,10 +588,10 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
       }}
     >
       <div className="lm-journey-progress">
-        <OnboardingProgress step={step === 1 ? 1 : step + 2}/>
+        <OnboardingProgress step={step}/>
       </div>
       <header>
-        {(step > 2 || (step === 2 && replay)) && (
+        {(step > 2 || (step === 2 && (replay || !uid))) && (
           <button aria-label="Back" onClick={() => go(step - 1)} disabled={busy}>
             ‹
           </button>
@@ -614,7 +625,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
               : titles[step]}
         </h1>
         {step === 1 && <p>Make a plan, focus with friends and watch your companion grow.</p>}
-        {step === 1 && !replay && <AnalyticsConsent welcome/>}
+
         {step === 2 && (
           <>
             <input
@@ -725,9 +736,9 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
           <>
             <Mascot pose="point-no-background" />
             <p>
-              {nativeNotificationsAvailable
+              {nativeNotificationsAvailable && uid
                 ? 'Remind me at ' + plan.time + ' on study days.'
-                : 'Study reminders are available in the mobile app.'}
+                : nativeNotificationsAvailable ? 'You can enable reminders after signing up.' : 'Study reminders are available in the mobile app.'}
             </p>
           </>
         )}
@@ -761,17 +772,17 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
             {busy
               ? 'Saving…'
               : step === 1
-                ? replay ? 'Get started' : 'Create an account'
+                ? 'Get started'
                 : step === 19
                   ? replay
                     ? 'Apply my plan'
-                    : 'Save my plan'
-                  : step === 18 && nativeNotificationsAvailable
+                    : uid ? 'Save my plan' : 'Continue to account setup'
+                  : step === 18 && nativeNotificationsAvailable && uid
                     ? 'Enable reminders'
                     : 'Continue'}
           </button>
         )}
-        {step === 18 && nativeNotificationsAvailable && (
+        {step === 18 && nativeNotificationsAvailable && uid && (
           <button disabled={busy} onClick={() => go(19, { remind: false })}>
             Not now
           </button>

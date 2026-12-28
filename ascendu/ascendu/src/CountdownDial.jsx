@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { countdownMinuteLimit, MIN_SESSION_SECONDS } from './sessionDuration.js';
 import './countdownDial.css';
+import { useRulerFeedback } from './rulerFeedback.js';
 
 const MIN_MINUTES = MIN_SESSION_SECONDS / 60;
 const PIXELS_PER_MINUTE = 4;
 
-export default function CountdownDial({ duration, premium, format, disabled, onChange }) {
+export default function CountdownDial({ duration, premium, format, disabled, onChange, soundPreferences }) {
+  const feedback = useRulerFeedback(soundPreferences);
   const input = useRef(null);
   const scroller = useRef(null);
   const drag = useRef(null);
@@ -33,11 +35,14 @@ export default function CountdownDial({ duration, premium, format, disabled, onC
     if (next === lastValue.current) return;
     lastValue.current = next;
     onChange(next * 60);
+    feedback.tick();
   }
 
   function begin(event) {
     // Touch uses the browser's own scrolling and momentum.
-    if (disabled || event.pointerType === 'touch' || !event.isPrimary || event.button !== 0) return;
+    if (disabled || !event.isPrimary || event.button !== 0) return;
+    feedback.start();
+    if (event.pointerType === 'touch') return;
     input.current.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id: event.pointerId, x: event.clientX, left: scroller.current.scrollLeft };
@@ -56,7 +61,7 @@ export default function CountdownDial({ duration, premium, format, disabled, onC
   return <div className="lm-countdown-dial lm-countdown-ruler" data-disabled={!!disabled}>
     <input ref={input} type="range" min={MIN_MINUTES} max={max} step={1} value={minutes}
       disabled={disabled} aria-label="Countdown duration" aria-valuetext={minutes + ' minutes'}
-      onChange={event => onChange(Number(event.target.value) * 60)}/>
+      onKeyDown={feedback.start} onChange={event => {onChange(Number(event.target.value) * 60);feedback.tick();}}/>
     <span className="lumora-timer-value" aria-hidden="true">{format(minutes * 60)}</span>
     <div className="lm-countdown-scale">
       <div ref={scroller} className="lm-countdown-scroll" aria-hidden="true" onScroll={scroll}

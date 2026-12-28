@@ -1,11 +1,36 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {SOUND_STYLES} from './soundEffects.js';
+import {Capacitor, registerPlugin} from '@capacitor/core';
 
-export default function SoundPicker({label,value,disabled,onChange}) {
+const NativeMenu = registerPlugin('LumoraMenu');
+const hasNativePicker = Capacitor.getPlatform() === 'ios' &&
+  Capacitor.PluginHeaders?.some(plugin => plugin.name === 'LumoraMenu' &&
+    plugin.methods.some(method => method.name === 'chooseSound'));
+
+export default function SoundPicker({label,value,options,disabled,onChange}) {
   const [position,setPosition]=useState(null);
+  const choosing=useRef(false);
   const trigger=useRef(null),menu=useRef(null),anchor=useRef(null),id=useId();
   const close=(restore=false)=>{setPosition(null);if(restore)trigger.current?.focus({preventScroll:true});};
+  const choose=async ()=>{
+    if (!hasNativePicker) { open(); return; }
+    if (choosing.current) return;
+    choosing.current=true;
+    const rect=trigger.current.getBoundingClientRect();
+    try {
+      const {index,available}=await NativeMenu.chooseSound({
+        title:label, options:options.map(option=>option.label),
+        selected:options.findIndex(option=>option.id===value),
+        motionDisabled:document.documentElement.dataset.animationDisabled==="true",
+        x:rect.x,y:rect.y,width:rect.width,height:rect.height,
+      });
+      if (!trigger.current || trigger.current.disabled) return;
+      if (available===false) open();
+      else if (Number.isInteger(index) && options[index]) onChange(options[index].id);
+    } catch {
+      if (trigger.current && !trigger.current.disabled) open();
+    } finally { choosing.current=false; }
+  };
   const open=()=>{
     const rect=trigger.current.getBoundingClientRect(),computed=getComputedStyle(trigger.current);
     anchor.current=rect;
@@ -35,9 +60,9 @@ export default function SoundPicker({label,value,disabled,onChange}) {
   },[position]);
   useEffect(()=>{if(disabled)setPosition(null);},[disabled]);
   return <>
-    <button ref={trigger} className="lumora-sound-picker" type="button" disabled={disabled} aria-label={label+' sound style'} aria-haspopup="listbox" aria-expanded={!!position} aria-controls={position?id:undefined}
-      onClick={()=>position?close():open()} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();open();}}}>
-      {SOUND_STYLES.find(style=>style.id===value)?.label}<span aria-hidden="true" style={{transform:position?"rotate(180deg)":"none",transition:"transform .2s",fontSize:12}}>▾</span>
+    <button ref={trigger} className="lumora-sound-picker" type="button" disabled={disabled} aria-label={label+' options'} aria-haspopup={hasNativePicker&&!position?"dialog":"listbox"} aria-expanded={!!position} aria-controls={position?id:undefined}
+      onClick={()=>position?close():void choose()} onKeyDown={event=>{if(event.key==='ArrowDown'){event.preventDefault();void choose();}}}>
+      {options.find(style=>style.id===value)?.label}<span aria-hidden="true" style={{transform:position?"rotate(180deg)":"none",transition:"transform .2s",fontSize:12}}>▾</span>
     </button>
     {position&&createPortal(<div ref={menu} id={id} className="lumora-sound-options" style={position} role="listbox" aria-label={label+' sound choices'}
       onKeyDown={event=>{
@@ -46,7 +71,7 @@ export default function SoundPicker({label,value,disabled,onChange}) {
         if(next!==null){event.preventDefault();options[next]?.focus();}
         if(event.key==='Tab')close();
       }}>
-      {SOUND_STYLES.map(style=><button type="button" role="option" tabIndex={value===style.id?0:-1} key={style.id} aria-selected={value===style.id} onClick={()=>{onChange(style.id);close(true);}}>{style.label}{value===style.id&&<span aria-hidden="true">✓</span>}</button>)}
+      {options.map(style=><button type="button" role="option" tabIndex={value===style.id?0:-1} key={style.id} aria-selected={value===style.id} onClick={()=>{onChange(style.id);close(true);}}>{style.label}{value===style.id&&<span aria-hidden="true">✓</span>}</button>)}
     </div>,document.body)}
   </>;
 }

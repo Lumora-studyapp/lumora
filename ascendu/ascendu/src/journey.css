@@ -68,12 +68,8 @@
   cursor: pointer;
   font-weight: 650;
   transition:
-    transform 0.15s,
+    scale 100ms ease-out,
     background 0.16s;
-}
-.lm-journey button:active,
-.lm-week button:active {
-  transform: scale(0.976);
 }
 .lm-journey button:disabled,
 .lm-week button:disabled {
@@ -211,12 +207,8 @@ button.lm-signin {
   font-weight: 700;
   min-height: 55px;
   border: 0;
-  border-bottom: 3px solid #451755;
+  border-bottom: 0;
   border-radius: 15px;
-}
-.lm-journey button.lm-primary:active {
-  transform: translateY(2px);
-  border-bottom-color: transparent;
 }
 .lm-guide {
   display: block;
@@ -697,7 +689,7 @@ button.lm-signin {
 }
 .lumora-premium-overlay[data-entry='onboarding'] .lumora-premium-primary {
   background: #632477;
-  border-bottom: 3px solid #451755;
+  border-bottom: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
   .lm-board-message,

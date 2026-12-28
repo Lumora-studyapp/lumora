@@ -9,17 +9,85 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationContro
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "chooseWeeklyGoal", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "chooseWeeklyGoal", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "chooseSound", returnType: CAPPluginReturnPromise)
     ]
 
     private var overlay: UIViewController?
 
     private var goalCall: CAPPluginCall?
+    private var soundCall: CAPPluginCall?
+
+    @objc func chooseSound(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let parent = self.bridge?.viewController, let webView = self.bridge?.webView,
+                  parent.viewIfLoaded?.window != nil, parent.presentedViewController == nil,
+                  self.soundCall == nil, self.goalCall == nil,
+                  let title = call.getString("title"), !title.isEmpty, title.count <= 80,
+                  let options = call.getArray("options", String.self), (1...8).contains(options.count),
+                  options.allSatisfy({ !$0.isEmpty && $0.count <= 40 }),
+                  let selected = call.getInt("selected"), options.indices.contains(selected),
+                  let x = call.getDouble("x"), let y = call.getDouble("y"),
+                  let width = call.getDouble("width"), let height = call.getDouble("height"),
+                  [x, y, width, height].allSatisfy({ $0.isFinite }) else {
+                call.resolve(["available": false])
+                return
+            }
+
+            if #available(iOS 26.0, *) {
+                let picker = SoundGlassPicker(title: title, options: options, selected: selected,
+                                              motionDisabled: call.getBool("motionDisabled") ?? false) { [weak self] index in
+                    guard let self else { return }
+                    self.bridge?.viewController?.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) {
+                        self.finishSound(index)
+                    }
+                }
+                let host = UIHostingController(rootView: picker)
+                host.modalPresentationStyle = .overFullScreen
+                host.view.backgroundColor = .clear
+                host.view.accessibilityViewIsModal = true
+                self.soundCall = call
+                parent.present(host, animated: !UIAccessibility.isReduceMotionEnabled)
+                return
+            }
+
+            let sheet = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
+            for (index, option) in options.enumerated() {
+                let label = index == selected ? "\(option) (current)" : option
+                sheet.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+                    self?.finishSound(index)
+                })
+            }
+            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
+                self?.finishSound(nil)
+            })
+            if let popover = sheet.popoverPresentationController {
+                let bounds = parent.view.bounds
+                let anchor = webView.convert(CGRect(x: x, y: y, width: width, height: height), to: parent.view)
+                let visibleAnchor = anchor.intersection(bounds)
+                popover.sourceView = parent.view
+                popover.sourceRect = visibleAnchor.isEmpty
+                    ? CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+                    : visibleAnchor
+                popover.delegate = self
+            }
+            sheet.presentationController?.delegate = self
+            self.soundCall = call
+            parent.present(sheet, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+
+    private func finishSound(_ index: Int?) {
+        let call = soundCall
+        soundCall = nil
+        if let index { call?.resolve(["index": index]) }
+        else { call?.resolve() }
+    }
 
     @objc func chooseWeeklyGoal(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let parent = self.bridge?.viewController, parent.viewIfLoaded?.window != nil,
-                  parent.presentedViewController == nil, self.goalCall == nil,
+                  parent.presentedViewController == nil, self.goalCall == nil, self.soundCall == nil,
                   let current = call.getInt("hours"),
                   let options = call.getArray("options", Int.self), (1...8).contains(options.count),
                   options.allSatisfy({ (1...168).contains($0) }), options.contains(current) else {
@@ -51,10 +119,12 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationContro
 
     func popoverPresentationControllerDidDismissPopover(_ popoverPresentationController: UIPopoverPresentationController) {
         finishGoal(nil)
+        finishSound(nil)
     }
 
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         finishGoal(nil)
+        finishSound(nil)
     }
 
     private func finishGoal(_ hours: Int?) {
@@ -329,7 +399,7 @@ private final class MenuOverlay: UIViewController {
             Button { send(id) } label: {
                 content().frame(width: 44, height: 44).contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LumoraMenuPressStyle(motionDisabled: state.layout?.model.motionDisabled ?? false))
             .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityLabel(label)
             .accessibilityFocused($focusedID, equals: id)
@@ -366,7 +436,7 @@ private final class MenuOverlay: UIViewController {
                                     Spacer(minLength: 0)
                                 }.padding(8).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
 
                             ForEach(model.shortcuts) { row in menuRow(row) }
                             ForEach(model.sections) { section in
@@ -401,7 +471,7 @@ private final class MenuOverlay: UIViewController {
                                             }
                                             .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
                                     .accessibilityAddTraits(option.selected ? .isSelected : [])
                                 }
                             }
@@ -410,7 +480,7 @@ private final class MenuOverlay: UIViewController {
                                 Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
                         }.padding(.vertical, 8)
                     }
                 }
@@ -459,11 +529,83 @@ private final class MenuOverlay: UIViewController {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(LumoraMenuPressStyle(motionDisabled: state.layout?.model.motionDisabled ?? false))
             .disabled(row.disabled == true)
             .accessibilityAddTraits(row.selected == true ? .isSelected : [])
             .accessibilityValue(row.expanded.map { $0 ? "Expanded" : "Collapsed" } ?? "")
             .accessibilityFocused($focusedID, equals: row.id)
         }
+    }
+}
+
+
+private struct LumoraMenuPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var motionDisabled = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion && !motionDisabled ? 0.97 : 1)
+            .animation(reduceMotion || motionDisabled ? nil : .easeOut(duration: 0.1),
+                       value: configuration.isPressed)
+    }
+}
+
+@available(iOS 26.0, *)
+private struct SoundGlassPicker: View {
+    let title: String
+    let options: [String]
+    let selected: Int
+    let motionDisabled: Bool
+    let finish: (Int?) -> Void
+    @State private var isClosing = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.22).ignoresSafeArea()
+                .onTapGesture { close(nil) }
+                .accessibilityHidden(true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 12)
+                    ForEach(options.indices, id: \.self) { index in
+                        Button { close(index) } label: {
+                            HStack {
+                                Text(options[index])
+                                Spacer()
+                                if index == selected {
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(LumoraMenuPressStyle(motionDisabled: motionDisabled))
+                        .accessibilityAddTraits(index == selected ? .isSelected : [])
+                    }
+                    Button("Cancel") { close(nil) }
+                        .buttonStyle(LumoraMenuPressStyle(motionDisabled: motionDisabled))
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 12)
+                }
+                .padding(12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxWidth: 400, maxHeight: CGFloat(105 + options.count * 48))
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .padding(16)
+            .accessibilityAction(.escape) { close(nil) }
+        }
+    }
+
+    private func close(_ index: Int?) {
+        guard !isClosing else { return }
+        isClosing = true
+        finish(index)
     }
 }

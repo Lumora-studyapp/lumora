@@ -57,7 +57,6 @@ export function StudyObstacle({initialValue,onBack,onNext}) {
 
 export function StudyTime({answers,onBack,onNext,soundPreferences}) {
   const [minutes,setMinutes]=useState(()=>getWeeklyMinutes(answers));
-  const sound=useRulerSound(soundPreferences);
   const maximum=getWeeklyMinutes(answers)>240?2400:240;
   const hours=minutes/60;
   return <main className="lm-age-screen" aria-labelledby="lm-weekly-time-title">
@@ -73,7 +72,7 @@ export function StudyTime({answers,onBack,onNext,soundPreferences}) {
         </div>
         <SwipeRuler className="lm-age-ruler" min={15} max={maximum} step={15}
           value={minutes} label="Weekly study time" valueText={`${clockTime(minutes)} per week`} onChange={setMinutes}
-          onStart={sound.unlock} onTick={sound.tick}
+          soundPreferences={soundPreferences}
           labelTick={tick=>tick===15||tick%60===0||tick===maximum ? `${tick/60} h` : null}/>
       </div>
       <div className="lm-age-note"><p>Swipe or tap the ruler to adjust.</p></div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { days, defaultPlan, goalDuration, MAX_DAILY_GOAL_MINUTES, MAX_PLAN_FOCUS_MINUTES, nextBlock, planProgress, validPlan } from './weeklyPlan.js';
 import { nativeNotificationsAvailable } from './nativeNotifications.js';
 import SwipeRuler from './SwipeRuler.jsx';
-import { createSoundEffects } from './soundEffects.js';
+import { useRulerFeedback } from './rulerFeedback.js';
 import { countdownMinuteLimit } from './sessionDuration.js';
 
 export function Days({ selected, change }) {
@@ -33,8 +33,6 @@ export function Days({ selected, change }) {
   );
 }
 export function Goal({ value, change }) {
-  const [sounds] = useState(createSoundEffects);
-  useEffect(() => () => sounds.close(), [sounds]);
 
   return (
     <div className="lm-goal">
@@ -48,15 +46,14 @@ export function Goal({ value, change }) {
         label="Minutes per study day"
         valueText={goalDuration(value)}
         onChange={change}
-        onStart={sounds.unlock}
-        onTick={sounds.tick}
         labelTick={(n) => n % 30 === 0 || n === 5 ? goalDuration(n) : null}
       />
       <div className="lm-ruler-limits" aria-hidden="true"><span>5 min</span><span>10 hr</span></div>
     </div>
   );
 }
-export function CountdownSlider({ duration, onChange, premium = false }) {
+export function CountdownSlider({ duration, onChange, soundPreferences, premium = false }) {
+  const feedback = useRulerFeedback(soundPreferences);
   const max = countdownMinuteLimit(premium, duration);
   const minutes = Math.min(max, Math.max(5, Math.round(duration / 60)));
   return (
@@ -74,7 +71,8 @@ export function CountdownSlider({ duration, onChange, premium = false }) {
         step={1}
         value={minutes}
         aria-valuetext={minutes + ' minutes'}
-        onChange={(e) => onChange(+e.target.value * 60)}
+        onPointerDown={feedback.start} onKeyDown={feedback.start}
+        onChange={(e) => { onChange(+e.target.value * 60); feedback.tick(); }}
       />
       <div>
         <span>5 min</span>
@@ -209,14 +207,6 @@ export function WeeklyPlan({ plan, subjects, history, queue, onSave, onFocus, re
               {s.label}
             </label>
           ))}
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.rain}
-              onChange={(e) => update({ rain: e.target.checked })}
-            />
-            Rain during Focus
-          </label>
           <label>
             Scene{' '}
             <select value={draft.scene} onChange={(e) => update({ scene: e.target.value })}>
