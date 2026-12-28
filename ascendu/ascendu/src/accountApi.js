@@ -1,4 +1,5 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { publicOrigin } from './publicOrigin.js';
 
 export async function accountRequest(user, action, data = {}, endpoint = 'account') {
   if (!user) throw new Error('Sign in to continue.');
@@ -10,10 +11,12 @@ export async function accountRequest(user, action, data = {}, endpoint = 'accoun
   let status;
   if (Capacitor.isNativePlatform()) {
     // Bundled pages run on capacitor://localhost. Only send ID tokens to our account API.
+    const origin = publicOrigin(true);
+    if (!origin) throw new Error('This app build has an invalid Lumora service address.');
     const response = await CapacitorHttp.post({
-      url: 'https://lumora-one.vercel.app/api/' + endpoint,
+      url: origin + '/api/' + endpoint,
       headers, data: payload, connectTimeout: 10000, readTimeout: 20000,
-      disableRedirects: true,
+      disableRedirects: true, responseType: 'json',
     }).catch(cause => { throw Object.assign(new Error("Could not reach Lumora.", {cause}), {transportFailure:true}); });
     status = response.status;
     result = response.data;

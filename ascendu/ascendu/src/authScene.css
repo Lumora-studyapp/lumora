@@ -1,3 +1,19 @@
+/* Match the page backing exposed by WebKit during keyboard transitions. */
+:root {
+  --lm-auth-signin-ground: #12151e;
+  --lm-auth-signup-ground: #201910;
+}
+html:has(.lm-auth-scene:not([data-intent="signup"]):not([hidden] *)),
+body:has(.lm-auth-scene:not([data-intent="signup"]):not([hidden] *)) {
+  background-color: var(--lm-auth-signin-ground) !important;
+  color-scheme: dark;
+}
+html:has(.lm-auth-scene[data-intent="signup"]:not([hidden] *)),
+body:has(.lm-auth-scene[data-intent="signup"]:not([hidden] *)) {
+  background-color: var(--lm-auth-signup-ground) !important;
+  color-scheme: dark;
+}
+
 .lm-auth-scene > .lm-onboarding-progress {
   align-self: center;
   width: min(100%, 390px);
@@ -12,7 +28,7 @@
 .lm-auth-scene {
   --lm-auth-ink: #fff8ee;
   --lm-auth-muted: #e6ded1;
-  --lm-auth-ground: #12151e;
+  --lm-auth-ground: var(--lm-auth-signin-ground);
   --lm-auth-accent: #c2dfd1;
   --lm-auth-image: url('/backgrounds/midnight-study-mobile.webp');
   position: relative;
@@ -28,7 +44,7 @@
 }
 
 .lm-auth-scene[data-intent='signup'] {
-  --lm-auth-ground: #201910;
+  --lm-auth-ground: var(--lm-auth-signup-ground);
   --lm-auth-accent: #f5cd9b;
   --lm-auth-image: url('/backgrounds/study-corner-mobile.webp');
 }
