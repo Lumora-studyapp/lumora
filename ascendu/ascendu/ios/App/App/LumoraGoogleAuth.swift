@@ -1,10 +1,20 @@
 import Capacitor
 import GoogleSignIn
 import UIKit
+import WebKit
 
 class LumoraViewController: CAPBridgeViewController {
+    private var pageBackgroundObservation: NSKeyValueObservation?
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        if let webView = bridge?.webView {
+            // Keep the native area exposed by keyboard resizing in the page theme.
+            pageBackgroundObservation = webView.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] webView, _ in
+                let color = webView.underPageBackgroundColor
+                self?.view.backgroundColor = color
+                webView.scrollView.backgroundColor = color
+            }
+        }
         bridge?.registerPluginInstance(LumoraStudyStore())
         bridge?.registerPluginInstance(LumoraGoogleAuth())
         bridge?.registerPluginInstance(LumoraAppleAuth())

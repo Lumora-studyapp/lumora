@@ -1,3 +1,4 @@
+import { publicOrigin } from './publicOrigin.js';
 import { analytics } from './analytics.js';
 import { clearStudy } from "./iosStudyStore.js";
 import { activeStudyKey, LEGACY_ACTIVE_STUDY_KEY } from "./activeStudyStorage.js";
@@ -22,14 +23,8 @@ export const isDeletionPage = ({ pathname, search }) =>
   /^\/delete-account\/?$/.test(pathname) || new URLSearchParams(search).get("delete-account") === "1";
 
 export function publicDeletionUrl() {
-  const configured = import.meta.env.VITE_LUMORA_PUBLIC_URL?.trim() || (isNativeApp() ? "https://lumora-one.vercel.app" : "");
-  if (!configured) return "";
-  try {
-    const origin = new URL(configured);
-    return origin.protocol === "https:" ? new URL("/delete-account", origin).href : "";
-  } catch {
-    return "";
-  }
+  const origin = publicOrigin(isNativeApp());
+  return origin ? new URL('/delete-account', origin).href : '';
 }
 
 export function readReceipt({ includeSaved = true } = {}) {
