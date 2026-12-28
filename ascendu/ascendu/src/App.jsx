@@ -22,7 +22,7 @@ import { DeleteAccountLink } from "./AccountDeletion.jsx";
 import { accountRequest } from "./accountApi.js";
 import { useMonetization } from "./useMonetization.js";
 import { customerHasPremium } from "./monetizationBilling.js";
-import PremiumPanel, {CoinRewardsPanel} from "./PremiumPanel.jsx";
+import PremiumPanel, {CoinRewardsPanel, adReportLink} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall, privacyPath } from "./LaunchSafety.jsx";
@@ -7220,7 +7220,7 @@ const announceStyles = {
   preview:{border:"1px solid #E3E9E1",borderRadius:11,background:"#FAFCF9",padding:11},
 };
 
-function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
+function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,adsEnabled}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
     <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim lm-settings-sheet" aria-labelledby="privacy-data-title">
       <div style={pd.header}>
@@ -7231,6 +7231,7 @@ function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange}){
         <h2 id="privacy-data-title" className="lm-account-title">Privacy and data</h2>
       </div>
       <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
+      {adsEnabled&&<a className="lm-account-row" href={adReportLink}>Report an inappropriate ad</a>}
       <iframe title="Lumora Privacy Policy" srcDoc={PRIVACY_POLICY_WITHOUT_BRANDING} className="sg-privacy-policy-frame" style={pd.policyFrame}/>
     </SlideOut>
   </div>;
@@ -9100,11 +9101,13 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
     <div className="lm-board-week-label"><strong>This week</strong><small>Resets Monday, 4 am Sydney time</small></div>
     {ranking&&!ranking.ok?<BoardError retryLabel="Retry rankings" onRetry={()=>setAttempt(value=>value+1)}>{ranking.error}</BoardError>:
       <LeaderboardRows entries={ranking?.rows||[]} currentUser={currentUser} subjects={[]} loading={!ranking}
-        periodLabel="This week" onOpenProfile={onOpenProfile}/>}
+        periodLabel="This week" onOpenProfile={(name,stats)=>onOpenProfile(name,stats,{
+          onBlock:()=>{onRetryNetwork();setAttempt(value=>value+1);}
+        })}/>}
     {!dialog&&status&&<p className="lm-board-message" role="status">{status}</p>}
     {network.friends.length>0?<ul className="lm-board-list lm-board-items" role="list" aria-label="Friends">
       {network.friends.map(friend=><li key={friend.id} className="lm-board-person">
-        <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username)}
+        <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username,null,{onBlock:()=>{onRetryNetwork();setAttempt(value=>value+1);}})}
           aria-label={"View "+friend.username+"'s study profile"}>
           <span className="lm-board-friend-avatar" aria-hidden="true">{friend.username.charAt(0).toUpperCase()}</span>
           <strong>{friend.username}</strong>
@@ -9263,7 +9266,11 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
       <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
       {result&&!result.ok?<BoardError onRetry={()=>setBoardRetry(value=>value+1)} retryLabel="Retry rankings">{result.error}</BoardError>:
         <LeaderboardRows entries={result?.rows||[]} currentUser={currentUser} subjects={subjects} loading={!result}
-          periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"} onOpenProfile={onOpenProfile}/>}
+          periodLabel={view==="allTime"?"All time":view==="past"?week.rangeLabel:"This week"}
+          onOpenProfile={(name,stats)=>onOpenProfile(name,stats,{groupId:active.id,onBlock:()=>{
+            void refresh(active.id);
+            setBoardRetry(value=>value+1);
+          }})}/>}
       {result?.ok&&view!=="allTime"&&<WeeklyGroupRewards key={boardKey} group={active} weeklyEntries={result.rows}
         rewardDate={week.weekStart} historical={view==="past"}/>}
     </>}
@@ -9392,7 +9399,7 @@ function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onO
     {loadError?<BoardError onRetry={reload} retryLabel="Retry rankings">{loadError}</BoardError>:
       <LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
         emptyBody={enrolled?"Complete a study session to appear here.":"Join the leaderboard and save a study session to appear here."}
-        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,reload)}/>}
+        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,{source:"global",onBlock:reload})}/>}
     {visible&&sharingOpen&&<BoardDialog title={enrolled?"Leaderboard sharing":"Join the leaderboard?"}
       onClose={()=>setSharingOpen(false)} busy={updating}>
       <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
@@ -9849,8 +9856,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setCharacterAvatar(next);setActiveSkin(skinId);lsSetR(LS_SKIN,skinId);lsSet('lumora_character_avatar_'+user,next);lsRemove('lumora_character_avatar_draft');setShowCharacterEditor(false);
   };
   const [profileSelection,setProfileSelection]=useState(null);
-  const openStudyProfile=useCallback((username,sharedStats=null,onGlobalBlock=null)=>{
-    setProfileSelection({username,sharedStats,onGlobalBlock});
+  const openStudyProfile=useCallback((username,sharedStats=null,safety=null)=>{
+    setProfileSelection({username,sharedStats,safety});
   },[]);
   const [showPrivacyData,setShowPrivacyData]=useState(false);
   const [showFeedback,setShowFeedback]=useState(false);
@@ -11182,8 +11189,9 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   // Console access needs both a named Lumora admin and roles/{uid}.admin=true.
   // The lightweight test grant is separate and can only update the two named
   // testing accounts' own authenticated preference document.
+  const appStoreRelease = import.meta.env.VITE_LUMORA_APP_STORE_RELEASE === "true";
   const isAdmin = isAdminConsoleUsername(user,ADMIN_USERS)&&adminRoleVerified;
-  const canAddTestCoins=adminRoleVerified&&TEST_COIN_USERS.includes(canonUsername(user));
+  const canAddTestCoins=!appStoreRelease&&adminRoleVerified&&TEST_COIN_USERS.includes(canonUsername(user));
   const addTestCoins=async()=>{
     const result=await fbGrantTestCoins(user,1000);
     if(!result.ok){showToast(result.reason==="forbidden"?"Test coins aren’t enabled for this account":"Couldn’t add test coins");return false;}
@@ -12171,9 +12179,10 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         owner={canonUsername(profileSelection.username)===canonUsername(user)}
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
-        safetyActions={profileSelection.onGlobalBlock&&profileSelection.username!==user&&
-          <UserSafety username={profileSelection.username} source="global"
-            onBlock={()=>{profileSelection.onGlobalBlock();setProfileSelection(null);}}/>}
+        safetyActions={profileSelection.safety&&canonUsername(profileSelection.username)!==canonUsername(user)&&
+          <UserSafety username={profileSelection.username} source={profileSelection.safety.source}
+            groupId={profileSelection.safety.groupId}
+            onBlock={()=>{setProfileSelection(null);profileSelection.safety.onBlock?.();}}/>}
         onClose={()=>setProfileSelection(null)}
       />}
       {showSessions&&<MySessionsPanel user={user} history={history} queueRows={queueRows} subjects={subjects} onEdit={handleSessionEdited}
@@ -12191,7 +12200,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       {showFeedback&&user&&<FeedbackPanel key={user} enabled={FEEDBACK_ENABLED}
         onClose={()=>{setShowFeedback(false);accountSectionOrigin.current=false;}}
         onBack={()=>{setShowFeedback(false);if(accountSectionOrigin.current){accountSectionOrigin.current=false;setShowAccount(true);}else returnToAccountMenu("lumora-menu-feedback");}}/>}
-      {showPrivacyData&&<PrivacyDataPanel sharePresence={privacyPrefs.sharePresence}
+      {showPrivacyData&&<PrivacyDataPanel adsEnabled={monetization.adsPrivacyAvailable} sharePresence={privacyPrefs.sharePresence}
         onPresenceChange={async sharePresence=>{
           const previous=privacyPrefs.sharePresence;
           if(!sharePresence)setPrivacyPrefs({sharePresence:false});

@@ -5,6 +5,8 @@ import SlideOut from './SlideOut.jsx';
 import {customerHasPremium} from './monetizationBilling.js';
 import './premium.css';
 
+export const adReportLink = 'mailto:lumora.studyapp@gmail.com?subject=Report%20an%20inappropriate%20Lumora%20ad&body=Please%20describe%20the%20ad%20and%20when%20it%20appeared.';
+
 export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding=false, lead}) {
   const [selected,setSelected] = useState(onboarding ? 'monthly' : 'yearly');
   const [action,setAction] = useState('');
@@ -173,7 +175,10 @@ export function CoinRewardsPanel({billing, coins, onClose}) {
         <div className="lumora-coin-rewards">
           {billing.adsAvailable ? <RewardOffer billing={billing}/> :
             <p className="lumora-premium-note">{billing.premium ? 'Your Premium account is ad-free.' : billing.loading ? 'Checking reward availability…' : 'Rewarded videos are currently unavailable for this account.'}</p>}
-          {billing.adsPrivacyAvailable&&<AdPrivacyButton billing={billing} disabled={billing.working}/>}
+          {billing.adsPrivacyAvailable&&<div className="lumora-premium-links">
+            <AdPrivacyButton billing={billing} disabled={billing.working}/>
+            <a className="lumora-premium-text" href={adReportLink}>Report an inappropriate ad</a>
+          </div>}
           {billing.working&&<p role="status" className="lumora-premium-note">Please wait…</p>}
           {billing.message&&<p role="status" className="lumora-premium-message">{billing.message}</p>}
         </div>

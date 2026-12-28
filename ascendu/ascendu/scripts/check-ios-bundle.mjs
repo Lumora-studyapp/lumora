@@ -11,6 +11,9 @@ assert(assets.some(asset => asset.endsWith('.js')), 'Bundled JavaScript entry is
 assert(index.includes('lumora-startup'), 'App is missing the Lumora startup shell');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'lumora-bundle-manifest.json'), 'utf8'));
 const chunks = Object.values(manifest);
+if (process.env.VITE_LUMORA_APP_STORE_RELEASE === 'true') {
+  assert(!Object.keys(manifest).some(key => key.includes('posthog-js')), 'App Store build must exclude the PostHog SDK.');
+}
 assert(chunks.some(chunk => chunk.isEntry && assets.includes('/' + chunk.file)), 'Packaged entry does not match the build manifest');
 assert(chunks.some(chunk => chunk.isDynamicEntry), 'Dynamically loaded app is missing from the build manifest');
 for (const chunk of chunks) {

@@ -4,7 +4,7 @@ import { AccountConfirmation, SignOutConfirmation } from "./AccountConfirmation.
 import { auth, isIOSWebView } from "./firebase.js";
 import { iosAppleSignInEnabled } from "./iosAppleAuth.js";
 import {
-  clearDeletionReceipt, deletionPath, finishLocalDeletion, getDeletionStatus, hasPrivacyRole, isNativeApp,
+  clearDeletionReceipt, deletionPath, finishLocalDeletion, getDeletionStatus, getDeletionProgress, hasPrivacyRole, isNativeApp,
   publicDeletionUrl, readPendingDeletion, readReceipt, receiptUrl, signInForDeletion, signInWithDeletionProvider,
   submitDeletion, submitVerifiedDeletion, verifyDeletionIdentity, watchDeletionLock,
 } from "./accountDeletion.js";
@@ -76,6 +76,7 @@ function errorMessage(error) {
 
 function Status({ receipt, onStart }) {
   const [status, setStatus] = useState("checking");
+  const [vendorStatus, setVendorStatus] = useState(null);
   const [check, setCheck] = useState(0);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -83,10 +84,13 @@ function Status({ receipt, onStart }) {
     let timer;
     async function refresh() {
       try {
-        const next = await getDeletionStatus(receipt);
+        const progress = await getDeletionProgress(receipt);
         if (!active) return;
-        setStatus(next);
-        if (next === "requested") timer = setTimeout(refresh, 15000);
+        setStatus(progress.status);
+        setVendorStatus(progress.vendorStatus ?? null);
+        if (progress.status === "requested" || progress.vendorStatus === "pending") {
+          timer = setTimeout(refresh, 15000);
+        }
       } catch {
         if (active) setStatus("error");
       }
@@ -98,7 +102,11 @@ function Status({ receipt, onStart }) {
   const message = {
     checking: "Checking your deletion request…",
     requested: "Requested. Lumora is removing your account and data. Save this private link to check again.",
-    completed: "Completed. Lumora has removed your account and associated data from its active services.",
+    completed: vendorStatus === "pending"
+      ? "Your account and active Lumora data have been removed. Service provider cleanup is still in progress."
+      : vendorStatus === "completed"
+        ? "Your account data and provider cleanup are complete. Transaction records may be retained where required."
+        : "Your account and active Lumora data have been removed. Contact support for the status of earlier provider cleanup.",
     unavailable: "This receipt is unavailable. It may have expired, or Lumora may not have received the request.",
     error: "Lumora could not check your receipt. Check your connection and try again.",
   }[status];

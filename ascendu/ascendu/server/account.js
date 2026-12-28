@@ -38,7 +38,8 @@ function resolveBoard(db, uid, action, data) {
   }
 
   const handler = createGlobalBoard(db, BoardError, identify)[action] ?? communityBoard.createCommunityBoard(db, BoardError, identify)[action];
-  return handler({ data });
+  const hasOperation = action === 'launchUserSafety' || action === 'updateLaunchGroup';
+  return handler({ data: hasOperation ? {...data, action:data.operation} : data });
 }
 
 export async function resolveAccount(db, identity, input) {

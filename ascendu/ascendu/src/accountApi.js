@@ -4,7 +4,8 @@ export async function accountRequest(user, action, data = {}, endpoint = 'accoun
   if (!user) throw new Error('Sign in to continue.');
   const token = await user.getIdToken();
   const headers = { Authorization: 'Bearer ' + token, 'Content-Type':'application/json' };
-  const payload = { ...data, action };
+  const { action:operation, ...properties } = data;
+  const payload = { ...properties, action, ...(operation !== undefined ? {operation} : {}) };
   let result;
   let status;
   if (Capacitor.isNativePlatform()) {

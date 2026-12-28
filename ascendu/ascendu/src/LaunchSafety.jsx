@@ -1,3 +1,4 @@
+import { MIN_STUDY_AGE_NOTICE, meetsStudyAge } from './studyAge.js';
 import { ageConfirmation } from './AnalyticsConsent.jsx';
 import { report } from './analytics.js';
 import { accountRequest } from "./accountApi.js";
@@ -55,6 +56,10 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
   async function submit(event) {
     event.preventDefault();
     if (age === null || submitting.current) return;
+    if (!meetsStudyAge(age)) {
+      setError(MIN_STUDY_AGE_NOTICE);
+      return;
+    }
     if (onContinue) { onContinue(age); return; }
     submitting.current = true;
     setBusy(true);
@@ -76,7 +81,7 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
       <header>
         {onBack&&<button type="button" className="lm-picker-back" onClick={onBack}>Back</button>}
         <h1 id="lumora-age-title">How old are you?</h1>
-        <p>Lumora uses your age to check eligibility and saves only the results.</p>
+        <p><strong>{MIN_STUDY_AGE_NOTICE}</strong> Lumora saves the eligibility result without keeping your age.</p>
       </header>
       <AgeRuler age={age} disabled={busy} onChange={next=>{setAge(next);setError("");}}
         onStart={()=>sounds.unlock()} onTick={()=>sounds.tick()}/>

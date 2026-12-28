@@ -1,9 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 
 export function analyticsConfig(env = {}) {
+  if (env.VITE_LUMORA_APP_STORE_RELEASE === 'true') return null;
   const environment = env.VITE_POSTHOG_ENV;
   if (!['production','development'].includes(environment)) return null;
-  if (environment === 'production' && (env.DEV || ['test','sandbox'].includes(env.VITE_LUMORA_MONETIZATION_MODE))) return null;
+  if (environment === 'production' && (env.VITE_LUMORA_ENABLE_POSTHOG_PRODUCTION !== 'true' || env.DEV || ['test','sandbox'].includes(env.VITE_LUMORA_MONETIZATION_MODE))) return null;
   const key = environment === 'production' ? env.VITE_POSTHOG_PROD_KEY : env.VITE_POSTHOG_DEV_KEY;
   const host = env.VITE_POSTHOG_HOST;
   if (!/^phc_[a-zA-Z0-9_-]+$/.test(key) || env.VITE_POSTHOG_PROD_KEY === env.VITE_POSTHOG_DEV_KEY ||
@@ -53,7 +54,9 @@ export function beforeSend(data) {
 }
 
 export function createAnalytics(config, {
-  load = () => import('posthog-js/dist/module.slim.no-external.js').then(m=>m.default),
+  load = import.meta.env?.VITE_LUMORA_APP_STORE_RELEASE === 'true'
+    ? undefined
+    : () => import('posthog-js/dist/module.slim.no-external.js').then(m=>m.default),
   platform = Capacitor.getPlatform(), online = () => globalThis.navigator?.onLine !== false,
   now = Date.now,
 } = {}) {

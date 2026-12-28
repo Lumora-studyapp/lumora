@@ -9,7 +9,7 @@ export default function AgeRuler({age,onChange,onStart,onTick,disabled}) {
       <span>years old</span>
     </div>
     <SwipeRuler className="lm-age-ruler" value={age} initialValue={startingAge} min={0} max={125}
-      label="Age" valueText={age===null ? "Choose an age. Starting at 25." : `${age} years old`}
+      label="Age" valueText={age===null ? "Choose an age." : `${age} years old`}
       labelTick={year=>year%5===0 ? year : null} disabled={disabled}
       onChange={onChange} onStart={onStart} onTick={onTick}/>
   </div>;

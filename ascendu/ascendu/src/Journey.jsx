@@ -1,3 +1,5 @@
+import { OnboardingAgeStep } from './LaunchSafety.jsx';
+import { readGuestAgeEligibility, rememberGuestAgeEligibility } from './studyAge.js';
 import { AnalyticsConsent } from './AnalyticsConsent.jsx';
 import { analytics, studyEvent, permissionResult } from './analytics.js';
 import { useEffect, useRef, useState } from 'react';
@@ -498,6 +500,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       ? { ...saved, step: [10, 11].includes(saved.step) && saved.scheduleFirst !== true ? 10 : saved.step }
       : { step: 1, answers: {} };
   });
+  const [guestAgeEligible, setGuestAgeEligible] = useState(() => readGuestAgeEligibility(window.localStorage));
   const { step, answers: a } = state;
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -520,8 +523,8 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.closest('article')?.scrollTo(0, 0);
-    if (!replay) { analytics.step(step,step===21?'guest':'setup'); track('stage', step); }
-  }, [step, replay]);
+    if (!replay && (step === 1 || guestAgeEligible)) { analytics.step(step,step===21?'guest':'setup'); track('stage', step); }
+  }, [step, replay, guestAgeEligible]);
   const single = (items, key, values = items) => (
     <Choices
       items={items}
@@ -579,6 +582,11 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       setError('Enable device storage to save your first session.');
     }
   };
+  if (!replay && step !== 1 && !guestAgeEligible) {
+    return <OnboardingAgeStep motionDisabled={still}
+      onBack={() => go(1)}
+      onContinue={age => setGuestAgeEligible(rememberGuestAgeEligibility(window.localStorage, age))}/>;
+  }
   if (step === 21) return <Guest state={state} still={still} onAccount={onAccount} />;
   const skip = [2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18].includes(step);
   return (
@@ -792,6 +800,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
         {error && <p role="alert">{error}</p>}
         {!auto && (
           <button
+            id={step===1 ? 'onboarding-next' : undefined}
             className="lm-primary"
             onClick={next}
             disabled={busy || (!plan.days.length && step === 10) || (step === 5 && !a.motivation)}

@@ -171,7 +171,7 @@ function fakeDb(initial) {
   }};
 }
 
-test('onboarding age is saved once and older or missing results never enable ads', async () => {
+test('verified teen age treatment is distinct from an unverified legacy account', async () => {
   const db = fakeDb({
     'launch_accounts/minor': {eligible:true, adsAdultEligible:false, adsAgeCheckedAt:1},
     'launch_accounts/legacy': {eligible:true},
@@ -184,6 +184,7 @@ test('onboarding age is saved once and older or missing results never enable ads
     const status = await resolveMonetization(db, {uid}, {action:'status', mode:'test'}, env, day, freeAccount);
     assert.equal(status.adsEnabled, true);
     assert.equal(status.adult, false);
+    assert.equal(status.ageBand, uid === "minor" ? "teen" : null);
     await resolveAccount(db, {uid}, adultBirthDate);
     await assert.rejects(resolveMonetization(db, {uid}, {
       action:'confirmAdvertisingAge', birthDate:adultBirthDate.birthDate,
@@ -246,7 +247,7 @@ test('a verified reward credits the protected wallet once and cannot be replayed
   assert.equal(db.records.get('prefs/learner').coins,125);
 });
 
-test('reward requests require a real eligible adult and are rate limited before any callback',async()=>{
+test('known teen and adult Free accounts can claim rewards, verified before credit',async()=>{
   const db=fakeDb({'launch_accounts/owner':{eligible:true,adsAdultEligible:true},'usernames/learner':{uid:'owner'}});
   const env={LUMORA_ENABLE_PRODUCTION_ADS:'true',LUMORA_ADMOB_IOS_REWARDED_UNIT_ID:unit};
   const input={action:'beginReward',mode:'production',platform:'ios',uid:'different-user'};
@@ -258,6 +259,13 @@ test('reward requests require a real eligible adult and are rate limited before 
   await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+1000,freeAccount),/limit/);
   db.records.set('launch_accounts/owner',{eligible:true,adsAdultEligible:false});
   await assert.rejects(()=>resolveMonetization(db,{uid:'owner'},input,env,day+600000,freeAccount),/unavailable/);
+  db.records.set('launch_accounts/owner',{eligible:true,adsAdultEligible:false,adsAgeCheckedAt:day});
+  const now=day+600000;
+  const teen=await resolveMonetization(db,{uid:'owner'},input,env,now,freeAccount);
+  const event={claimId:teen.claimId,transactionId:'teen-fixture',timestamp:now,rewardCoins:50,adUnit:unit};
+  assert.equal((await creditVerifiedReward(db,event,env,now)).credited,true);
+  assert.equal((await creditVerifiedReward(db,event,env,now)).duplicate,true);
+  assert.equal(db.records.get('prefs/learner').coins,50);
 });
 
 test('account status returns only the signed-in learner’s community settings when requested', async () => {

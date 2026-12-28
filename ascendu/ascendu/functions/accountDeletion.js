@@ -5,6 +5,7 @@ const { onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineString } = require("firebase-functions/params");
 const { cleanupPage } = require("./accountDeletionCleanup");
+const { hasAnalyticsIds } = require("./accountDeletionVendors.cjs");
 
 const storageBucketName = defineString("LUMORA_DELETION_STORAGE_BUCKET", {
   description: "Storage bucket configured as VITE_FIREBASE_STORAGE_BUCKET for this Lumora environment",
@@ -50,12 +51,15 @@ async function acceptRequest(db, auth, uid, receipt) {
     throw error;
   });
   return db.runTransaction(async tx => {
-    const [current, lock] = await Promise.all([tx.get(job), tx.get(deletionLock(db, uid))]);
+    const [current, lock, account] = await tx.getAll(job, deletionLock(db, uid), db.collection("launch_accounts").doc(uid));
     if (current.exists) return current.data().receipt;
     if (lock.exists) throw new HttpsError("failed-precondition", "This account already has a deletion request.");
     const requestedAt = Date.now();
-    tx.create(deletionLock(db, uid), { requestedAt });
-    tx.create(job, { receipt, requestedAt, retryAfter: requestedAt });
+    const analytics = account.get("analytics");
+    tx.create(deletionLock(db, uid), { requestedAt, vendorErasureTracked:hasAnalyticsIds(analytics) });
+    tx.create(job, { receipt, requestedAt, retryAfter: requestedAt,
+      ...(hasAnalyticsIds(analytics) ? {analytics} : {}),
+    });
     tx.create(db.collection("accountDeletionReceipts").doc(receiptKey(receipt)), { status: "requested" });
     return receipt;
   });
@@ -114,11 +118,24 @@ function createAccountDeletion(db, auth, storage) {
         throw new Error("Username mappings are still present");
       }
       const batch = db.batch();
-      batch.set(db.collection("accountDeletionReceipts").doc(receiptKey(lease.receipt)), {
-        status: "completed", expiresAt: Date.now() + 30 * DAY,
+      const receiptId = receiptKey(lease.receipt);
+      const postHog = hasAnalyticsIds(lease.analytics);
+      const revenueCat = process.env.FUNCTIONS_EMULATOR !== "true" || Boolean(process.env.LUMORA_REVENUECAT_PROJECT_ID);
+      const vendorPending = postHog || revenueCat;
+      batch.set(db.collection("accountDeletionReceipts").doc(receiptId), {
+        status: "completed", vendorStatus:vendorPending ? "pending" : "completed",
+        ...(!vendorPending ? {expiresAt:Date.now()+30*DAY} : {}),
       });
+      if (vendorPending) {
+        batch.create(db.collection("accountDeletionVendorJobs").doc(uid), {
+          receiptId, requestedAt:lease.requestedAt, retryAfter:Date.now(),
+          revenueCat:revenueCat ? "pending" : "complete",
+          postHog:postHog ? "pending" : "complete",
+          ...(postHog ? {analytics:lease.analytics} : {}),
+        });
+      }
       // Existing ID tokens can remain valid until expiry even after Auth deletion.
-      batch.set(deletionLock(db, uid), { expiresAt: Date.now() + DAY });
+      batch.set(deletionLock(db, uid), { expiresAt: Date.now() + DAY }, {merge:true});
       batch.delete(job);
       await batch.commit();
     } catch (error) {
@@ -153,7 +170,8 @@ function createAccountDeletion(db, auth, storage) {
       const receipt = request.data?.receipt;
       if (typeof receipt !== "string" || !RECEIPT.test(receipt)) return { status: "unavailable" };
       const entry = (await db.collection("accountDeletionReceipts").doc(receiptKey(receipt)).get()).data();
-      return { status: entry && (!entry.expiresAt || entry.expiresAt > Date.now()) ? entry.status : "unavailable" };
+      if (!entry || (entry.expiresAt && entry.expiresAt <= Date.now())) return {status:"unavailable"};
+      return {status:entry.status, ...(entry.vendorStatus ? {vendorStatus:entry.vendorStatus} : {})};
     }),
     startAccountDeletion: onDocumentCreated({
       document: "accountDeletionJobs/{uid}", retry: true, timeoutSeconds: WORKER_TIMEOUT,

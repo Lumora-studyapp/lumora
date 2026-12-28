@@ -190,9 +190,13 @@ export async function submitDeletion(user) {
   }
 }
 
+export async function getDeletionProgress(receipt) {
+  if (!validReceipt(receipt)) return {status:"unavailable"};
+  return (await callStatus({ receipt })).data;
+}
+
 export async function getDeletionStatus(receipt) {
-  if (!validReceipt(receipt)) return "unavailable";
-  return (await callStatus({ receipt })).data.status;
+  return (await getDeletionProgress(receipt)).status;
 }
 
 export async function hasPrivacyRole(uid) {

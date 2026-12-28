@@ -32,9 +32,10 @@ test('analytics is disabled without the correct project and disallows private ke
   assert.equal(analyticsConfig({...dev,VITE_POSTHOG_HOST:'https://example.org'}),null);
   assert.equal(analyticsConfig({...dev,VITE_POSTHOG_DEV_KEY:'phx_secret'}),null);
   assert.equal(analyticsConfig({...dev,VITE_POSTHOG_PROD_KEY:'phc_dev'}),null);
-  const prod={VITE_POSTHOG_HOST:'https://us.i.posthog.com',VITE_POSTHOG_ENV:'production',VITE_POSTHOG_PROD_KEY:'phc_prod'};
+  const prod={VITE_LUMORA_ENABLE_POSTHOG_PRODUCTION:'true',VITE_POSTHOG_HOST:'https://us.i.posthog.com',VITE_POSTHOG_ENV:'production',VITE_POSTHOG_PROD_KEY:'phc_prod'};
   assert.equal(analyticsConfig({...prod,DEV:true}),null);
   assert.equal(analyticsConfig(prod).key,'phc_prod');
+  assert.equal(analyticsConfig({...prod,VITE_LUMORA_ENABLE_POSTHOG_PRODUCTION:undefined}),null);
 });
 test('only allowlisted properties survive SDK enrichment',()=>{
   const result=beforeSend({event:'application_error',properties:{source:'render',mode:'secret',seconds:-1,uid:'secret',
@@ -100,7 +101,7 @@ test('RevenueCat requires a configured bearer, scopes consent and preserves UUID
   assert.equal(authorized('Bearer '+secret,secret),true);
   assert.equal(authorized('Bearer '+secret,'b'.repeat(48)),false);
   assert.equal(authorized('Bearer undefined'),false);
-  const env={POSTHOG_PROD_KEY:'phc_prod',POSTHOG_DEV_KEY:'phc_dev'};
+  const env={POSTHOG_ENABLE_PRODUCTION:'true',POSTHOG_PROD_KEY:'phc_prod',POSTHOG_DEV_KEY:'phc_dev'};
   const choice={enabled:true,updatedAt:100,id};
   const data={eligible:true,adsAdultEligible:true,analytics:{production:choice,development:choice}};
   const lock={exists:false};

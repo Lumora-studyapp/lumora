@@ -62,3 +62,27 @@ Auth, Firestore, Storage, and Functions emulators with project
 `LUMORA_TEST_FUNCTIONS_HOST` at their local endpoints and run
 `node --test functions/test/accountDeletion.emulator.cjs`. The test refuses
 non-loopback hosts.
+
+## Service provider cleanup
+
+After Firebase account cleanup, the private receipt can show outstanding provider
+erasure. `resumeAccountVendorErasure` retries RevenueCat and previously collected
+linked PostHog data independently. It checkpoints successful providers and only
+sets provider cleanup complete after their requests succeed. The receipt expires
+30 days after completion. Historical receipts without provider status retain a
+separate local-cleanup message.
+
+- Configure `LUMORA_REVENUECAT_PROJECT_ID` in the Functions environment. Bind
+  `LUMORA_REVENUECAT_ERASURE_KEY` through Secret Manager with customer deletion
+  access. The worker requests deletion of the production and test customer IDs
+  associated with the removed Firebase account. Keep the separate subscription
+  entitlement key scoped to entitlement reads.
+- Configure `POSTHOG_ERASURE_PROJECTS` through Secret Manager for any project that
+  previously collected identified data. Use an empty object only when there are
+  no such projects. Verify unlinked data expires under the actual provider
+  retention setting.
+- Test with disposable accounts in the service sandbox and verify erasure in
+  each provider. Set monitoring for repeated failures and requests pending for
+  six days. Support reviews stalled jobs and documents provider or tax retention.
+  Lumora deletion never cancels a subscription. The user can cancel through the
+  original store.

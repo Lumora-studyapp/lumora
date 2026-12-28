@@ -12,7 +12,7 @@ export function authorized(header,secret) {
 // PostHog deduplication. Never update premium access from analytics.
 export async function recordSubscription(event,db,env=process.env,send=fetch) {
   const sandbox=event?.environment==='SANDBOX';
-  if (!sandbox && event?.environment!=='PRODUCTION') return;
+  if (!sandbox && (event?.environment!=='PRODUCTION' || env.POSTHOG_ENABLE_PRODUCTION!=='true')) return;
   if (!Array.isArray(event.entitlement_ids) || !event.entitlement_ids.includes(revenueCat.PREMIUM_ENTITLEMENT)) return;
   const mapping={
     INITIAL_PURCHASE:event.period_type==='TRIAL'?'trial_started':'subscription_purchased',
