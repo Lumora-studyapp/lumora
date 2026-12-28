@@ -1,3 +1,5 @@
+import { AnalyticsConsent } from './AnalyticsConsent.jsx';
+import { analytics, studyEvent, permissionResult } from './analytics.js';
 import { useEffect, useRef, useState } from 'react';
 import { Haptics, NotificationType, ImpactStyle } from '@capacitor/haptics';
 import { CharacterFullBody, CharacterPortrait } from './CharacterAvatar.jsx';
@@ -518,7 +520,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     heading.current?.closest('article')?.scrollTo(0, 0);
-    if (!replay) track('stage', step);
+    if (!replay) { analytics.step(step,step===21?'guest':'setup'); track('stage', step); }
   }, [step, replay]);
   const single = (items, key, values = items) => (
     <Choices
@@ -537,8 +539,10 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
       try {
         let { display } = await LocalNotifications.checkPermissions();
         if (display.startsWith('prompt')) ({ display } = await LocalNotifications.requestPermissions());
+        permissionResult(display);
         go(19, { remind: display === 'granted' });
       } catch {
+        permissionResult('failed');
         setError('Could not enable reminders. You can continue with Not now.');
       } finally {
         setBusy(false);
@@ -632,6 +636,7 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
               : titles[step]}
         </h1>
         {step === 1 && <p>Make a plan, focus with friends and watch your companion grow.</p>}
+        {step === 1 && !replay && <AnalyticsConsent welcome/>}
         {step === 2 && (
           <>
             <input
@@ -818,6 +823,8 @@ export function Journey({ defaults, replay, initial, still, onExit, onSignIn, on
 export function Finish({ plan, subject, still, coins, imported, onStart, onExplore }) {
   useEffect(() => {
     if (!still) celebrate();
+    analytics.step(21,'finish');
+    analytics.complete();
     track('stage', 21);
     track('complete');
   }, []);
@@ -880,7 +887,7 @@ function Guest({ state, still, onAccount }) {
       timerMode: 'timer',
       skin: 'lumora-scholar-' + plan.model,
     };
-    if (save({ entry, clock: null })) track('saved');
+    if (save({ entry, clock: null })) { studyEvent('study_session_completed',{...entry,mode:'timer'}); track('saved'); }
   }
   useEffect(() => {
     if (!clock?.since) return;
@@ -932,20 +939,22 @@ function Guest({ state, still, onAccount }) {
               onClick={() => {
                 const t = Date.now();
                 setNow(t);
-                save({
+                const id=clock?.id || newId();
+                const saved=save({
                   clock: !clock
-                    ? { id: newId(), start: t, base: 0, since: t }
+                    ? { id, start: t, base: 0, since: t }
                     : clock.since
                       ? { ...clock, base: elapsed, since: null }
                       : { ...clock, since: t },
                 });
+                if(saved && !clock)studyEvent('study_session_started',{mode:'timer',sessionId:id});
               }}
             >
               {!clock ? 'Start countdown' : clock.since ? 'Pause' : 'Resume'}
             </button>
             {clock && elapsed < 300 && <p>Study for at least 5 minutes to save this session.</p>}
             {clock && (
-              <button onClick={elapsed >= 300 ? finish : () => save({ clock: null })}>
+              <button onClick={elapsed >= 300 ? finish : () => {if(save({clock:null}))studyEvent('study_session_discarded',{mode:'timer',sessionId:clock.id,secs:elapsed});}}>
                 {elapsed >= 300 ? 'End and save' : 'Discard short session'}
               </button>
             )}

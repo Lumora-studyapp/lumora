@@ -1,3 +1,4 @@
+import { report } from './analytics.js';
 import {track} from './journeyEvents.js';
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
@@ -181,22 +182,29 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
               return;
             }
             if (!canShow(uid)) return;
+            report('checkout_started',{plan:plan.id});
             const result = plan.option
               ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
               : await Purchases.purchasePackage({aPackage:plan.pkg});
+            if (active(uid)) report('checkout_result',{outcome:'received',plan:plan.id});
             if (active(uid) && refs.current.onboarding) pendingConversion.current = uid;
             safeSet(uid, {customerInfo:result.customerInfo});
             message = 'Purchase received. Checking premium access.';
           } else if (action === 'restore') {
+            report('restore_requested');
             const {customerInfo} = await Purchases.restorePurchases();
             safeSet(uid, {customerInfo});
             message = customerHasPremium(customerInfo) ? 'Purchase found. Checking premium access.' : 'No active subscription was found on this store account.';
           } else if (action === 'manage') {
             const {RevenueCatUI} = await import('@revenuecat/purchases-capacitor-ui');
             if (!canShow(uid)) return;
+            report('subscription_managed');
             await RevenueCatUI.presentCustomerCenter();
           }
-        } catch (error) { message = purchaseMessage(error, PURCHASES_ERROR_CODE); }
+        } catch (error) {
+          message = purchaseMessage(error, PURCHASES_ERROR_CODE);
+          if (active(uid) && isPurchase) report('checkout_result',{outcome:message==='Purchase cancelled.'?'cancelled':'failed'});
+        }
         const info = await Purchases.getCustomerInfo().catch(() => null);
         if (info) safeSet(uid, {customerInfo:info.customerInfo});
       });

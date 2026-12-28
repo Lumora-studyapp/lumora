@@ -1,3 +1,5 @@
+import { useAnalytics } from './AnalyticsConsent.jsx'
+import { report } from './analytics.js'
 import './emoji-font.css'
 import './mobile-layout.css'
 import React, { useEffect, useState } from 'react'
@@ -12,6 +14,7 @@ import privacyPolicy from './privacyPolicy.html?raw'
 import { CommunityRules } from './LaunchSafety.jsx'
 
 function LumoraRoot({ deletionOpen }) {
+  useAnalytics()
   const [weekRolloverToken, setWeekRolloverToken] = useState(() => getStudyWeekKey())
 
   useEffect(() => {
@@ -87,7 +90,7 @@ function Route() {
 class StartupBoundary extends React.Component {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch() { window.lumoraStartupFailed('render'); }
+  componentDidCatch() { report('application_error',{source:'render'}); window.lumoraStartupFailed('render'); }
   componentDidMount() { if (!this.state.failed) window.lumoraStartupReady(); }
   render() { return this.state.failed ? null : this.props.children; }
 }

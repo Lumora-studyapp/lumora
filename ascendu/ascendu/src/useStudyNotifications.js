@@ -1,3 +1,4 @@
+import { permissionResult, report } from './analytics.js';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   androidNotifications, LocalNotifications, NativeApp, nativeNotificationsAvailable, reconcileNotifications,
@@ -67,7 +68,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     const pending = tap.current;
     if (uid && ready && pending) {
       tap.current = null;
-      if (pending.owner === uid) latest.current.onOpen(pending.kind);
+      if (pending.owner === uid) {report('notification_opened');latest.current.onOpen(pending.kind);}
     }
   }, [uid, ready, preferencesByUser, revision, refresh]);
 
@@ -79,7 +80,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
       if (!extra?.owner || !['timer','daily','streak','exams','plans'].includes(extra.kind)) return;
       const current = latest.current;
       if (!current.ready || !current.uid) tap.current = extra;
-      else if (current.uid === extra.owner) current.onOpen(extra.kind);
+      else if (current.uid === extra.owner) {report('notification_opened');current.onOpen(extra.kind);}
     });
     return () => {
       for (const handle of [appHandle, actionHandle]) void handle.then(value => value.remove()).catch(() => {});
@@ -110,8 +111,9 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     const operation = (async () => {
       try {
         const {display} = await LocalNotifications.checkPermissions();
-        if (display === 'prompt' || display === 'prompt-with-rationale') await LocalNotifications.requestPermissions();
+        if (display === 'prompt' || display === 'prompt-with-rationale') permissionResult((await LocalNotifications.requestPermissions()).display);
       } catch {
+        permissionResult('failed');
         setStatus('Lumora couldn’t request notification access.');
       }
     })();

@@ -280,3 +280,23 @@ test('account status returns only the signed-in learner’s community settings w
   db.records.set('accountDeletionLocks/owner', {locked:true});
   await assert.rejects(resolveAccount(db, {uid:'owner'}, request), error => error.status === 403);
 });
+
+test('only adult accounts can consent, account IDs persist for erasure and cannot be supplied by clients',async()=>{
+  const db=fakeDb({});
+  const change=(uid,enabled)=>resolveAccount(db,{uid},{action:'analyticsConsent',environment:'production',enabled,id:'fake'});
+  for(const [uid,age] of [['child',15],['adult',19]]) {
+    await resolveAccount(db,{uid},{action:'confirmAge',age,analyticsOptIn:'production'});
+  }
+  await assert.rejects(change('child',true),e=>e.status===403);
+  assert.equal(db.records.get('launch_accounts/child').analytics,undefined);
+  const choice=()=>db.records.get('launch_accounts/adult').analytics.production;
+  const {id}=choice();
+  assert.match(id,/^lumora_[a-f0-9-]{36}$/);
+  await change('adult',false);
+  await resolveAccount(db,{uid:'adult'},{action:'confirmAge',age:20,analyticsOptIn:'production'});
+  assert.equal(choice().enabled,false);
+  assert.equal(choice().id,id);
+  await change('adult',true);
+  assert.equal(choice().enabled,true);
+  assert.equal(choice().id,id);
+});

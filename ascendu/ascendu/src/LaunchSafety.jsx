@@ -1,3 +1,5 @@
+import { ageConfirmation } from './AnalyticsConsent.jsx';
+import { report } from './analytics.js';
 import { accountRequest } from "./accountApi.js";
 import AgeRuler from "./AgeRuler.jsx";
 import { createSoundEffects } from "./soundEffects.js";
@@ -35,6 +37,8 @@ export async function launchCall(name, data = {}) {
     }
     return (await httpsCallable(functions, name)(data)).data;
   } catch (error) {
+    if(!['functions/invalid-argument','functions/failed-precondition','functions/permission-denied'].includes(error?.code) && !(error.status<500))
+      report('sync_failed',{source:accountBoardCalls.has(name)?'community':walletCallables.has(name)?'wallet':'study'});
     return { ok: false, code:error?.code, reason:error?.details?.reason, error: error?.code === "functions/internal" || !error?.message
       ? "Lumora couldn’t complete that request. Try again." : error.message };
   }
@@ -57,7 +61,7 @@ export function OnboardingAgeStep({ onVerified, onContinue, onBack, initialAge=n
     setError("");
     const owner = auth.currentUser;
     try {
-      await accountRequest(owner, "confirmAge", {age});
+      await accountRequest(owner, "confirmAge", ageConfirmation(age));
       if (auth.currentUser?.uid === owner?.uid) onVerified();
     } catch (failure) {
       if (auth.currentUser?.uid === owner?.uid) setError(failure.message);

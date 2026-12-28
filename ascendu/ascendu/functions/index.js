@@ -215,3 +215,14 @@ exports.purchaseWardrobe = onCall(async request => {
 exports.submitFeedback = onCall(require("./feedback.cjs").createSubmitFeedback({db, ErrorType: HttpsError, authorize: (request, tx) => launchIdentity(db, request, false, tx)}));
 
 Object.assign(exports, require("./journey").createJourney(db));
+
+// Retry independently of account deletion, including support-initiated deletions.
+const { onDocumentDeleted } = require('firebase-functions/v2/firestore');
+const { defineSecret } = require('firebase-functions/params');
+const analyticsProjects = defineSecret('POSTHOG_ERASURE_PROJECTS');
+exports.erasePostHogAccount = onDocumentDeleted({
+  document:'launch_accounts/{uid}', retry:true, secrets:[analyticsProjects],
+}, async event => {
+  const choices=event.data?.get('analytics');
+  if (choices) await require('./analyticsDeletion.cjs').eraseAnalytics(choices,JSON.parse(analyticsProjects.value()));
+});

@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import { report } from './analytics.js';
+import {useState,useEffect,useRef} from 'react';
 import DialogCloseButton from './DialogCloseButton.jsx';
 import SlideOut from './SlideOut.jsx';
 import {customerHasPremium} from './monetizationBilling.js';
@@ -27,7 +28,19 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
   const dismissDisabled = busy;
   const purchasing = action === 'purchase';
   const canBuy = activePlan && billing.purchasesAvailable && !verifying;
-  const dismiss = () => { if(!dismissDisabled)onClose(); };
+  const placement=onboarding?'onboarding':'app';
+  const seen=useRef(false);
+  useEffect(()=>{
+    if(!seen.current && !billing.loading && !billing.premium){
+      seen.current=true;
+      report('paywall_viewed',{placement});
+    }
+  },[billing.loading,billing.premium,placement]);
+  const dismiss = () => {
+    if(dismissDisabled)return;
+    if(seen.current)report('paywall_dismissed',{placement});
+    onClose();
+  };
   const run = async (next, operation) => {
     if (busy) return;
     setAction(next);
