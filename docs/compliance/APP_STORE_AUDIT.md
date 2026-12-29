@@ -86,3 +86,8 @@ The [release checklist](RELEASE_CHECKLIST.md) remains the sign-off record.
 - Vercel metadata confirmed the production Lumora hostname. The old hostname returned deployment not found for the connected account. Native account checks and deletion links use the production hostname by default, with an explicit HTTPS override for matching test environments. Signed sign-in with a synthetic account remains open because direct API probes from this environment returned a proxy 403.
 - The sign-in and signup page backing colors follow their scene palettes. The iOS WebView mirrors the page backing color into the native area exposed during keyboard resizing. Confirm on a signed iPhone build with the software keyboard and hardware keyboard input bar.
 - Live Apple guideline access returned a proxy 403. The prior documented baseline remains in use pending a live-policy check. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
+
+## Account API runtime follow-up · 29 December 2026
+
+- Production Vercel logs showed the account function exiting during import because the CommonJS JWKS client attempted to require an ESM-only JOSE release. The app lockfile selects the CommonJS-compatible JOSE release for that dependency only. No token checks, eligibility checks, deletion locks or Firebase permissions changed.
+- The startup regression test runs with synchronous ESM loading disabled and confirms the account endpoint rejects requests with the wrong method or without credentials. Signed Firebase sign-in and account deletion remain on the release checklist.
