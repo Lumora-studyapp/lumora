@@ -107,3 +107,9 @@ Reviewed 29 December 2026 against the October 2026 baseline in the three reposit
 
 - **1.2 community.** Board shows Friends and private Groups. The account API and callable source reject legacy global ranking requests. The existing aggregates remain server-only for private rankings and rewards. Group creation and owner-only renaming validate custom names on the server. Members can report or block the owner from group settings. Verify production delivery of reports for abusive group names and test moderator response and suspension.
 - **3.1.2 subscriptions.** Free accounts may own one group. Second ownership requires verified Premium, including via transfer. Existing memberships remain available, and invite joins use the group capacity rules. Verify both tiers, transfer, and membership retention after expiry on the signed build.
+
+## Board visual hierarchy and group settings · 29 December 2026
+
+The Board uses a flat, theme-matched podium and a separate ranking list. Group settings group name, sharing and member controls, and moderation and destructive confirmation still use their existing actions. No release flag changes apply to this UI update. Review scope is the regular signed-in Groups and Friends experience.
+
+Apple’s live App Store Review Guidelines and submission-requirement requests were blocked by the workspace proxy. The repository’s three checklists and October 2026 baseline informed the source review. Keep the current-policy check and signed-device coverage of VoiceOver, larger text, report/block, and moderator response open. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Submission requirements](https://developer.apple.com/news/upcoming-requirements/)

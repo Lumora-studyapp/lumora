@@ -8985,14 +8985,14 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
       </button>
     </li>;
   };
-  return <div className="lm-board-list">
+  return <div className="lm-board-rankings">
     <ol className="lm-board-podium" data-count={podium.length} role="list" aria-label={periodLabel+" top rankings"}>
       {podium.map(entry=>row(entry,true))}
     </ol>
-    <ol className="lm-board-items" start={4} role="list" aria-label={periodLabel+" rankings"}>
+    {remaining.some(entry=>entry!==mine)&&<ol className="lm-board-list lm-board-items" start={4} role="list" aria-label={periodLabel+" rankings"}>
       {remaining.filter(entry=>entry!==mine).map(entry=>row(entry))}
-    </ol>
-    {mine&&<ol className="lm-board-items lm-board-own-rank" start={mine.rank} role="list" aria-label="Your ranking">{row(mine)}</ol>}
+    </ol>}
+    {mine&&<ol className="lm-board-list lm-board-items lm-board-own-rank" start={mine.rank} role="list" aria-label="Your ranking">{row(mine)}</ol>}
   </div>;
 }
 
@@ -9215,7 +9215,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
 
   async function change(action,data={}){
     if(busy)return;
-    setBusy(true);setError("");setStatus("");setLimitReached(false);
+    setBusy(true);setError("");setStatus(action==="rename"?"Saving group name…":"");setLimitReached(false);
     const response=await launchCall("updateLaunchGroup",{action,groupId:activeId,...data});
     report("group_action",{action,success:response.ok});
     if(response.ok){
@@ -9227,6 +9227,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
       if(action==="join")setStatus("You joined the group.");
     }else{
       setError(response.error);
+      setStatus("");
       setLimitReached(response.reason==="group-limit");
     }
     setBusy(false);
@@ -9272,7 +9273,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
     {!active&&!loading&&!groupLoadError&&<BoardEmpty title="No study groups yet">Create a private group or join with an invite code.</BoardEmpty>}
     {(!loading&&!groupLoadError||active)&&<div className="lm-board-actions lm-board-group-actions">
       {atFreeLimit?<button type="button" className="lm-board-action" disabled={busy} onClick={showPremium}>Create another group with Premium</button>
-        :<button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("create")}>Create group</button>}
+        :<button type="button" className={"lm-board-action"+(!active?" is-primary":"")} aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("create")}>Create group</button>}
       <button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("join")}>Join group</button>
     </div>}
     {visible&&dialog&&(dialog!=="settings"||active)&&
@@ -9288,19 +9289,19 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
           <label htmlFor="lm-group-name">Group name</label>
           <input id="lm-group-name" required minLength={2} maxLength={32} placeholder="e.g. Study Circle"
             value={name} onChange={event=>setName(event.target.value)}/>
-          <button type="submit" className="lm-board-action is-primary" disabled={busy||name.trim().length<2}>Create group</button>
+          <button type="submit" className="lm-board-action is-primary" disabled={busy||name.trim().length<2}>{busy?"Creating…":"Create group"}</button>
         </form>}
         {dialog==="join"&&<form onSubmit={event=>{event.preventDefault();void change("join",{code});}}>
           <label htmlFor="lm-group-code">Invite code</label>
           <input id="lm-group-code" placeholder="8-character group code" autoComplete="off" autoCapitalize="characters"
             value={code} maxLength={8} onChange={event=>setCode(event.target.value.toUpperCase())}/>
-          <button type="submit" className="lm-board-action is-primary" disabled={busy||code.trim().length!==8}>Join group</button>
+          <button type="submit" className="lm-board-action is-primary" disabled={busy||code.trim().length!==8}>{busy?"Joining…":"Join group"}</button>
         </form>}
         {dialog==="settings"&&!confirmation&&<>
           {active.owner===currentUser&&<form className="lm-group-name-form" onSubmit={event=>{event.preventDefault();void change("rename",{name});}}>
             <label htmlFor="lm-edit-group-name">Group name</label>
             <input id="lm-edit-group-name" required minLength={2} maxLength={32} value={name} onChange={event=>setName(event.target.value)}/>
-            <button className="lm-board-action" type="submit" disabled={busy||name.trim().length<2||name.trim()===active.name}>Save name</button>
+            <button className="lm-board-action is-primary" type="submit" disabled={busy||name.trim().length<2||name.trim()===active.name}>Save name</button>
           </form>}
           {active.inviteCode&&<div className="lm-board-code">
             <div><small>Invite code</small><code>{active.inviteCode}</code></div>
@@ -9309,19 +9310,23 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
               catch{setStatus("Select and copy the group code above.");}
             }}><CopyGlyph copied={status==="Group code copied."}/>Copy code</button>
           </div>}
-          <h3>Members</h3>
-          <ul className="lm-board-items lm-board-members" role="list">
-            {active.members.map(member=><li key={member}>
-              <strong>{member}</strong>{member===active.owner&&<small>Owner</small>}
-              {member!==currentUser&&<UserSafety username={member} groupId={active.id} onBlock={()=>refresh(active.id)}/>}
-              {active.owner===currentUser&&member!==currentUser&&<div className="lm-board-actions">
-                <button className="lm-board-action is-danger" type="button" disabled={busy}
-                  onClick={()=>confirm("remove","Remove member?",`${member} will lose access to ${active.name}.`,member)}>Remove</button>
-                <button className="lm-board-action" type="button" disabled={busy}
-                  onClick={()=>confirm("transfer","Transfer ownership?",`${member} will manage ${active.name}. You’ll stay in the group.`,member)}>Make owner</button>
-              </div>}
-            </li>)}
-          </ul>
+          {error&&<p role="alert">{error}</p>}
+          {status&&<p role="status">{status}</p>}
+          <section className="lm-group-members-section" aria-labelledby="lm-group-members-title">
+            <h3 id="lm-group-members-title">Members</h3>
+            <ul className="lm-board-items lm-board-members" role="list">
+              {active.members.map(member=><li key={member}>
+                <strong>{member}</strong>{member===active.owner&&<small>Owner</small>}
+                {member!==currentUser&&<UserSafety username={member} groupId={active.id} onBlock={()=>refresh(active.id)}/>}
+                {active.owner===currentUser&&member!==currentUser&&<div className="lm-board-actions">
+                  <button className="lm-board-action is-danger" type="button" disabled={busy}
+                    onClick={()=>confirm("remove","Remove member?",`${member} will lose access to ${active.name}.`,member)}>Remove</button>
+                  <button className="lm-board-action" type="button" disabled={busy}
+                    onClick={()=>confirm("transfer","Transfer ownership?",`${member} will manage ${active.name}. You’ll stay in the group.`,member)}>Make owner</button>
+                </div>}
+              </li>)}
+            </ul>
+          </section>
           <div className="lm-board-actions lm-group-settings-footer">
             {active.owner===currentUser?<button className="lm-board-action is-danger" type="button" disabled={busy}
                 onClick={()=>confirm("delete","Delete this group?",`${active.name} will be deleted for all members.`)}>Delete group</button>
@@ -9334,11 +9339,13 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
           <div className="lm-board-actions">
             <button className="lm-board-action" type="button" disabled={busy} onClick={()=>{setConfirmation(null);setError("");}}>Cancel</button>
             <button className={"lm-board-action "+(confirmation.action==="transfer"?"is-primary":"is-danger")} type="button" disabled={busy}
-              onClick={()=>change(confirmation.action,confirmation.username?{username:confirmation.username}:{})}>Confirm</button>
+              onClick={()=>change(confirmation.action,confirmation.username?{username:confirmation.username}:{})}>
+              {busy?"Working…":{delete:"Delete group",leave:"Leave group",remove:"Remove member",transfer:"Transfer ownership"}[confirmation.action]}
+            </button>
           </div>
         </>}
-        {error&&<p role="alert">{error}</p>}
-        {status&&<p role="status">{status}</p>}
+        {(dialog!=="settings"||confirmation)&&error&&<p role="alert">{error}</p>}
+        {(dialog!=="settings"||confirmation)&&status&&<p role="status">{status}</p>}
         {dialog==="create"&&limitReached&&
           <button type="button" className="lm-board-action" disabled={busy} onClick={showPremium}>See Premium group benefits</button>}
       </BoardDialog>}
