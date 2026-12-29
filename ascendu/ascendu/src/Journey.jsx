@@ -288,8 +288,8 @@ function AnalyticsPreview({ subjects, focus }) {
     </div>
   );
 }
-function TimerPreview({ plan, update }) {
-  const feedback = useRulerFeedback();
+function TimerPreview({ plan, update, soundPreferences }) {
+  const feedback = useRulerFeedback(soundPreferences);
   const [running, setRunning] = useState(false),
     [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -490,7 +490,7 @@ function Rewards({ still }) {
     </>
   );
 }
-export function Journey({ defaults, replay, uid, initial, still, onExit, onSignIn, onAccount, onApply }) {
+export function Journey({ defaults, replay, uid, initial, still, onExit, onSignIn, onAccount, onApply, soundPreferences }) {
   const [state, set] = useState(() => {
     if (replay) {
       return { step: 1, answers: { ...initial, subjects: uniqueStudySubjects(initial.subjects || []) } };
@@ -703,7 +703,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
             </label>
           </>
         )}
-        {step === 13 && <TimerPreview plan={plan} update={update} />}
+        {step === 13 && <TimerPreview plan={plan} update={update} soundPreferences={soundPreferences} />}
         {step === 14 && (
           <div className="lm-pair">
             {['man', 'woman'].map((model) => (

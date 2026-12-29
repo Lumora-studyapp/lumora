@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,availableSoundPreferences,studyAmbience} from './soundEffects.js';
+import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,studyAmbience} from './soundEffects.js';
 
 function harness(){
   let started=0,stopped=0,created=0;
@@ -40,17 +40,30 @@ test('default recordings play for the requested events and respect volume and mu
 });
 test('legacy settings adopt new defaults while preserving volume, mutes and chosen alternatives',()=>{const p=normalizeSoundPreferences({volume:.3,events:{studyStarted:{enabled:false,style:'soft'},studyCompleted:{style:'warm'}}});assert.equal(p.events.studyStarted.style,'confirm');assert.equal(p.events.studyStarted.enabled,false);assert.equal(p.events.studyCompleted.style,'warm');assert.equal(p.volume,.3);assert.equal(normalizeSoundPreferences({soundVersion:1,events:{studyStarted:{style:'soft'}}}).events.studyStarted.style,'soft');});
 
-test('study sound entitlement falls back to default cues and stops ambience without losing saved choices',()=>{
+test('custom study and break tones are kept while rain still needs Premium',()=>{
   const saved=normalizeSoundPreferences({soundVersion:1,ambience:'rain',events:{
-    studyStarted:{style:'warm'},breakEnded:{style:'glass',enabled:false},taskCompleted:{style:'water'},
+    studyStarted:{style:'warm'},breakEnded:{style:'glass',enabled:false},
   }});
-  const free=availableSoundPreferences(saved,false);
-  assert.equal(free.events.studyStarted.style,'confirm');
-  assert.deepEqual(free.events.breakEnded,{style:'soft',enabled:false});
-  assert.equal(free.events.taskCompleted.style,'water');
-  assert.equal(availableSoundPreferences(saved,true).events.studyStarted.style,'warm');
+  assert.equal(saved.events.studyStarted.style,'warm');
+  assert.deepEqual(saved.events.breakEnded,{style:'glass',enabled:false});
   assert.equal(studyAmbience(saved,false,true),false);
   assert.equal(studyAmbience(saved,true),true);
   assert.equal(studyAmbience({ambience:'off'},true,true),false);
   assert.equal(studyAmbience({},true,true),true);
+});
+
+test('disabling scroller sounds silences ticks and keeps event cues available',()=>{
+  const h=harness();
+  assert.equal(normalizeSoundPreferences().rulerSounds,true);
+  const mutedRuler={soundVersion:1,rulerSounds:false,events:{studyStarted:{style:'warm'}}};
+  assert.equal(normalizeSoundPreferences(mutedRuler).rulerSounds,false);
+  h.engine.configure(mutedRuler);
+  h.engine.tick();
+  assert.equal(h.created,0);
+  assert.equal(h.engine.play('studyStarted'),true);
+  assert.equal(h.started,2);
+  h.context.currentTime=3;
+  h.engine.configure({...mutedRuler,rulerSounds:true});
+  h.engine.tick();
+  assert.equal(h.started,3);
 });
