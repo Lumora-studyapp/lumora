@@ -112,10 +112,54 @@ export function useMenuPresence(open, disabled) {
       setRetained(false);
       return;
     }
-    const timeout = setTimeout(() => setRetained(false), 170);
+    const timeout = setTimeout(() => setRetained(false), 380);
     return () => clearTimeout(timeout);
   }, [disabled, open, retained]);
   return open || retained;
+}
+
+function menuSwipeDirection(dx, dy) {
+  if (Math.abs(dx) < 72 || Math.abs(dx) < 1.5 * Math.abs(dy)) return null;
+  return dx < 0 ? 'left' : 'right';
+}
+
+export function useMenuSwipe({ enabled, open, onOpen, onReturn }) {
+  useEffect(() => {
+    if (!enabled) return;
+    let start;
+    const dialog = '[role="dialog"][aria-modal="true"]:not([aria-hidden="true"]), dialog[open]';
+    const controls = 'input, select, textarea, [contenteditable], [role="slider"], .lm-countdown-dial, .lm-swipe-ruler, [data-sg-scroll]';
+    const cancel = () => { start = undefined; };
+    function begin(event) {
+      cancel();
+      if (!matchMedia('(max-width: 760px) and (pointer: coarse)').matches && !Capacitor.isNativePlatform()) return;
+      if (window.visualViewport?.scale > 1 || event.touches.length !== 1) return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest(controls) || (!open && target.closest("button, a"))) return;
+      const panel = target.closest('#lumora-main-menu');
+      if (open ? !panel : (!target.closest('.lumora-focus-shell') || document.querySelector(dialog))) return;
+      const touch = event.touches[0];
+      if (touch.clientX < 20 || touch.clientX > window.innerWidth - 20) return;
+      start = touch;
+    }
+    function end(event) {
+      const origin = start;
+      cancel();
+      const touch = event.changedTouches[0];
+      if (!origin || !touch || event.touches.length || touch.identifier !== origin.identifier) return;
+      const direction = menuSwipeDirection(touch.clientX - origin.clientX, touch.clientY - origin.clientY);
+      if (!open && direction === 'left' && !document.querySelector(dialog)) onOpen();
+      if (open && direction === 'right') onReturn();
+    }
+    document.addEventListener('touchstart', begin, { passive:true });
+    document.addEventListener('touchend', end, { passive:true });
+    document.addEventListener('touchcancel', cancel);
+    return () => {
+      document.removeEventListener('touchstart', begin);
+      document.removeEventListener('touchend', end);
+      document.removeEventListener('touchcancel', cancel);
+    };
+  }, [enabled, open, onOpen, onReturn]);
 }
 
 export function MenuGlyph({open}) {

@@ -91,3 +91,8 @@ The [release checklist](RELEASE_CHECKLIST.md) remains the sign-off record.
 
 - Production Vercel logs showed the account function exiting during import because the CommonJS JWKS client attempted to require an ESM-only JOSE release. The app lockfile selects the CommonJS-compatible JOSE release for that dependency only. No token checks, eligibility checks, deletion locks or Firebase permissions changed.
 - The startup regression test runs with synchronous ESM loading disabled and confirms the account endpoint rejects requests with the wrong method or without credentials. Signed Firebase sign-in and account deletion remain on the release checklist.
+
+## Swipe navigation follow-up · 29 December 2026
+
+- Focus opens the phone menu on a deliberate left swipe. A right swipe returns to Focus. Button navigation and accessible close actions remain available. Mobile web uses a horizontal transition and iOS 26 retains native glass on the menu panel and close control. Reduce Motion and Lumora’s animation setting suppress the transition.
+- Live Apple gesture and motion guidance, review guidelines, and submission requirements were blocked by HTTP 403. The prior documented baseline and three installed App Store checklists informed the review. Verify the gestures and VoiceOver focus on a signed iPhone and iPad build, including scrolling and countdown-ruler use. [Gestures](https://developer.apple.com/design/human-interface-guidelines/gestures) · [Motion](https://developer.apple.com/design/human-interface-guidelines/motion)

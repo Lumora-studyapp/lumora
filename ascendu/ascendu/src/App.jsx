@@ -13,7 +13,7 @@ import { isNativeApp } from "./accountDeletion.js";
 import { AuthMethodIcon, AuthScene, PasswordField } from "./AuthScene.jsx";
 import FocusSelectors, { PomodoroSettings } from "./FocusSelectors.jsx";
 import MenuIcon from "./MenuIcon.jsx";
-import {CopyGlyph, Disclosure, MenuGlyph, SlidingGroup, motionEnabled, moveFocusButton, resetFocusButton, useMenuAnchor, useMenuPresence, useNativeMenu, useTaskRowMotion} from "./menuMotion.jsx";
+import {CopyGlyph, Disclosure, MenuGlyph, SlidingGroup, motionEnabled, moveFocusButton, resetFocusButton, useMenuAnchor, useMenuPresence, useMenuSwipe, useNativeMenu, useTaskRowMotion} from "./menuMotion.jsx";
 import UI_POLISH_CSS from "./uiPolish.css?raw";
 import { SignOutConfirmation } from "./AccountConfirmation.jsx";
 import DialogCloseButton from "./DialogCloseButton.jsx";
@@ -7290,7 +7290,7 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
     badgeLabel:item.notificationLabel, ...extras,
   });
   const nativeActions={
-    toggle:onToggle, close:onClose, profile:onProfile, testCoins:grantTestCoins, premium:()=>onPremium?.("menu"),
+    toggle:onToggle, close:onClose, focus:()=>onNavigate("timer"), profile:onProfile, testCoins:grantTestCoins, premium:()=>onPremium?.("menu"),
     signout:onLogout,
     ...Object.fromEntries(viewItems.map(item=>[item.id,()=>onNavigate(item.id)])),
     ...Object.fromEntries([...items,...customisationItems,...boringItems,...accountItems].map(item=>[item.id||item.icon,item.onClick])),
@@ -7333,7 +7333,6 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
         <SlideOut onDismiss={onClose} className="sg-main-menu-sheet lm-bottom-menu"
           id="lumora-main-menu" aria-label="Menu" aria-hidden={!open}
           onKeyDown={event=>{if(event.key!=="Escape")return;if(accountOpen&&(!customisationOpen||event.target.closest("#sg-account-options")||event.target===accountButton.current)){event.stopPropagation();setAccountOpen(false);requestAnimationFrame(()=>accountButton.current?.focus());}else if(customisationOpen){event.stopPropagation();backToMenu();}}}>
-        <div className="lm-menu-grabber" aria-hidden="true"/>
         <header className="lumora-sheet-header lumora-menu-header"><h2>Menu</h2><DialogCloseButton onClick={onClose} aria-label="Close menu"/></header>
         <button type="button" style={hm.profile} className="sg-tap-card lm-menu-row" onClick={onProfile} aria-label={`View ${user}'s study profile`}>
           <ProfileAvatar username={user} allow size={56} avatar={avatar} skinId={skinId}/>
@@ -11577,6 +11576,19 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setAccountReturnFocus(null);
     setShowMenu(value=>!value);
   };
+  const openMenuBySwipe=useCallback(()=>{
+    setMenuAccountExpanded(false);
+    setAccountReturnFocus(null);
+    setShowMenu(true);
+  },[]);
+  const returnToFocus=useCallback(()=>{
+    setShowMenu(false);
+    setTab("timer");
+  },[]);
+  useMenuSwipe({
+    enabled:Boolean(user&&prefsReady&&!onboardingStep&&!running&&!paused&&!offlineStudy&&(showMenu||tab==="timer")),
+    open:showMenu, onOpen:openMenuBySwipe, onReturn:returnToFocus,
+  });
   const menuLabel=["Menu",plannerOverdue?"Overdue tasks":null,notificationCounts.total
     ?`${notificationCounts.total} notification${notificationCounts.total===1?"":"s"}`:null].filter(Boolean).join(", ");
 

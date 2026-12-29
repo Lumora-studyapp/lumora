@@ -263,7 +263,7 @@ private struct MenuModel: Decodable {
 }
 
 @available(iOS 26.0, *)
-private final class MenuOverlay: UIViewController {
+private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
     private struct Layout {
         let model: MenuModel
         let trigger: CGRect
@@ -298,6 +298,11 @@ private final class MenuOverlay: UIViewController {
     override func loadView() {
         view = HitRegion()
         view.backgroundColor = .clear
+        let swipeBack = UIPanGestureRecognizer(target: self, action: #selector(returnToFocus(_:)))
+        swipeBack.delegate = self
+        swipeBack.maximumNumberOfTouches = 1
+        swipeBack.cancelsTouchesInView = false
+        view.addGestureRecognizer(swipeBack)
         let host = UIHostingController(rootView: Surface(state: state, send: send))
         host.view.backgroundColor = .clear
         host.safeAreaRegions = []
@@ -308,12 +313,27 @@ private final class MenuOverlay: UIViewController {
         host.didMove(toParent: self)
     }
 
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard state.layout?.model.open == true, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        let velocity = pan.velocity(in: view)
+        return velocity.x > 1.5 * abs(velocity.y)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    @objc private func returnToFocus(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .ended, state.layout?.model.open == true else { return }
+        let delta = gesture.translation(in: view)
+        if delta.x >= 72 && delta.x >= 1.5 * abs(delta.y) { send("focus") }
+    }
+
     func update(_ model: MenuModel, anchor: CGRect, safeBounds: CGRect) {
         guard let region = view as? HitRegion else { return }
         let trigger = CGRect(x: anchor.midX - 22, y: anchor.midY - 22, width: 44, height: 44)
-        let width = min(440, safeBounds.width)
-        let height = min(safeBounds.height * 0.84, 720)
-        let panel = CGRect(x: safeBounds.midX - width / 2, y: safeBounds.maxY - height, width: width, height: height)
+        let panel = safeBounds
         let close = CGRect(x: panel.maxX - 56, y: panel.minY + 12, width: 44, height: 44)
         let changed = state.layout?.model.open != model.open
         region.trigger = trigger
@@ -345,7 +365,7 @@ private final class MenuOverlay: UIViewController {
                                 .transition(.opacity)
 
                             panel(model, frame: layout.panel)
-                                .transition(.offset(y: 12).combined(with: .opacity))
+                                .transition(.move(edge: .trailing))
 
                             glassButton(label: "Close menu", id: "close") {
                                 Image(systemName: "xmark").font(.system(size: 16, weight: .semibold))
@@ -382,7 +402,7 @@ private final class MenuOverlay: UIViewController {
         }
 
         private func animation(_ model: MenuModel) -> Animation? {
-            model.motionDisabled || reduceMotion ? nil : .easeOut(duration: 0.16)
+            model.motionDisabled || reduceMotion ? nil : .smooth(duration: 0.38, extraBounce: 0.08)
         }
 
         private func glyph(open: Bool) -> some View {
@@ -395,21 +415,21 @@ private final class MenuOverlay: UIViewController {
             }
         }
 
+        @ViewBuilder
         private func glassButton<Label: View>(label: String, id: String, @ViewBuilder content: () -> Label) -> some View {
-            Button { send(id) } label: {
-                content().frame(width: 44, height: 44).contentShape(Capsule())
+            let button = Button { send(id) } label: {
+                content().frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(LumoraMenuPressStyle(motionDisabled: state.layout?.model.motionDisabled ?? false))
-            .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityLabel(label)
             .accessibilityFocused($focusedID, equals: id)
+            if id == "toggle" { button }
+            else { button.glassEffect(.regular.interactive(), in: .capsule) }
         }
 
         private func panel(_ model: MenuModel, frame: CGRect) -> some View {
             ScrollViewReader { reader in
                 VStack(spacing: 0) {
-                    Capsule().fill(.secondary.opacity(0.6)).frame(width: 34, height: 4)
-                        .accessibilityHidden(true)
                     Text("Menu").font(.headline).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         .padding(.trailing, 48)
@@ -493,7 +513,7 @@ private final class MenuOverlay: UIViewController {
                 }
             }
             .frame(width: frame.width)
-            .frame(maxHeight: frame.height)
+            .frame(height: frame.height)
             .containerShape(.rect(cornerRadius: 24))
             .glassEffect(.regular, in: .rect(cornerRadius: 24))
             .offset(x: frame.minX, y: frame.minY)
