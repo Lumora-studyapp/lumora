@@ -10,13 +10,64 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationContro
         CAPPluginMethod(name: "update", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "chooseWeeklyGoal", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "chooseSound", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "chooseSound", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "updateSoundSettings", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "hideSoundSettings", returnType: CAPPluginReturnPromise)
     ]
 
     private var overlay: UIViewController?
+    private var soundSettings: UIViewController?
 
     private var goalCall: CAPPluginCall?
     private var soundCall: CAPPluginCall?
+
+    @objc func updateSoundSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard #available(iOS 26.0, *),
+                  let parent = self.bridge?.viewController,
+                  parent.viewIfLoaded?.window != nil, parent.presentedViewController == nil,
+                  let data = call.getString("model")?.data(using: .utf8),
+                  let model = try? JSONDecoder().decode(SoundSettingsModel.self, from: data) else {
+                self.removeSoundSettings()
+                call.resolve(["active": false])
+                return
+            }
+            if let host = self.soundSettings as? UIHostingController<NativeSoundSettings> {
+                host.rootView.state.model = model
+            } else {
+                let sheet = NativeSoundSettings(state: SoundSettingsState(model)) { [weak self] id, value in
+                    var data: [String: Any] = ["id": id]
+                    if let value { data["value"] = value }
+                    self?.notifyListeners("soundSettingsAction", data: data)
+                }
+                let host = UIHostingController(rootView: sheet)
+                host.view.backgroundColor = .clear
+                host.view.accessibilityViewIsModal = true
+                parent.addChild(host)
+                host.view.frame = parent.view.bounds
+                host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                parent.view.addSubview(host.view)
+                host.didMove(toParent: parent)
+                self.soundSettings = host
+            }
+            call.resolve(["active": true])
+        }
+    }
+
+    @objc func hideSoundSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.removeSoundSettings()
+            call.resolve()
+        }
+    }
+
+    private func removeSoundSettings() {
+        guard let host = soundSettings else { return }
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
+        soundSettings = nil
+    }
 
     @objc func chooseSound(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -628,5 +679,205 @@ private struct SoundGlassPicker: View {
         guard !isClosing else { return }
         isClosing = true
         finish(index)
+    }
+}
+
+private struct SoundSettingsModel: Decodable {
+    struct Option: Decodable, Identifiable {
+        let id, label: String
+    }
+
+    struct Row: Decodable, Identifiable {
+        let id, label, selection: String
+        let options: [Option]
+        let checked: Bool?
+        let disabled, previewDisabled: Bool
+    }
+
+    let enabled, rulerSounds, premium, saving, motionDisabled: Bool
+    let volume: Double
+    let ambience, status: String
+    let ambienceOptions: [Option]
+    let events, alerts: [Row]
+}
+
+private final class SoundSettingsState: ObservableObject {
+    @Published var model: SoundSettingsModel
+    init(_ model: SoundSettingsModel) { self.model = model }
+}
+
+@available(iOS 26.0, *)
+private struct NativeSoundSettings: View {
+    @ObservedObject var state: SoundSettingsState
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AccessibilityFocusState private var titleFocused: Bool
+    let send: (String, Any?) -> Void
+
+    private var model: SoundSettingsModel { state.model }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.24).ignoresSafeArea()
+                .onTapGesture { close() }
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Sound & Audio").font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($titleFocused)
+                    Spacer()
+                    Button { close() } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Close sound settings")
+                    .disabled(model.saving)
+                }
+                .padding(.bottom, 12)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        settingToggle("Enable sound effects", id: "enabled", value: model.enabled, disabled: model.saving)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Sound effects volume")
+                                Spacer()
+                                Text("\(Int(model.volume))%").monospacedDigit().accessibilityHidden(true)
+                            }
+                            Slider(value: Binding(get: { model.volume }, set: { send("volume", $0.rounded()) }),
+                                   in: 0...100, step: 1)
+                                .frame(minHeight: 44)
+                                .accessibilityLabel("Sound effects volume")
+                                .accessibilityValue("\(Int(model.volume)) percent")
+                                .disabled(!model.enabled || model.saving)
+                        }
+                        settingToggle("Scroller sounds", id: "rulerSounds", value: model.rulerSounds,
+                                      disabled: !model.enabled || model.saving)
+
+                        sectionTitle("Study sounds")
+                        HStack {
+                            Text("Background rain")
+                            Spacer()
+                            if model.premium {
+                                toneMenu("Background rain", id: "ambience", value: model.ambience,
+                                         options: model.ambienceOptions, disabled: model.saving)
+                            } else {
+                                Button("View Premium") { send("premium", nil) }
+                                    .frame(minHeight: 44)
+                                    .disabled(model.saving)
+                            }
+                        }
+                        if !model.premium {
+                            Text("Background rain during study is a Premium feature.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+
+                        sectionTitle("Event sounds")
+                        ForEach(model.events) { row in soundRow(row) }
+
+                        if !model.alerts.isEmpty {
+                            sectionTitle("Notification sounds")
+                            ForEach(model.alerts) { row in soundRow(row) }
+                        }
+                    }
+                    .padding(.vertical, 12)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                Divider()
+                if !model.status.isEmpty {
+                    Text(model.status).font(.footnote)
+                        .padding(.top, 8)
+                }
+                Button { send("save", nil) } label: {
+                    Text(model.saving ? "Saving…" : "Save sound settings")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(model.saving)
+                .padding(.top, 12)
+            }
+            .padding(20)
+            .frame(maxWidth: 520)
+            .background {
+                if reduceTransparency {
+                    RoundedRectangle(cornerRadius: 24).fill(Color(uiColor: .systemBackground))
+                }
+            }
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .padding(12)
+            .accessibilityAction(.escape) { close() }
+        }
+        .onAppear { titleFocused = true }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func settingToggle(_ label: String, id: String, value: Bool, disabled: Bool) -> some View {
+        Toggle(label, isOn: Binding(get: { value }, set: { send(id, $0) }))
+            .frame(minHeight: 44)
+            .disabled(disabled)
+    }
+
+    private func soundRow(_ row: SoundSettingsModel.Row) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                rowLabel(row).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                rowControls(row)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                rowLabel(row)
+                HStack {
+                    Spacer(minLength: 0)
+                    rowControls(row)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rowLabel(_ row: SoundSettingsModel.Row) -> some View {
+        if let checked = row.checked {
+            settingToggle(row.label, id: row.id, value: checked, disabled: row.disabled)
+        } else {
+            Text(row.label)
+        }
+    }
+
+    private func rowControls(_ row: SoundSettingsModel.Row) -> some View {
+        HStack(spacing: 8) {
+            toneMenu(row.label, id: row.id + "-tone", value: row.selection, options: row.options, disabled: row.disabled)
+            Button { send(row.id + "-preview", nil) } label: {
+                Image(systemName: "play.fill").frame(width: 44, height: 44)
+            }
+            .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
+            .accessibilityLabel("Preview \(row.label.lowercased())")
+            .disabled(row.previewDisabled)
+        }
+    }
+
+    private func toneMenu(_ label: String, id: String, value: String,
+                          options: [SoundSettingsModel.Option], disabled: Bool) -> some View {
+        Picker(selection: Binding(get: { value }, set: { send(id, $0) })) {
+            ForEach(options) { option in Text(option.label).tag(option.id) }
+        } label: {
+            Text(label)
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .accessibilityLabel(label)
+        .frame(minHeight: 44)
+        .disabled(disabled)
+    }
+
+    private func close() {
+        if !model.saving { send("close", nil) }
     }
 }
