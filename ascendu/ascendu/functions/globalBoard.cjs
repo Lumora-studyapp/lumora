@@ -1,18 +1,7 @@
 const { randomBytes } = require("node:crypto");
-const { getStudyWeekKey } = require("./studyWeek");
-
 const TERMS_VERSION = 1;
 const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
-const blockRef = (db, owner, target) =>
-  db.collection("launch_blocks").doc(owner).collection("blocked").doc(target);
-
-const GLOBAL_RANKING_LIMIT = 25;
 const validRankingUsername = value => /^[^\p{C}/]{1,64}$/u.test(value) && !/^(\.{1,2}|__.*__)$/.test(value);
-
-function sharesGlobalRanking(account, username) {
-  return typeof username === "string" && account?.globalRankingUsername === username && account.eligible === true &&
-    account.termsVersion === TERMS_VERSION && !account.communitySuspended;
-}
 
 function globalRankingCandidates(board) {
   const totals = new Map();
@@ -56,7 +45,6 @@ async function rankingPortraits(db, rows) {
 
 function createGlobalBoard(db, HttpsError, identify) {
   const accounts = db.collection("launch_accounts");
-  const usernames = db.collection("usernames");
   const friendCodes = db.collection("launch_friend_codes");
   return {
     acceptCommunityTerms: async request => {
@@ -71,56 +59,14 @@ function createGlobalBoard(db, HttpsError, identify) {
       });
     },
 
-    setLaunchGlobalRanking: async request => {
-      const { enabled } = request.data || {};
-      if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Choose whether to join the leaderboard.");
-      await db.runTransaction(async tx => {
-        const { uid, username } = await identify(request, enabled, tx);
-        tx.update(accounts.doc(uid), { globalRankingUsername: enabled ? username : null });
-      });
-      return { ok: true, enabled };
+    // Keep the callable names deployed so older app builds receive a clear response.
+    setLaunchGlobalRanking: async () => {
+      throw new HttpsError("not-found", "Global rankings have been retired.");
     },
-
-    getLaunchGlobalBoard: async request => {
-      const { username } = await identify(request, true);
-      const { view, weekKey } = request.data || {};
-      const currentWeek = getStudyWeekKey();
-      if (!["weekly", "allTime", "past"].includes(view) || (view === "past" &&
-          (!/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(weekKey || "") || weekKey >= currentWeek))) {
-        throw new HttpsError("invalid-argument", "Choose a valid ranking period.");
-      }
-      const boardRef = view === "allTime" ? db.collection("leaderboard_alltime").doc("data")
-        : db.collection("leaderboard_weekly").doc(view === "weekly" ? currentWeek : weekKey);
-      const candidates = globalRankingCandidates((await boardRef.get()).data() || {});
-      const rows = [];
-      for (let offset = 0; offset < candidates.length && rows.length < GLOBAL_RANKING_LIMIT; offset += 25) {
-        const batch = candidates.slice(offset, offset + 25);
-        const matching = await accounts.where("globalRankingUsername", "in", batch.map(row => row.username)).get();
-        const optedIn = new Map();
-        for (const doc of matching.docs) {
-          const data = doc.data();
-          if (sharesGlobalRanking(data, data.globalRankingUsername)) optedIn.set(data.globalRankingUsername, doc.id);
-        }
-        const visible = await Promise.all(batch.map(async row => {
-          const uid = optedIn.get(row.username);
-          if (!uid) return null;
-          if (row.username !== username) {
-            const [mapping, ...hidden] = await db.getAll(
-              usernames.doc(row.username),
-              db.collection("accountDeletionLocks").doc(uid),
-              blockRef(db, username, row.username),
-              blockRef(db, row.username, username),
-            );
-            if (mapping.data()?.uid !== uid || hidden.some(snapshot => snapshot.exists)) return null;
-          }
-          return row;
-        }));
-        rows.push(...visible.filter(Boolean));
-      }
-      return { ok: true, rows: await rankingPortraits(db, rows.slice(0, GLOBAL_RANKING_LIMIT)) };
+    getLaunchGlobalBoard: async () => {
+      throw new HttpsError("not-found", "Global rankings have been retired.");
     },
-
   };
 }
 
-module.exports = { globalRankingCandidates, sharesGlobalRanking, createGlobalBoard, TERMS_VERSION, rankingPortraits, validRankingUsername };
+module.exports = { globalRankingCandidates, createGlobalBoard, TERMS_VERSION, rankingPortraits, validRankingUsername };

@@ -58,27 +58,16 @@ function fixture(readPremium) {
 
 const request = data => ({ auth: { uid: "viewer" }, data });
 
-test("global ranks show only authorized opt-in totals and merge legacy name variants", async () => {
+test("the global leaderboard rejects legacy reads and enrolment through both transports", async () => {
   const service = fixture();
-  const { rows } = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
-  assert.deepEqual(rows, [{ username: "optin", totalSecs: 750, sessions: 2 }]);
-  const allTime = await service.getLaunchGlobalBoard.run(request({ view: "allTime" }));
-  assert.equal(allTime.rows[0].totalSecs, 1000);
-  const past = await service.getLaunchGlobalBoard.run(request({ view: "past", weekKey: "2000-W01" }));
-  assert.equal(past.rows[0].totalSecs, 400);
+  const { resolveAccount } = await import("../../server/account.js");
+  for (const action of ["getLaunchGlobalBoard", "setLaunchGlobalRanking"]) {
+    await assert.rejects(service[action].run(request({ enabled: true, view: "weekly" })), { code: "not-found" });
+    await assert.rejects(resolveAccount(service.db, { uid: "viewer" }, { action }), { status: 404 });
+  }
 });
 
-test("participation is reversible without deleting study totals", async () => {
-  const service = fixture();
-  await service.setLaunchGlobalRanking.run(request({ enabled: true }));
-  const joined = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
-  assert.deepEqual(joined.rows.map(row => row.username), ["optin", "viewer"]);
-  await service.setLaunchGlobalRanking.run(request({ enabled: false }));
-  const left = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
-  assert.deepEqual(left.rows.map(row => row.username), ["optin"]);
-});
-
-test("global and group ranks share only character fields with permitted viewers", async () => {
+test("group ranks share only character fields with permitted viewers", async () => {
   const service = fixture();
   service.documents.set("prefs/optin", {
     activeSkin: "lumora-scholar-woman",
@@ -91,42 +80,25 @@ test("global and group ranks share only character fields with permitted viewers"
     username: "optin", totalSecs: 750, sessions: 2,
     portrait: { skinId: "lumora-scholar-woman", character: { model: "woman", skin: "#B97752", hairColor: "#573626" } },
   };
-  const global = await service.getLaunchGlobalBoard.run(request({ view: "weekly" }));
-  assert.deepEqual(global.rows, [expected]);
   const group = await service.getLaunchGroupBoard.run(request({ groupId: "test-group", view: "weekly", weekKey: getStudyWeekKey() }));
   assert.deepEqual(group.rows.map(row => row.username), ["optin", "viewer"]);
   assert.deepEqual(group.rows[0], { ...expected, subjects: {} });
 });
 
-test("global ranks require community access and a valid period", async () => {
-  const service = fixture();
-  await assert.rejects(service.getLaunchGlobalBoard.run({ data: { view: "weekly" } }), { code: "unauthenticated" });
-  await assert.rejects(service.getLaunchGlobalBoard.run(request({ view: "past", weekKey: getStudyWeekKey() })), { code: "invalid-argument" });
-  delete service.documents.get("launch_accounts/viewer").termsVersion;
-  await assert.rejects(service.getLaunchGlobalBoard.run(request({ view: "weekly" })), { code: "failed-precondition" });
-});
-
-test("the account API accepts terms and loads rankings through the same privacy checks", async () => {
+test("the account API accepts terms idempotently and rejects suspended accounts", async () => {
   const { resolveAccount } = await import("../../server/account.js");
   const { db, documents } = fixture();
   const call = (action, data = {}) => resolveAccount(db, { uid: "viewer" }, { action, ...data });
   documents.get("launch_accounts/viewer").termsVersion = 0;
-  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 409 });
   await assert.rejects(call("acceptCommunityTerms", { version: 0 }), { status: 400 });
   await call("acceptCommunityTerms", { version: 1 });
   const firstCode = documents.get("launch_accounts/viewer").friendCode;
   await call("acceptCommunityTerms", { version: 1 });
   assert.match(firstCode, /^[A-F0-9]{20}$/);
   assert.equal(documents.get("launch_accounts/viewer").friendCode, firstCode);
-  assert.deepEqual((await call("getLaunchGlobalBoard", { view: "weekly" })).rows.map(row => row.username), ["optin"]);
-  await call("setLaunchGlobalRanking", { enabled: true });
-  assert.deepEqual((await call("getLaunchGlobalBoard", { view: "weekly" })).rows.map(row => row.username), ["optin", "viewer"]);
   documents.get("launch_accounts/viewer").communitySuspended = true;
-  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 403 });
   await assert.rejects(call("acceptCommunityTerms", { version: 1 }), { status: 403 });
-  await call("setLaunchGlobalRanking", { enabled: false });
   documents.set("accountDeletionLocks/viewer", {});
-  await assert.rejects(call("getLaunchGlobalBoard", { view: "weekly" }), { status: 403 });
 });
 
 test("the account API lists groups, enforces private ranks, and preserves old friend codes", async () => {
@@ -191,17 +163,14 @@ test("group profile safety checks membership, while blocking removes an existing
   await call("viewer", {username:"optin", groupId:"test-group", action:"block"});
   assert.equal(documents.has("friend_connections/" + pairId),false);
   assert.equal(documents.has("launch_blocks/viewer/blocked/optin"),true);
-  const {rows} = await service.getLaunchGlobalBoard.run(request({view:"weekly"}));
-  assert.deepEqual(rows, []);
 });
 
-test("global report checks opt-in and deletion even without a friendship", async () => {
+test("legacy global reports cannot bypass group or friend membership", async () => {
   const {resolveAccount} = await import("../../server/account.js");
-  const {db, documents} = fixture();
+  const {db} = fixture();
   const report = username => resolveAccount(db,{uid:"viewer"},
     {action:"launchUserSafety",operation:"report",source:"global",reason:"other",username});
-  assert.equal((await report("optin")).ok,true);
+  await assert.rejects(report("optin"),error=>error.status===403);
   await assert.rejects(report("private"),error=>error.status===403);
-  await assert.rejects(report("deleting"),error=>error.status===404);
-  assert.equal([...documents.keys()].filter(key=>key.startsWith("launch_reports/")).length,1);
+  await assert.rejects(report("deleting"),error=>error.status===403);
 });

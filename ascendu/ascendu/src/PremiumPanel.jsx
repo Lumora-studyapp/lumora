@@ -84,7 +84,7 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         <div className="lumora-premium-hero">
           <h2 id="lumora-premium-title">Lumora Premium</h2>
           {!billing.premium&&(onboarding
-            ? <p className="lumora-premium-intro">{lead || 'Study ad-free, go beyond three hours per Focus session and join unlimited groups of up to 100 members.'}</p>
+            ? <p className="lumora-premium-intro">{lead || 'Study ad-free, go beyond three hours per Focus session and create multiple groups with up to 100 members each.'}</p>
             : <ul className="lumora-premium-benefits">
               <li>Ad-free study</li>
               <li>Focus beyond three hours per session</li>

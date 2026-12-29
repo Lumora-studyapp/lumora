@@ -54,7 +54,7 @@ test("community calls work when wallet and study saving are disabled", async () 
       vm.runInContext(source.slice(node.declaration.start, node.declaration.end), context);
     }
   }
-  const community = ["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking", "getLaunchGroups",
+  const community = ["acceptCommunityTerms", "getLaunchGroups",
     "getLaunchGroupBoard", "updateLaunchGroup", "sendLaunchFriendRequest", "launchUserSafety"];
   for (const name of community) assert.equal((await context.launchCall(name)).ok, true, name);
   for (const name of ["saveLaunchSession", "editLaunchSession", "updateLaunchWallet", "claimLaunchGroupReward"]) {
@@ -64,12 +64,12 @@ test("community calls work when wallet and study saving are disabled", async () 
   context.accountRequest = async () => {
     throw Object.assign(new Error("Unknown account action."), { status: 400 });
   };
-  assert.equal((await context.launchCall("getLaunchGlobalBoard")).ok, true);
-  assert.equal(calls.at(-1), "getLaunchGlobalBoard");
+  assert.equal((await context.launchCall("getLaunchGroups")).ok, true);
+  assert.equal(calls.at(-1), "getLaunchGroups");
   const count = calls.length;
   context.accountRequest = async () => {
     throw Object.assign(new Error("Community access is suspended."), { status: 403 });
   };
-  assert.equal((await context.launchCall("getLaunchGlobalBoard")).ok, false);
+  assert.equal((await context.launchCall("getLaunchGroups")).ok, false);
   assert.equal(calls.length, count);
 });

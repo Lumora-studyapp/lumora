@@ -13,7 +13,7 @@ const boardActions = new Set(['acceptCommunityTerms', 'getLaunchGlobalBoard', 's
 
 class BoardError extends AccountError {
   constructor(code, message, details) {
-    super({ 'invalid-argument': 400, 'not-found': 404, 'already-exists': 409, 'permission-denied': 403, 'failed-precondition': 409 }[code] ?? 503, message);
+    super({ 'invalid-argument': 400, 'unavailable': 503, 'not-found': 404, 'already-exists': 409, 'permission-denied': 403, 'failed-precondition': 409 }[code] ?? 503, message);
     this.details = details;
   }
 }
@@ -100,7 +100,6 @@ export async function resolveAccount(db, identity, input) {
           termsVersion: state.get('termsVersion') ?? 0,
           communitySuspended: state.get('communitySuspended') === true,
           friendCode: state.get('friendCode') ?? null,
-          globalRankingUsername: state.get('globalRankingUsername') ?? null,
         };
       }
       return result;

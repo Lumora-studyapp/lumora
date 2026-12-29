@@ -16,10 +16,9 @@ const LAUNCH_SERVICES_ENABLED = import.meta.env.VITE_LUMORA_LAUNCH_FUNCTIONS ===
 export const STUDY_SAVING_ENABLED = import.meta.env.VITE_LUMORA_SESSION_SAVING === "true" || LAUNCH_SERVICES_ENABLED;
 const studyCallables = new Set(["saveLaunchSession","editLaunchSession"]);
 const walletCallables = new Set(["updateLaunchWallet","claimLaunchGroupReward"]);
-export const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
-const accountBoardCalls = new Set(["acceptCommunityTerms", "getLaunchGlobalBoard", "setLaunchGlobalRanking",
+const accountBoardCalls = new Set(["acceptCommunityTerms",
   "getLaunchFriends", "getLaunchFriendBoard", "respondLaunchFriendRequest", "sendLaunchFriendRequest", "getLaunchGroups", "getLaunchGroupBoard", "updateLaunchGroup", "launchUserSafety"]);
 
 export async function launchCall(name, data = {}) {

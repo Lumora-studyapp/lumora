@@ -1,13 +1,19 @@
 const { randomBytes } = require("node:crypto");
 const { readRevenueCatPremium } = require("./revenueCat.cjs");
 const { getStudyWeekKey } = require("./studyWeek");
-const { TERMS_VERSION, validRankingUsername, rankingPortraits, sharesGlobalRanking, globalRankingCandidates } = require("./globalBoard.cjs");
+const { TERMS_VERSION, validRankingUsername, rankingPortraits, globalRankingCandidates } = require("./globalBoard.cjs");
 
 const FREE_FRIEND_LIMIT = 10;
-const FREE_GROUP_LIMIT = 3;
 const FREE_MEMBER_LIMIT = 20;
 const PREMIUM_MEMBER_LIMIT = 100;
-const GROUP_LABELS = ["Study Circle", "Focus Club", "Study Crew", "Revision Team"];
+const DEFAULT_GROUP_NAME = "Study Circle";
+function groupName(value) {
+  if (typeof value !== "string") return null;
+  const name = value.normalize("NFKC").trim().replace(/ +/g, " ");
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} ’'-]{1,31}$/u.test(name)) return null;
+  const folded = name.normalize("NFKD").toLowerCase().replace(/[^a-z]/g, "");
+  return /(?:fuck|shit|bitch|nigg|cunt)/.test(folded) ? null : name;
+}
 const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
 const membersOf = group => Array.isArray(group?.members) ? [...new Set(group.members.map(canonical).filter(Boolean))] : [];
 const pairId = (a, b) => [a, b].sort().join("__");
@@ -38,7 +44,7 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
     const owner = canonical(data.owner);
     return {
       id: snap.id,
-      name: GROUP_LABELS.includes(data.name) ? data.name : GROUP_LABELS[0],
+      name: groupName(data.name) ?? DEFAULT_GROUP_NAME,
       owner: visible.includes(owner) ? owner : "",
       members: visible,
       ...(membersOf(data).includes(username) && data.inviteCode ? { inviteCode: data.inviteCode } : {}),
@@ -175,9 +181,9 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
     },
 
     launchUserSafety: async request => {
-      const { action, groupId, reason, source } = request.data || {};
+      const { action, groupId, reason } = request.data || {};
       const target = canonical(request.data?.username);
-      const validTarget = source === "global" ? validRankingUsername(target) : /^[a-z0-9_]{2,20}$/.test(target);
+      const validTarget = validRankingUsername(target);
       if (!validTarget || !["block", "report"].includes(action)) {
         throw new HttpsError("invalid-argument", "Choose a user and an action.");
       }
@@ -193,11 +199,7 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
         const friend = await tx.get(connection);
         const group = typeof groupId === "string" && /^[\w-]{1,100}$/.test(groupId) ? await tx.get(groups.doc(groupId)) : null;
         if (!friend.exists && ![username, target].every(member => membersOf(group?.data()).includes(member))) {
-          const fromGlobalBoard = source === "global" && sharesGlobalRanking((await tx.get(accounts.doc(targetUid))).data(), target);
-          if (!fromGlobalBoard) throw new HttpsError("permission-denied", "This user is outside your study circle.");
-          if ((await tx.get(db.collection("accountDeletionLocks").doc(targetUid))).exists) {
-            throw new HttpsError("not-found", "That account is unavailable.");
-          }
+          throw new HttpsError("permission-denied", "This user is outside your study circle.");
         }
         if (action === "block") {
           tx.set(blockRef(db, username, target), { target, createdAt: Date.now() });
@@ -251,6 +253,7 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
 
     updateLaunchGroup: async request => {
       const { action, groupId, label } = request.data || {};
+      const name = groupName(request.data?.name ?? label);
       const target = canonical(request.data?.username);
       const inputCode = String(request.data?.code || "").trim().toUpperCase();
       const newCode = Array.from(randomBytes(8), byte => codeAlphabet[byte % codeAlphabet.length]).join("");
@@ -261,12 +264,14 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
         if (!tiers.has(uid)) tiers.set(uid, groupTier(uid));
         return tiers.get(uid);
       };
-      const checkMembershipLimit = async (ids, uid) => {
-        if (ids.length < FREE_GROUP_LIMIT) return;
+      const checkOwnershipLimit = async (tx, ids, username, uid) => {
+        if (!ids.length) return;
+        const snapshots = await tx.getAll(...[...new Set(ids)].map(id => groups.doc(id)));
+        if (!snapshots.some(snapshot => canonical(snapshot.data()?.owner) === username)) return;
         const premium = await tier(uid);
         if (premium?.active) return;
         if (!premium) throw new HttpsError("unavailable", "We couldn't verify your subscription. Try again shortly.");
-        throw new HttpsError("failed-precondition", "Your Free plan includes three groups total.", { reason: "group-limit" });
+        throw new HttpsError("failed-precondition", "Free accounts can own one group.", { reason: "group-limit" });
       };
       return db.runTransaction(async tx => {
         const { uid, username } = await identify(request, true, tx);
@@ -274,11 +279,11 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
         const ids = (await tx.get(membership)).data()?.groupIds || [];
         const now = Date.now();
         if (action === "create") {
-          if (!GROUP_LABELS.includes(label)) throw new HttpsError("invalid-argument", "Choose a preset group label.");
-          await checkMembershipLimit(ids, uid);
+          if (!name) throw new HttpsError("invalid-argument", "Use 2–32 letters, numbers, spaces, apostrophes or hyphens for your group name.");
+          await checkOwnershipLimit(tx, ids, username, uid);
           const group = groups.doc();
           tx.create(invites.doc(newCode), { kind: "code", groupId: group.id, createdAt: now });
-          tx.create(group, { name: label, owner: username, members: [username], inviteCode: newCode, createdAt: now, updatedAt: now });
+          tx.create(group, { name, owner: username, members: [username], inviteCode: newCode, createdAt: now, updatedAt: now });
           tx.set(membership, { groupIds: [...ids, group.id], updatedAt: now });
           return { ok: true, group: { id: group.id } };
         }
@@ -310,7 +315,6 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
               throw new HttpsError("failed-precondition", "This group is full.");
             }
           }
-          await checkMembershipLimit(ids, uid);
           tx.update(ref, { members: [...members, username], updatedAt: now });
           tx.set(membership, { groupIds: [...new Set([...ids, id])], updatedAt: now });
           return { ok: true, group: { id } };
@@ -321,8 +325,15 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
           return { ok: true };
         }
         if (owner !== username) throw new HttpsError("permission-denied", "Only the group owner can do that.");
-        if (action === "transfer" && target !== username && members.includes(target)) {
+        if (action === "rename") {
+          if (!name) throw new HttpsError("invalid-argument", "Use 2–32 letters, numbers, spaces, apostrophes or hyphens for your group name.");
+          tx.update(ref, { name, updatedAt: now });
+          return { ok: true, group: { id, name } };
+        } else if (action === "transfer" && target !== username && members.includes(target)) {
           if (await blocked(db, username, target, tx)) throw new HttpsError("permission-denied", "This member is unavailable.");
+          const targetMembership = (await tx.get(memberships.doc(target))).data();
+          const targetUid = (await tx.get(usernames.doc(target))).data()?.uid;
+          await checkOwnershipLimit(tx, targetMembership?.groupIds || [], target, targetUid);
           tx.update(ref, { owner: target, updatedAt: now });
         } else if (action === "remove" && target !== username && members.includes(target)) {
           const targetRef = memberships.doc(target);
