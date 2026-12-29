@@ -84,3 +84,6 @@
 .lumora-sound-panel > label.lumora-sound-row { min-height: 44px; }
 .lumora-sound-panel .lumora-sound-volume input { height: 44px; margin: 0; }
 .lumora-sound-row > strong { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 390px) {
+  .lumora-sound-panel .lumora-sound-picker { padding-inline: 6px; gap: 4px; }
+}
