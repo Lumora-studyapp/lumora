@@ -283,7 +283,7 @@ test('account status returns only the signed-in learner’s community settings w
   });
   const request = {action:'status', includeCommunity:true, uid:'other'};
   assert.deepEqual((await resolveAccount(db, {uid:'owner'}, request)).community, {
-    termsVersion:1, communitySuspended:true, friendCode:'OWNER_CODE', globalRankingUsername:'learner',
+    termsVersion:1, communitySuspended:true, friendCode:'OWNER_CODE',
   });
   db.records.set('accountDeletionLocks/owner', {locked:true});
   await assert.rejects(resolveAccount(db, {uid:'owner'}, request), error => error.status === 403);

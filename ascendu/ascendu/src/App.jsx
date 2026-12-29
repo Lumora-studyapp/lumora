@@ -27,7 +27,7 @@ import { customerHasPremium } from "./monetizationBilling.js";
 import PremiumPanel, {CoinRewardsPanel, AdReportLink} from "./PremiumPanel.jsx";
 import { getIOSGoogleCredential } from "./iosGoogleAuth.js";
 import { getIOSAppleSignIn, iosAppleSignInEnabled } from "./iosAppleAuth.js";
-import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, GROUP_LABELS, ModerationQueue, UserSafety, launchCall } from "./LaunchSafety.jsx";
+import { OnboardingAgeStep, STUDY_SAVING_ENABLED, CommunityAccess, ModerationQueue, UserSafety, launchCall } from "./LaunchSafety.jsx";
 import {createPresenceSubscriptions} from "./presenceSubscriptions.js";
 // STUDYGROVE PREMIUM SKINS BUILD: Moon Tree, Dragon Tree, King's Oak, Diamond Tree, Lion Tree
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, memo, Fragment } from "react";
@@ -2164,7 +2164,6 @@ async function fbRemoveFriend(currentUsernameRaw,friend){
 }
 
 // Load a leaderboard for a specific (past) week key
-const GROUP_MAX_PER_USER=3;
 const PRESENCE_TTL=120*1000;
 
 async function fbLoadGroups(){
@@ -8915,7 +8914,7 @@ function weekKeyForOffset(offset, now=new Date()){
 
 const BOARD_PERIODS=[["weekly","This week"],["allTime","All time"],["past","Past weeks"]];
 
-function BoardDialog({title,onClose,busy=false,children}){
+function BoardDialog({title,onClose,busy=false,children,variant}){
   const dialogRef=useRef(null);
   const headingRef=useRef(null);
   const titleId=useId();
@@ -8926,7 +8925,7 @@ function BoardDialog({title,onClose,busy=false,children}){
   },[]);
   useLayoutEffect(()=>{headingRef.current.focus();},[title]);
 
-  return <dialog ref={dialogRef} className="lm-board-dialog" aria-labelledby={titleId}
+  return <dialog ref={dialogRef} className="lm-board-dialog" data-variant={variant} aria-labelledby={titleId}
     onCancel={event=>{event.preventDefault();if(!busy)onClose();}}
     onClick={event=>{if(event.target===event.currentTarget&&!busy)onClose();}}>
     <div>
@@ -8973,7 +8972,7 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
       <button type="button" className={podiumCard?"lm-podium-card":"lm-board-rank-row"} data-current={isMe||undefined}
         aria-label={`Rank ${entry.rank}, ${isMe?"you":entry.username}, ${time} focused. View study profile`}
         onClick={()=>onOpenProfile(entry.username,{totalSecs:entry.totalSecs,sessions:entry.sessions,periodLabel,portrait:entry.portrait})}>
-        <span className="lm-board-rank">{entry.rank}</span>
+        {!podiumCard&&<span className="lm-board-rank">{entry.rank}</span>}
         <span aria-hidden="true" className="lm-ranking-portrait">
           <CharacterPortrait skinId={entry.portrait?.skinId} value={entry.portrait?.character} size={podiumCard?48:34}/>
         </span>
@@ -8982,6 +8981,7 @@ function LeaderboardRows({entries,currentUser,subjects,onOpenProfile,periodLabel
           {!podiumCard&&isMe&&<span className="lm-board-meta">Your focus time</span>}
         </span>
         <strong className="lm-board-time">{time}</strong>
+        {podiumCard&&<span className="lm-podium-step" aria-hidden="true">{entry.rank}</span>}
       </button>
     </li>;
   };
@@ -9161,7 +9161,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   const [board,setBoard]=useState(null);
   const [view,setView]=useState("weekly");
   const [weekOffset,setWeekOffset]=useState(1);
-  const [label,setLabel]=useState(GROUP_LABELS[0]);
+  const [name,setName]=useState("");
   const [code,setCode]=useState(()=>{
     const params=new URLSearchParams(location.search);
     return (params.get("groupInvite")||params.get("group")||"").trim().toUpperCase();
@@ -9180,7 +9180,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   const week=weekKeyForOffset(view==="past"?weekOffset:0);
   const boardKey=JSON.stringify([active?.id,view,week.key,currentWeekKey,boardRetry]);
   const result=board?.key===boardKey?board.result:null;
-  const atFreeLimit=!premiumActive&&premiumKnown&&groups.length>=GROUP_MAX_PER_USER;
+  const atFreeLimit=!premiumActive&&premiumKnown&&groups.some(group=>group.owner===currentUser);
 
   const refresh=useCallback(async preferred=>{
     const request=++groupRequest.current;
@@ -9208,6 +9208,8 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
 
   function openDialog(next){
     setError("");setStatus("");setLimitReached(false);setConfirmation(null);
+    if(next==="create")setName("");
+    if(next==="settings")setName(active.name);
     setDialog(next);
   }
 
@@ -9221,6 +9223,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
       if(["create","join","delete","leave"].includes(action))openDialog(null);
       setConfirmation(null);
       await refresh(response.group?.id);
+      if(action==="rename"){setName(response.group.name);setStatus("Group name saved.");}
       if(action==="refresh")setStatus("Invite code replaced.");
       if(action==="join")setStatus("You joined the group.");
     }else{
@@ -9269,26 +9272,24 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
     {!active&&loading&&<p className="lm-board-message" role="status">Loading groups…</p>}
     {!active&&!loading&&!groupLoadError&&<BoardEmpty title="No study groups yet">Create a private group or join with an invite code.</BoardEmpty>}
     {(!loading&&!groupLoadError||active)&&<div className="lm-board-actions lm-board-group-actions">
-      <button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("create")}>Create group</button>
+      {atFreeLimit?<button type="button" className="lm-board-action" disabled={busy} onClick={showPremium}>Create another group with Premium</button>
+        :<button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("create")}>Create group</button>}
       <button type="button" className="lm-board-action" aria-haspopup="dialog" disabled={busy} onClick={()=>openDialog("join")}>Join group</button>
     </div>}
     {visible&&dialog&&(dialog!=="settings"||active)&&
       <BoardDialog title={confirmation?.title||{switch:"Your groups",settings:"Group settings",create:"Create a group",join:"Join a group"}[dialog]}
-        busy={busy} onClose={()=>openDialog(null)}>
+        busy={busy} onClose={()=>openDialog(null)} variant={dialog==="settings"&&!confirmation?"group-settings":undefined}>
         {dialog==="switch"&&<div className="lm-board-choices">
           {groups.map(group=><button key={group.id} type="button" className="lm-board-action"
             aria-pressed={group.id===activeId} onClick={()=>{setActiveId(group.id);openDialog(null);}}>
             {group.name}{group.id===activeId&&<span aria-hidden="true">✓</span>}
           </button>)}
         </div>}
-        {dialog==="create"&&<form onSubmit={event=>{event.preventDefault();void change("create",{label});}}>
-          <fieldset className="lm-board-choices">
-            <legend>Group name</legend>
-            {GROUP_LABELS.map(name=><label key={name}>
-              <input type="radio" name="group-label" value={name} checked={label===name} onChange={()=>setLabel(name)}/>{name}
-            </label>)}
-          </fieldset>
-          <button type="submit" className="lm-board-action is-primary" disabled={busy}>Create group</button>
+        {dialog==="create"&&<form onSubmit={event=>{event.preventDefault();void change("create",{name});}}>
+          <label htmlFor="lm-group-name">Group name</label>
+          <input id="lm-group-name" required minLength={2} maxLength={32} placeholder="e.g. Study Circle"
+            value={name} onChange={event=>setName(event.target.value)}/>
+          <button type="submit" className="lm-board-action is-primary" disabled={busy||name.trim().length<2}>Create group</button>
         </form>}
         {dialog==="join"&&<form onSubmit={event=>{event.preventDefault();void change("join",{code});}}>
           <label htmlFor="lm-group-code">Invite code</label>
@@ -9297,6 +9298,11 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
           <button type="submit" className="lm-board-action is-primary" disabled={busy||code.trim().length!==8}>Join group</button>
         </form>}
         {dialog==="settings"&&!confirmation&&<>
+          {active.owner===currentUser&&<form className="lm-group-name-form" onSubmit={event=>{event.preventDefault();void change("rename",{name});}}>
+            <label htmlFor="lm-edit-group-name">Group name</label>
+            <input id="lm-edit-group-name" required minLength={2} maxLength={32} value={name} onChange={event=>setName(event.target.value)}/>
+            <button className="lm-board-action" type="submit" disabled={busy||name.trim().length<2||name.trim()===active.name}>Save name</button>
+          </form>}
           {active.inviteCode&&<div className="lm-board-code">
             <div><small>Invite code</small><code>{active.inviteCode}</code></div>
             <button type="button" className="lm-board-action" disabled={busy} onClick={async()=>{
@@ -9317,7 +9323,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
               </div>}
             </li>)}
           </ul>
-          <div className="lm-board-actions">
+          <div className="lm-board-actions lm-group-settings-footer">
             {active.owner===currentUser?<><button className="lm-board-action" type="button" disabled={busy} onClick={()=>change("refresh")}>Replace invite</button>
               <button className="lm-board-action is-danger" type="button" disabled={busy}
                 onClick={()=>confirm("delete","Delete this group?",`${active.name} will be deleted for all members.`)}>Delete group</button></>
@@ -9333,91 +9339,26 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
               onClick={()=>change(confirmation.action,confirmation.username?{username:confirmation.username}:{})}>Confirm</button>
           </div>
         </>}
-        {(dialog==="create"||dialog==="join")&&premiumKnown&&!premiumActive&&<p>{groups.length} of {GROUP_MAX_PER_USER} groups used on Free</p>}
         {error&&<p role="alert">{error}</p>}
         {status&&<p role="status">{status}</p>}
-        {(dialog==="create"||dialog==="join")&&(atFreeLimit||limitReached)&&
+        {dialog==="create"&&limitReached&&
           <button type="button" className="lm-board-action" disabled={busy} onClick={showPremium}>See Premium group benefits</button>}
       </BoardDialog>}
   </section>;
 }
 
-function GlobalLeaderboardPanel({currentUser,account,subjects,currentWeekKey,onOpenProfile,visible,onSharingChanged}){
-  const [view,setView]=useState("weekly");
-  const [weekOffset,setWeekOffset]=useState(1);
-  const [rows,setRows]=useState([]);
-  const [loading,setLoading]=useState(true);
-  const [loadError,setLoadError]=useState("");
-  const [preferenceError,setPreferenceError]=useState("");
-  const [updating,setUpdating]=useState(false);
-  const [attempt,setAttempt]=useState(0);
-  const [sharingOpen,setSharingOpen]=useState(false);
-  const enrolled=account.globalRankingUsername===currentUser;
-  useEffect(()=>{if(!visible)setSharingOpen(false);},[visible]);
-  const weekKey=view==="past"?weekKeyForOffset(weekOffset).key:undefined;
-  const periodLabel=view==="allTime"?"All time":view==="past"?weekKeyForOffset(weekOffset).rangeLabel:"This week";
-  const reload=()=>setAttempt(value=>value+1);
-
-  useEffect(()=>{
-    if(!visible)return undefined;
-    let live=true;
-    setLoading(true);setLoadError("");setRows([]);
-    launchCall("getLaunchGlobalBoard",{view,...(weekKey?{weekKey}:{})}).then(result=>{
-      if(!live)return;
-      setLoading(false);
-      if(result.ok)setRows(result.rows);else setLoadError(result.code==="functions/not-found"
-        ? "Global rankings aren’t available on the server yet." : result.error);
-    });
-    return ()=>{live=false;};
-  },[view,weekKey,currentWeekKey,visible,attempt]);
-
-  async function changeSharing(){
-    setUpdating(true);setPreferenceError("");
-    const result=await launchCall("setLaunchGlobalRanking",{enabled:!enrolled});
-    if(result.ok){setSharingOpen(false);onSharingChanged();reload();}else setPreferenceError(result.error);
-    setUpdating(false);
-  }
-
-  return <section className="lm-board-section" aria-labelledby="global-ranking-title">
-    <header className="lm-board-heading">
-      <h2 id="global-ranking-title">Global leaderboard</h2>
-      <button type="button" className="lm-board-action" aria-haspopup="dialog" onClick={()=>{
-        setPreferenceError("");setSharingOpen(true);
-      }}>{enrolled?"Sharing settings":"Join leaderboard"}</button>
-    </header>
-    <LeaderboardPeriods view={view} weekOffset={weekOffset} setView={setView} setWeekOffset={setWeekOffset}/>
-    {view==="weekly"&&<div className="lm-board-week-label"><small>Resets Monday, 4 am Sydney time</small></div>}
-    {loadError?<BoardError onRetry={reload} retryLabel="Retry rankings">{loadError}</BoardError>:
-      <LeaderboardRows entries={rows} currentUser={currentUser} subjects={subjects} loading={loading} periodLabel={periodLabel}
-        emptyBody={enrolled?"Complete a study session to appear here.":"Join the leaderboard and save a study session to appear here."}
-        onOpenProfile={(username,stats)=>onOpenProfile(username,stats,{source:"global",onBlock:reload})}/>}
-    {visible&&sharingOpen&&<BoardDialog title={enrolled?"Leaderboard sharing":"Join the leaderboard?"}
-      onClose={()=>setSharingOpen(false)} busy={updating}>
-      <p>Joining shares your username, character portrait, focus time and session count with signed-in community members, including totals from past weeks.</p>
-      {preferenceError&&<p role="alert">{preferenceError}</p>}
-      <button type="button" className={`lm-board-action ${enrolled?"is-danger":"is-primary"}`} disabled={updating}
-        onClick={changeSharing}>{updating?"Saving…":enrolled?"Leave leaderboard":"Join leaderboard"}</button>
-    </BoardDialog>}
-  </section>;
-}
-
 function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
-  const [section,setSection]=useState(()=>{
-    const params=new URLSearchParams(location.search);
-    return params.has("group")||params.has("groupInvite")?"groups":"global";
-  });
+  const [section,setSection]=useState("groups");
   useEffect(()=>{if(visible)report("leaderboard_viewed",{section});},[visible,section]);
-  return <><CommunityAccess visible={visible}>{(account, reloadAccount)=><>
+  return <><CommunityAccess visible={visible}>{account=><>
     <h1 className="lm-board-title">Leaderboard</h1>
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
-      {[["global","Global"],["groups","Groups"],["friends","Friends"]].map(([id,title])=>
+      {[["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
           {title}{id==="friends"&&network.incoming.length>0&&` (${network.incoming.length})`}
         </button>)}
     </SlidingGroup>
-    {section==="global"?<GlobalLeaderboardPanel currentUser={currentUser} account={account} subjects={subjects}
-      currentWeekKey={currentWeekKey} onOpenProfile={onOpenProfile} visible={visible} onSharingChanged={reloadAccount}/>
-      :section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
+    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
         onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
       :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
         friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey}/>}
@@ -12030,7 +11971,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               (weeklyPlan.name ? weeklyPlan.name + ", keep" : "Keep") +
               " your " +
               weeklyPlan.daily +
-              "-minute routine ad-free. Focus beyond three hours or join unlimited groups of up to 100 members."
+              "-minute routine ad-free. Focus beyond three hours or create multiple groups with up to 100 members each."
             }
           />
         </div>

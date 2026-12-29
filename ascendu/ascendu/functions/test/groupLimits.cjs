@@ -61,30 +61,46 @@ function fixture() {
   const call = (uid, action, data) => callable.run({auth:{uid}, data:{action, ...data}});
   return {
     user, group, tiers, rows,
-    create: uid => call(uid, "create", {label:"Study Circle"}),
+    create: (uid, name = "Study Circle") => call(uid, "create", {name}),
+    rename: (uid, groupId, name) => call(uid, "rename", {groupId, name}),
     join: uid => call(uid, "join", {code:"ABCDEFGH"}),
     leave: uid => call(uid, "leave", {groupId:"fixture"}),
     transfer: uid => call("owner", "transfer", {groupId:"fixture", username:uid}),
   };
 }
 
-test("a free account's owned and joined groups share the three-group cap", async () => {
+test("Free can own one group and join others while Premium can create another", async () => {
   const f = fixture();
   f.user("owner");
   f.user("free", false, 2);
   f.group(1);
+  const results = await Promise.allSettled([f.create("free"), f.create("free")]);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(results.find(result => result.status === "rejected").reason.details.reason, "group-limit");
   assert.equal((await f.join("free")).ok, true);
-  assert.equal((await f.join("free")).ok, true);
-  await assert.rejects(f.create("free"), error => error.details?.reason === "group-limit");
-  await f.leave("free");
-  assert.equal((await f.create("free")).ok, true);
-  await assert.rejects(f.join("free"), error => error.details?.reason === "group-limit");
+  await assert.rejects(f.transfer("free"), { code: "failed-precondition" });
   f.tiers.set("free", {active:true});
-  assert.equal((await f.join("free")).ok, true);
   assert.equal((await f.create("free")).ok, true);
   f.tiers.set("free", {active:false});
   await assert.rejects(f.create("free"), {code:"failed-precondition"});
   assert.equal(f.rows.get("leaderboard_group_memberships/free").groupIds.length, 5);
+});
+
+test("both tiers can name and rename their groups while members cannot rename", async () => {
+  for (const premium of [true, false]) {
+    const f = fixture();
+    f.user("owner", premium);
+    f.user("guest");
+    await assert.rejects(f.create("owner", "https://bad.example"), {code:"invalid-argument"});
+    await assert.rejects(f.create("owner", "Shït club"), {code:"invalid-argument"});
+    const {group} = await f.create("owner", " Révision  Team ");
+    const saved = f.rows.get("leaderboard_groups/" + group.id);
+    assert.equal(saved.name, "Révision Team");
+    f.rows.get("leaderboard_groups/" + group.id).members.push("guest");
+    await assert.rejects(f.rename("guest", group.id, "Other Team"), {code:"permission-denied"});
+    assert.equal((await f.rename("owner", group.id, "Exam Crew")).group.name, "Exam Crew");
+    assert.equal(f.rows.get("leaderboard_groups/" + group.id).name, "Exam Crew");
+  }
 });
 
 test("capacity uses the owner's tier and concurrent joins cannot take the same final place", async () => {
