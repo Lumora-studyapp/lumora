@@ -1399,13 +1399,16 @@ button.lm-board-rank-row { cursor: pointer; }
   border-radius: var(--lm-radius);
 }
 .lm-board-week-label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; color: var(--lm-muted); }
+.lm-board-rankings { display: grid; gap: 12px; }
+.lm-board-rankings .lm-board-list { overflow: clip; }
+.lm-board-rankings .lm-board-time { font-size: 1rem; }
 .lm-board-podium {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: clamp(5px, 2vw, 14px);
-  width: min(calc(100% - 24px), 460px);
-  margin: 8px auto 14px;
+  width: min(100%, 460px);
+  margin: 8px auto 4px;
   padding: 0;
   list-style: none;
 }
@@ -1452,6 +1455,7 @@ button.lm-board-rank-row { cursor: pointer; }
   font-weight: 800;
 }
 .lm-podium-card .lm-board-identity { width: 100%; }
+.lm-podium-card .lm-board-time { color: var(--lm-text); font-size: clamp(1rem, 4.3vw, 1.25rem); }
 .lm-podium-card .lm-board-name-line { justify-content: center; overflow: hidden; }
 .lm-podium-card .lm-board-name-line strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lm-podium-card .lm-ranking-portrait {
@@ -1465,17 +1469,20 @@ button.lm-board-rank-row { cursor: pointer; }
 .lm-board-own-rank { border-radius: 14px; outline: 2px solid var(--lm-border); outline-offset: -2px; }
 
 .lm-board-dialog h2:focus { outline: none; }
-.lm-board-dialog[data-variant="group-settings"] .lm-board-dialog-body { gap: 16px; }
+.lm-board-dialog[data-variant="group-settings"] .lm-board-dialog-body { gap: 20px; }
+.lm-board-dialog[data-variant="group-settings"] :is(p, .lm-board-members strong, code) { font-size: 1rem; }
+.lm-group-members-section { width: 100%; }
+.lm-group-members-section h3 { margin-bottom: 4px; }
 .lm-board-dialog .lm-group-name-form {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
 }
 .lm-group-name-form label { grid-column: 1 / -1; }
+.lm-group-name-form .is-primary:disabled { background: var(--lm-selected); color: var(--lm-muted); }
 .lm-board-dialog[data-variant="group-settings"] .lm-board-code {
   box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid var(--lm-border);
-  border-radius: 12px;
+  padding-block: 8px;
+  border-block: 1px solid var(--lm-border);
 }
 .lm-group-settings-footer {
   width: 100%;
