@@ -50,7 +50,7 @@ import "./accountSettings.css";
 import {CharacterEditor,CharacterFullBody,CharacterPortrait,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
-import {soundEffects,normalizeSoundPreferences,availableSoundPreferences,studyAmbience} from "./soundEffects.js";
+import {soundEffects,normalizeSoundPreferences,studyAmbience} from "./soundEffects.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
@@ -9782,8 +9782,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   },[]);
   useEffect(()=>{
     soundEffects.stop();
-    soundEffects.configure(availableSoundPreferences(user ? soundPreferences : {enabled:false},monetization.premium));
-  },[user,soundPreferences,monetization.premium]);
+    soundEffects.configure(user ? soundPreferences : {enabled:false});
+  },[user,soundPreferences]);
   const saveSoundPreferences=async value=>{
     const next=normalizeSoundPreferences(value);
     setSoundPreferences(next);lsSet(`lumora_sounds_${user}`,next);
@@ -11629,7 +11629,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     (offlineStudy||verifiedStudy.current?.uid===notificationUid&&verifiedStudy.current?.username===user));
   const notificationRevision=useMemo(()=>({}),[activeSnapshot,running,paused,pomodoro.phase,pomodoro.round,
     pomodoro.awaitingNext,exams,tasks,history,queueRows,notificationDayKey,otherTabActive,nativeClockRevision]);
-  const notifications=useStudyNotifications({uid:notificationUid,ready:notificationReady,revision:notificationRevision,premium:monetization.premium,
+  const notifications=useStudyNotifications({uid:notificationUid,ready:notificationReady,revision:notificationRevision,
     beforeRefresh:()=>running&&!nativeEndPending.current ? pullNativeClock() : undefined,
     getSchedule:()=>({
       timer:running&&startTimeRef.current ? activeSnapshot({paused:false}) : null,
@@ -11884,6 +11884,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           still={onboardingMotionDisabled}
           defaults={DEFAULT_SUBJECTS}
           replay={replayingOnboarding}
+          soundPreferences={user?soundPreferences:undefined}
           initial={{ ...weeklyPlan, subjects, model: characterAvatar.model }}
           onExit={handleExitOnboarding}
           onApply={(state) => applySetup(state, replayingOnboarding)}

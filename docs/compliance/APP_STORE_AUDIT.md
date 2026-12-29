@@ -123,3 +123,9 @@ Apple’s live review guidelines, submission requirements and gesture guidance r
 ### Subject replay and Live Activity follow-up
 
 Replay reuses saved subject IDs by normalized name and resolves the study plan to those IDs. Duplicate names already saved are shown once in the focus pickers. Original IDs and records remain available to session history, plans and tasks. The Live Activity is still bundled. Explicit end-flow hiding now clears the presentation marker, so choosing Keep studying can show the same timer again. Foreground sync also rechecks system authorization. Apple’s ActivityKit documentation returned the same proxy HTTP 403. Verify Lock Screen and Dynamic Island behavior on the signed iOS candidate. [ActivityKit guidance](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)
+
+## Sound settings availability · 29 December 2026
+
+All signed-in users can customize event cues and native timer alert and reminder tones. Background rain during a study session remains Premium. The Scroller sounds switch saves through existing sound preferences and affects audible ticks independently of haptics. This applies without a release flag or SDK change.
+
+The live Apple review guidelines, submission requirements, and Playing audio guidance returned proxy HTTP 403. The three project checklists and October 2026 baseline informed the source review. The current-policy check and signed-device tests for native tone selection, actual notification playback and subscription downgrade remain open. [Review guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Submission requirements](https://developer.apple.com/news/upcoming-requirements/) · [Playing audio](https://developer.apple.com/design/human-interface-guidelines/playing-audio)
