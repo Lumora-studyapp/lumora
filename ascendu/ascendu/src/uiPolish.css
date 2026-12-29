@@ -1245,6 +1245,7 @@ button.lm-board-rank-row { cursor: pointer; }
   max-height: min(82dvh, calc(100dvh - var(--lumora-safe-top, 0px) - 12px));
   box-sizing: border-box;
   overflow: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain;
   border-radius: var(--lm-menu-radius) var(--lm-menu-radius) 0 0;
   border: 1px solid var(--lm-border);
@@ -1253,6 +1254,7 @@ button.lm-board-rank-row { cursor: pointer; }
   box-shadow: 0 12px 38px rgb(17 13 31 / 18%);
   transform: translateY(10px);
 }
+.sg-shell .lm-bottom-menu::-webkit-scrollbar { display: none; }
 .lm-menu-overlay[data-open="true"] .lm-bottom-menu { transform: translateY(0); }
 @media (max-width: 760px) {
   .sg-shell .lm-bottom-menu {
@@ -1497,7 +1499,6 @@ button.lm-board-rank-row { cursor: pointer; }
   background: var(--lm-panel) !important;
   border-color: var(--lm-border) !important;
 }
-.sg-shell[data-background] .sg-main-menu-sheet .lm-menu-row[data-primary="focus"],
 .sg-shell[data-background] .sg-main-menu-sheet .lm-menu-row[data-primary]:is([aria-current="page"], :hover, :focus-visible) {
   background: var(--lm-selected) !important;
 }
@@ -1535,4 +1536,18 @@ button.lm-board-rank-row { cursor: pointer; }
 }
 @media (max-width: 380px) {
   .sg-stats-dashboard .lm-stats-periods > button { font-size: 11px; padding-inline: 2px; }
+}
+
+/* Hide iOS study scroll indicators without changing scrollability. */
+html:has(.lumora-workspace-shell[data-native-study]),
+body:has(.lumora-workspace-shell[data-native-study]),
+.lumora-workspace-shell[data-native-study],
+.lumora-workspace-shell[data-native-study] * {
+  scrollbar-width: none !important;
+}
+html:has(.lumora-workspace-shell[data-native-study])::-webkit-scrollbar,
+body:has(.lumora-workspace-shell[data-native-study])::-webkit-scrollbar,
+.lumora-workspace-shell[data-native-study]::-webkit-scrollbar,
+.lumora-workspace-shell[data-native-study] *::-webkit-scrollbar {
+  display: none !important;
 }

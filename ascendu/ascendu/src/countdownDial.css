@@ -1,6 +1,12 @@
+/* The timer grid must size to the view, independently of the scroll track. */
+.sg-shell[data-native-study] .lumora-timer-copy {
+  width: min(100%, 420px);
+}
 /* A stationary playhead over a moving, unlabeled five-minute scale. */
 .sg-shell[data-native-study] .lm-countdown-dial.lm-countdown-ruler {
-  width: min(420px, calc(100vw - 48px));
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 420px);
+  min-width: 0;
   padding: 0;
   border-radius: 0;
   cursor: default;
@@ -19,13 +25,13 @@
   color: var(--sg-theme-text, var(--lm-accent-text));
 }
 .lm-countdown-scroll {
+  display: flex;
+  width: 100%;
   height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-inline: 50%;
   box-sizing: border-box;
   scrollbar-width: none;
-  scroll-snap-type: x proximity;
   overscroll-behavior-x: contain;
   touch-action: pan-x;
   cursor: grab;
@@ -34,8 +40,14 @@
 }
 .lm-countdown-scroll::-webkit-scrollbar { display: none; }
 .lm-countdown-scroll:active { cursor: grabbing; }
+/* Real end spacers keep both limits centered in WKWebView. */
+.lm-countdown-scroll::before, .lm-countdown-scroll::after {
+  content: "";
+  flex: 0 0 50%;
+}
 .lm-countdown-track {
   position: relative;
+  flex: none;
   height: 100%;
 }
 .lm-countdown-stop {
@@ -43,7 +55,6 @@
   top: 0;
   width: 0;
   height: 100%;
-  scroll-snap-align: center;
 }
 .lm-countdown-tick {
   position: absolute;

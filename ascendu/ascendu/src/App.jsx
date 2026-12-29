@@ -1,3 +1,4 @@
+import {resolveSetupSubjects, uniqueStudySubjects} from "./studySubjects.js";
 import OnboardingProgress from './OnboardingProgress.jsx';
 import PrivacyPolicyLink, { PRIVACY_POLICY_URL } from './PrivacyPolicyLink.jsx';
 import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
@@ -10967,6 +10968,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     if(newProfileUid){
       verifiedStudy.current={uid,username:uname};
+      scopeStudyTimer(uid);
       report("account_created",{},"account-created");
       if(!journeyEnabled){analytics.complete();setNewProfileOfferUid(uid);}
       if(!journeyEnabled&&acceptedStudyPlan.current){
@@ -11532,7 +11534,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     setTab("timer");
   },[]);
   useMenuSwipe({
-    enabled:Boolean(user&&prefsReady&&!onboardingStep&&!running&&!paused&&!offlineStudy&&(showMenu||tab==="timer")),
+    enabled:Boolean(user&&prefsReady&&!onboardingStep&&!running&&!paused&&!offlineStudy),
     open:showMenu, onOpen:openMenuBySwipe, onReturn:returnToFocus,
   });
   const menuLabel=["Menu",plannerOverdue?"Overdue tasks":null,notificationCounts.total
@@ -11640,7 +11642,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   });
   const liveTimerEnabled=notifications.preferences.liveTimer;
   const publishTimer=useCallback(async ()=>{
-    if(!notificationReady||nativeRecoveryPending.current||nativeEndPending.current||otherTabActive)return;
+    if(!notificationReady||nativeRecoveryPending.current||nativeEndPending.current||otherTabActive||shortEndRequested)return;
     if(!nativeNotificationsAvailable)return;
     const state=makeStudyTimerState(running ? activeSnapshot({paused:!startTimeRef.current}) : null,subjectObj?.label);
     if(running&&!state){await pullNativeClock(true);return;}
@@ -11649,7 +11651,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       await applyCurrentTimerCommands(commands);
     }
   },[notificationReady,notificationUid,running,activeSnapshot,subjectObj?.label,liveTimerEnabled,
-    otherTabActive,applyCurrentTimerCommands,pullNativeClock,pomodoro.phase,pomodoro.round,pomodoro.awaitingNext,nativeClockRevision]);
+    otherTabActive,shortEndRequested,applyCurrentTimerCommands,pullNativeClock,pomodoro.phase,pomodoro.round,pomodoro.awaitingNext,nativeClockRevision]);
 
   useEffect(()=>{
     if(!nativeNotificationsAvailable)return;
@@ -11740,10 +11742,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const added = answers.subjects?.length
       ? answers.subjects
       : [{ id: "general", label: "General study", color: "#784A92", emoji: "📖" }];
-    const nextSubjects = replay
-      ? [...subjects, ...added.filter((item) => !subjects.some((old) => old.id === item.id))]
-      : added;
-    const plan = buildPlan(answers);
+    const {subjects:nextSubjects,subjectIds}=resolveSetupSubjects(replay?subjects:[],added);
+    const plan = {...buildPlan(answers),subjectIds};
     const avatar = normalizeCharacter({ ...characterAvatar, model: plan.model });
     const skin = "lumora-scholar-" + plan.model;
     const ok = await saveWeeklyPlan(plan, {
@@ -12192,7 +12192,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         <><FocusScreen subject={subjectObj} mode={mode} elapsed={elapsed} duration={duration}
           sessionId={sessionIdRef.current} animationMode={animationMode} animationsDisabled={animationsDisabled}
           paused={paused} onPause={pauseSession} onEnd={endSessionFromFocus} coins={walletCoins} avatar={sessionLook.current.skin===STUDIO?sessionLook.current.avatar:characterAvatar} skin={sessionLook.current.skin} enhance={enhancements[activeSkin]||0}
-          subjects={subjects} onChangeSubject={changeFocusSubject}
+          subjects={uniqueStudySubjects(subjects,subject)} onChangeSubject={changeFocusSubject}
           presence={pomodoro.phase==="break"&&timerStyle==="pomodoro"?null:presence} currentUser={user}
           timerStyle={timerStyle} pomodoro={pomodoro} premiumSession={!!sessionBillingMode.current} task={activeTaskRef.current}
           onSkipBreak={skipPomodoroBreak} onStartNext={startNextPomodoro}/>
@@ -12295,7 +12295,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
                 <StudyingNow presence={presence} currentUser={user}/>
 
                 <FocusSelectors mode={timerStyle==="pomodoro"?"pomodoro":mode}
-                  subjects={subjects} subject={subject}
+                  subjects={uniqueStudySubjects(subjects,subject)} subject={subject}
                   onModeChange={next=>{
                     if(next==="pomodoro")chooseTimerStyle("pomodoro");
                     else{chooseTimerStyle("standard");switchMode(next);}

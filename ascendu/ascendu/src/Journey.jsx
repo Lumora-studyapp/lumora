@@ -1,3 +1,4 @@
+import { subjectKey, uniqueStudySubjects } from './studySubjects.js';
 import { useRulerFeedback } from './rulerFeedback.js';
 import OnboardingProgress from './OnboardingProgress.jsx';
 import { analytics, permissionResult } from './analytics.js';
@@ -124,7 +125,6 @@ function Choices({ items, selected, onSelect }) {
     </div>
   );
 }
-const subjectKey = (label) => label.trim().toLowerCase();
 function Subjects({ defaults, education, subjects, change }) {
   const [custom, setCustom] = useState('');
   const [created, setCreated] = useState(() => subjects);
@@ -493,12 +493,7 @@ function Rewards({ still }) {
 export function Journey({ defaults, replay, uid, initial, still, onExit, onSignIn, onAccount, onApply }) {
   const [state, set] = useState(() => {
     if (replay) {
-      const subjects = new Map();
-      for (const subject of initial.subjects || []) {
-        const key = subjectKey(subject.label);
-        if (!subjects.has(key)) subjects.set(key, subject);
-      }
-      return { step: 1, answers: { ...initial, subjects: [...subjects.values()] } };
+      return { step: 1, answers: { ...initial, subjects: uniqueStudySubjects(initial.subjects || []) } };
     }
     const saved = uid ? readSetup(accountDraftKey(uid)) : readSignupSetup();
     if (!uid && saved.step === 21 && saved.answers) return { ...saved, step: 19 };

@@ -137,7 +137,7 @@ export function useMenuSwipe({ enabled, open, onOpen, onReturn }) {
       const target = event.target;
       if (!(target instanceof Element) || target.closest(controls) || (!open && target.closest("button, a"))) return;
       const panel = target.closest('#lumora-main-menu');
-      if (open ? !panel : (!target.closest('.lumora-focus-shell') || document.querySelector(dialog))) return;
+      if (open ? !panel : (!target.closest('.lumora-workspace-shell') || document.querySelector(dialog))) return;
       const touch = event.touches[0];
       if (touch.clientX < 20 || touch.clientX > window.innerWidth - 20) return;
       start = touch;

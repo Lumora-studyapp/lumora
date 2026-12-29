@@ -8,6 +8,8 @@ class LumoraViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         if let webView = bridge?.webView {
+            webView.scrollView.showsVerticalScrollIndicator = false
+            webView.scrollView.showsHorizontalScrollIndicator = false
             // Keep the native area exposed by keyboard resizing in the page theme.
             pageBackgroundObservation = webView.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak self] webView, _ in
                 let color = webView.underPageBackgroundColor
