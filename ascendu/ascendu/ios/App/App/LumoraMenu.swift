@@ -440,7 +440,7 @@ private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
                                 HStack {
                                     Text(String(model.profile.title.prefix(1)).uppercased())
                                         .font(.headline).padding(12)
-                                        .background(.purple.opacity(0.19), in: Circle())
+                                        .background(Color.primary.opacity(0.08), in: Circle())
                                         .accessibilityHidden(true)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(model.profile.title).font(.headline)
@@ -485,7 +485,7 @@ private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
                                             .frame(maxWidth: .infinity, minHeight: 44)
                                             .background {
                                                 if option.selected {
-                                                    Capsule().fill(.purple.opacity(0.19))
+                                                    Capsule().fill(Color.primary.opacity(0.12))
                                                         .matchedGeometryEffect(id: "selection", in: motionSelection)
                                                 }
                                             }
@@ -503,6 +503,7 @@ private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
                             .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
                         }.padding(.vertical, 8)
                     }
+                    .scrollIndicators(.hidden)
                 }
                 .padding(12)
                 .onChange(of: model.accountReturnFocus, initial: true) { _, target in
@@ -537,14 +538,14 @@ private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
                     }
                     if let badge = row.badge {
                         Text(badge).font(.caption.weight(.bold)).padding(5)
-                            .background(.purple.opacity(0.20), in: Capsule())
+                            .background(Color.primary.opacity(0.12), in: Capsule())
                             .accessibilityLabel("\(badge) \(row.badgeLabel ?? "")")
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 5).frame(minHeight: 44)
                 .background {
-                    if row.selected == true || row.primary {
-                        ConcentricRectangle().fill(.purple.opacity(row.selected == true ? 0.25 : 0.11))
+                    if row.selected == true {
+                        RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.12))
                     }
                 }
                 .contentShape(Rectangle())

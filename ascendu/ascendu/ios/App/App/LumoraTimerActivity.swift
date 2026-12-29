@@ -67,6 +67,8 @@ final class StudyTimerActivityHost {
     func read(owner: String, sessionId: String, hide: Bool) -> [[String: Any]] {
         guard !owner.isEmpty, owner == record.owner, sessionId == record.clock?.sessionId else { return [] }
         if hide {
+            // The app may cancel ending this session and show it again.
+            record.presentedSession = nil
             record.visible = false
             persist()
             updateDisplay()
@@ -87,8 +89,8 @@ final class StudyTimerActivityHost {
             if !outstanding.isEmpty { return outstanding.map(\.payload) }
             next.token = record.clock?.token
             if next == record.clock, visible == record.visible {
-                // A request made while the app was inactive can be retried when it wakes.
-                if record.presentedSession != next.sessionId { updateDisplay() }
+                // Foreground resync also checks for changes in system authorization.
+                updateDisplay()
                 return []
             }
         } else {
@@ -146,8 +148,13 @@ final class StudyTimerActivityHost {
 
     private func presentLatest() async {
         let activities = Activity<StudyTimerAttributes>.activities
+        let authorized = ActivityAuthorizationInfo().areActivitiesEnabled
+        if !authorized, record.presentedSession != nil {
+            record.presentedSession = nil
+            persist()
+        }
         guard record.visible, let clock = record.clock, clock.expiresAt > Date().timeIntervalSince1970 * 1_000,
-              ActivityAuthorizationInfo().areActivitiesEnabled else {
+              authorized else {
             for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
