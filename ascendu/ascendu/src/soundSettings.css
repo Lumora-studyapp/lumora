@@ -28,9 +28,59 @@
   --sound-scroll-track:color-mix(in srgb,var(--sg-theme-accent,#9473AD) 8%,var(--sg-theme-panel-solid,var(--sg-theme-neutral,#fff)));
   scrollbar-width:thin;
   scrollbar-color:var(--sound-scroll-thumb) var(--sound-scroll-track);
-  scrollbar-gutter:stable;
+  scrollbar-gutter:stable both-edges;
 }
 .lumora-sound-panel::-webkit-scrollbar,.lumora-sound-options::-webkit-scrollbar{width:6px;height:6px}
 .lumora-sound-panel::-webkit-scrollbar-track,.lumora-sound-options::-webkit-scrollbar-track{background:var(--sound-scroll-track);border-radius:12px;margin-block:12px}
 .lumora-sound-panel::-webkit-scrollbar-thumb,.lumora-sound-options::-webkit-scrollbar-thumb{background:var(--sound-scroll-thumb);border-radius:12px;border:1px solid var(--sound-scroll-track)}
 .lumora-sound-panel::-webkit-scrollbar-thumb:hover,.lumora-sound-options::-webkit-scrollbar-thumb:hover{background:var(--sg-theme-accent-strong,var(--sound-scroll-thumb))}
+
+/* Align the sheet around one inset, with flat groups and shared control columns. */
+.lumora-sound-panel {
+  padding: clamp(14px, 4vw, 24px);
+  --sound-preview-width: 44px;
+  --sound-picker-width: 130px;
+}
+.sg-shell .lumora-sound-panel > .lumora-sheet-header,
+.lumora-sound-panel > .lumora-sheet-header {
+  align-items: center;
+  background: transparent !important;
+  border-radius: 0;
+  border-bottom: 1px solid var(--lm-border, #e7dfea);
+  box-shadow: none !important;
+  padding: 0 0 10px;
+}
+.lumora-sound-panel h2 { margin: 0; }
+.lumora-sound-panel h3 { font-size: 1rem; margin: 18px 0 4px; }
+.lumora-sound-panel :is(.lumora-sound-master, .lumora-sound-volume, .lumora-sound-row strong) {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.lumora-sound-panel :is(.lumora-sound-master, .lumora-sound-row label) { min-height: 44px; }
+.lumora-sound-panel .lumora-sound-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 6px 0;
+  background: transparent;
+  border-radius: 0;
+  border-color: var(--lm-border, #e7dfea);
+}
+.lumora-sound-row label { flex: 1; justify-content: space-between; }
+.lumora-sound-panel input[type=checkbox] { margin: 0; }
+.lumora-sound-panel .lumora-sound-picker { width: var(--sound-picker-width); min-width: 0; }
+.lumora-sound-row > div { width: auto; margin: 0; }
+.lumora-sound-row > div > button:last-child {
+  min-width: var(--sound-preview-width);
+}
+.lumora-sound-panel button { font-size: .875rem; }
+.lumora-sound-panel footer p:empty { display: none; }
+.lumora-sound-panel footer { margin-top: 20px; }
+
+@media (max-width: 390px) {
+  .lumora-sound-panel { --sound-picker-width: 108px; }
+  .lumora-sound-panel .lumora-sound-row { gap: 8px; }
+  .lumora-sound-row label { gap: 6px; }
+}
+.lumora-sound-panel > label.lumora-sound-row { min-height: 44px; }
+.lumora-sound-panel .lumora-sound-volume input { height: 44px; margin: 0; }
+.lumora-sound-row > strong { min-width: 0; overflow-wrap: anywhere; }

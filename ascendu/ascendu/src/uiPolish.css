@@ -488,8 +488,6 @@
   border-radius: 18px;
   box-shadow: var(--lm-shadow);
 }
-.sg-shell .lumora-sound-row { background: var(--lm-surface); border-color: var(--lm-border); border-radius: 12px; }
-.sg-shell .lumora-sound-panel :is(button,select) { min-height: 44px; font-size: 13px; }
 .sg-shell .lumora-sound-row small,.sg-shell .lumora-sound-note { font-size: 12px; color: var(--lm-muted); }
 .sg-shell .lumora-sound-panel .lumora-sound-save { background: var(--lm-primary); color: #fff; border-color: transparent; }
 .sg-shell .lumora-sound-panel .lumora-sound-save:disabled { background: var(--sg-theme-control-track); color: var(--lm-muted); opacity: 1; }

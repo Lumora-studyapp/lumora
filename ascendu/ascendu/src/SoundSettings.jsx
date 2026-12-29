@@ -58,9 +58,8 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
       <h3>Event sounds</h3>
       {SOUND_EVENTS.map(({id,label})=>{
         return <div key={id} className="lumora-sound-row">
-          <label><input aria-label={label+' sound'} type="checkbox" checked={preferences.events[id].enabled}
-            disabled={!preferences.enabled||saving} onChange={event=>changeEvent(id,{enabled:event.target.checked})}/>
-            <strong>{label}</strong></label>
+          <label><strong>{label}</strong><input aria-label={label+' sound'} type="checkbox" checked={preferences.events[id].enabled}
+            disabled={!preferences.enabled||saving} onChange={event=>changeEvent(id,{enabled:event.target.checked})}/></label>
           <div>
             <SoundPicker label={label} options={SOUND_STYLES}
               value={preferences.events[id].style} disabled={!preferences.enabled||saving} onChange={style=>changeEvent(id,{style})}/>
@@ -82,8 +81,10 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
               <SoundPicker label={label} value={tone}
                 options={NOTIFICATION_TONES} disabled={saving}
                 onChange={value=>{tonePreview.current?.pause();setTones({...tones,[key]:value});setStatus('');}}/>
-              <button type="button" disabled={tone==='silent'||saving}
-                aria-label={`Preview ${label.toLowerCase()} tone`} onClick={()=>previewTone(tone)}>Preview</button>
+              <button type="button" className="lumora-sound-preview" disabled={tone==='silent'||saving}
+                aria-label={`Preview ${label.toLowerCase()} tone`} onClick={()=>previewTone(tone)}>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11L13 8z"/></svg>
+              </button>
             </div>
           </div>;
         })}
