@@ -59,7 +59,14 @@ export function useMenuAnchor(anchorRef, enabled) {
   return anchor;
 }
 
-export function useNativeMenu(payload, actions) {
+const menuBridge = {event:'action', update:'update', hide:'hide'};
+const soundSettingsBridge = {event:'soundSettingsAction', update:'updateSoundSettings', hide:'hideSoundSettings'};
+
+export function useNativeSoundSettings(payload, actions) {
+  return useNativeMenu(payload, actions, soundSettingsBridge);
+}
+
+export function useNativeMenu(payload, actions, bridge = menuBridge) {
   const [listenerReady, setListenerReady] = useState(false);
   const [active, setActive] = useState(false);
   const currentActions = useRef(actions);
@@ -68,35 +75,35 @@ export function useNativeMenu(payload, actions) {
   useEffect(() => {
     if (!supportsNativeMenu) return;
     let mounted = true;
-    const listener = NativeMenu.addListener('action', ({id}) => {
-      if (mounted && Object.hasOwn(currentActions.current, id)) currentActions.current[id]?.();
+    const listener = NativeMenu.addListener(bridge.event, ({id,value}) => {
+      if (mounted && Object.hasOwn(currentActions.current, id)) currentActions.current[id]?.(value);
     });
     listener.then(() => { if (mounted) setListenerReady(true); }).catch(() => {});
     return () => {
       mounted = false;
       void listener.then(handle => handle.remove()).catch(() => {});
-      void NativeMenu.hide().catch(() => {});
+      void NativeMenu[bridge.hide]().catch(() => {});
     };
-  }, []);
+  }, [bridge]);
 
   const serialized = listenerReady && payload ? JSON.stringify(payload) : '';
   useLayoutEffect(() => {
     if (!listenerReady) return;
     if (!serialized) {
       setActive(false);
-      void NativeMenu.hide().catch(() => {});
+      void NativeMenu[bridge.hide]().catch(() => {});
       return;
     }
     let current = true;
-    NativeMenu.update({model: serialized}).then(result => {
+    NativeMenu[bridge.update]({model: serialized}).then(result => {
       if (current) setActive(result.active === true);
     }).catch(() => {
       if (!current) return;
       setActive(false);
-      void NativeMenu.hide().catch(() => {});
+      void NativeMenu[bridge.hide]().catch(() => {});
     });
     return () => { current = false; };
-  }, [listenerReady, serialized]);
+  }, [bridge, listenerReady, serialized]);
   return active && Boolean(serialized);
 }
 

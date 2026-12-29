@@ -133,3 +133,9 @@ The live Apple review guidelines, submission requirements, and Playing audio gui
 ## Sound & Audio layout · 29 December 2026
 
 The shared sheet uses a common text inset, flat groups, larger body labels and consistent picker and preview targets. Sound options and entitlements use the existing settings. Apple’s current review guidelines, submission requirements and Accessibility guidance returned proxy HTTP 403. The existing October 2026 baseline and project checklists informed the source review. Signed-device checks for larger text and VoiceOver remain open. [Review guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Submission requirements](https://developer.apple.com/news/upcoming-requirements/) · [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)
+
+## Native Sound & Audio sheet · 29 December 2026
+
+The iOS 26 sheet uses SwiftUI Liquid Glass and system controls, with an opaque backing for Reduce Transparency. Earlier iOS versions retain the existing sheet and system tone picker. Native actions use the same preference saving, previews and Premium rain boundary. No SDK, data flow or release flag changes apply. Automated and Chromium bridge-fixture results cover the web fallback and settings actions. The native material, VoiceOver, Dynamic Type, preview audio and Reduce Transparency need verification in a signed build.
+
+The live Apple review guidelines, submission requirements and SwiftUI glass guidance returned proxy HTTP 403. The project checklists and existing October 2026 baseline informed the source review. The current-policy check remains open. [Review guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Submission requirements](https://developer.apple.com/news/upcoming-requirements/) · [Liquid Glass](https://developer.apple.com/documentation/swiftui/glasseffectcontainer)

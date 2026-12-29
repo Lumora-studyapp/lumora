@@ -1,3 +1,4 @@
+import {useNativeSoundSettings} from './menuMotion.jsx';
 import DialogCloseButton from "./DialogCloseButton.jsx";
 import SlideOut from "./SlideOut.jsx";
 import {useEffect,useRef,useState} from 'react';
@@ -33,6 +34,47 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
     catch{setStatus('Could not sync. Your settings are saved on this device; use Save again to retry.');saved.current=preferences;}
     finally{setSaving(false);}
   };
+  const eventDisabled=!preferences.enabled||saving;
+  const previewEvent=id=>{
+    tonePreview.current?.pause();
+    soundEffects.configure(preferences);
+    if(!soundEffects.play(id,{preview:true}))setStatus('Sound could not be previewed.');
+  };
+  const ambienceOptions=[{id:'off',label:'Off'},{id:'rain',label:'Rain'}];
+  const notificationRows=[['timer','Timer alerts'],['reminder','Reminders']];
+  const changeTone=(key,value)=>{
+    tonePreview.current?.pause();
+    setTones({...tones,[key]:value});
+    setStatus('');
+  };
+  const actions={
+    close:()=>{if(!saving)onClose();},
+    save,
+    premium:()=>{if(!saving)onPremium();},
+    enabled:value=>{if(!saving)change({enabled:value===true});},
+    volume:value=>{if(!eventDisabled&&Number.isFinite(value))change({volume:value/100});},
+    rulerSounds:value=>{if(!eventDisabled)change({rulerSounds:value===true});},
+    ambience:value=>{if(premium&&!saving&&ambienceOptions.some(option=>option.id===value))change({ambience:value});},
+  };
+  const events=SOUND_EVENTS.map(({id,label})=>{
+    actions[id]=value=>{if(!eventDisabled)changeEvent(id,{enabled:value===true});};
+    actions[id+'-tone']=value=>{if(!eventDisabled&&SOUND_STYLES.some(option=>option.id===value))changeEvent(id,{style:value});};
+    actions[id+'-preview']=()=>{if(!eventDisabled)previewEvent(id);};
+    return {id,label,checked:preferences.events[id].enabled,selection:preferences.events[id].style,options:SOUND_STYLES,
+      disabled:eventDisabled,previewDisabled:eventDisabled||preferences.volume===0};
+  });
+  const alerts=notificationSettings?notificationRows.map(([id,label])=>{
+    actions[id+'-tone']=value=>{if(!saving&&NOTIFICATION_TONES.some(option=>option.id===value))changeTone(id,value);};
+    actions[id+'-preview']=()=>{if(!saving)previewTone(tones[id]);};
+    return {id,label,selection:tones[id],options:NOTIFICATION_TONES,disabled:saving,previewDisabled:tones[id]==='silent'||saving};
+  }):[];
+  const native=useNativeSoundSettings({
+    enabled:preferences.enabled,volume:Math.round(preferences.volume*100),rulerSounds:preferences.rulerSounds,
+    premium,ambience,ambienceOptions,events,alerts,saving,status:status||notificationSettings?.status||'',
+    motionDisabled:document.documentElement.dataset.animationDisabled==='true',
+  },actions);
+  if(native)return null;
+
   return <div className="lumora-sound-overlay" onClick={event=>{if(event.target===event.currentTarget&&!saving)onClose();}}>
     <SlideOut onDismiss={onClose} dismissDisabled={saving} aria-labelledby="sound-settings-title" className="lumora-sound-panel">
       <header className="lumora-sheet-header"><h2 id="sound-settings-title">Sound &amp; Audio</h2><DialogCloseButton onClick={onClose} disabled={saving} aria-label="Close sound settings"/></header>
@@ -49,7 +91,7 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
           <strong>Background rain</strong>
           {premium
             ? <SoundPicker label="Background rain" value={ambience} disabled={saving}
-                options={[{id:'off',label:'Off'},{id:'rain',label:'Rain'}]}
+                options={ambienceOptions}
                 onChange={value=>change({ambience:value})}/>
             : <button type="button" onClick={onPremium}>View Premium</button>}
         </div>
@@ -65,7 +107,7 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
               value={preferences.events[id].style} disabled={!preferences.enabled||saving} onChange={style=>changeEvent(id,{style})}/>
             <button className="lumora-sound-preview" type="button" aria-label={'Preview '+label.toLowerCase()}
               disabled={!preferences.enabled||preferences.volume===0||saving}
-              onClick={()=>{tonePreview.current?.pause();soundEffects.configure(preferences);if(!soundEffects.play(id,{preview:true}))setStatus('Sound could not be previewed.');}}>
+              onClick={()=>previewEvent(id)}>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11L13 8z"/></svg>
             </button>
           </div>
@@ -73,14 +115,14 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
       })}
       {notificationSettings&&<>
         <h3>Notification sounds</h3>
-        {[['timer','Timer alerts'],['reminder','Reminders']].map(([key,label])=>{
+        {notificationRows.map(([key,label])=>{
           const tone=tones[key];
           return <div className="lumora-sound-row" key={key}>
             <strong>{label}</strong>
             <div>
               <SoundPicker label={label} value={tone}
                 options={NOTIFICATION_TONES} disabled={saving}
-                onChange={value=>{tonePreview.current?.pause();setTones({...tones,[key]:value});setStatus('');}}/>
+                onChange={value=>changeTone(key,value)}/>
               <button type="button" className="lumora-sound-preview" disabled={tone==='silent'||saving}
                 aria-label={`Preview ${label.toLowerCase()} tone`} onClick={()=>previewTone(tone)}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11L13 8z"/></svg>
