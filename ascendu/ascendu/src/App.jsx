@@ -9224,7 +9224,6 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
       setConfirmation(null);
       await refresh(response.group?.id);
       if(action==="rename"){setName(response.group.name);setStatus("Group name saved.");}
-      if(action==="refresh")setStatus("Invite code replaced.");
       if(action==="join")setStatus("You joined the group.");
     }else{
       setError(response.error);
@@ -9324,9 +9323,8 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
             </li>)}
           </ul>
           <div className="lm-board-actions lm-group-settings-footer">
-            {active.owner===currentUser?<><button className="lm-board-action" type="button" disabled={busy} onClick={()=>change("refresh")}>Replace invite</button>
-              <button className="lm-board-action is-danger" type="button" disabled={busy}
-                onClick={()=>confirm("delete","Delete this group?",`${active.name} will be deleted for all members.`)}>Delete group</button></>
+            {active.owner===currentUser?<button className="lm-board-action is-danger" type="button" disabled={busy}
+                onClick={()=>confirm("delete","Delete this group?",`${active.name} will be deleted for all members.`)}>Delete group</button>
               :<button className="lm-board-action is-danger" type="button" disabled={busy}
                 onClick={()=>confirm("leave","Leave this group?",`You’ll lose access to the ${active.name} rankings.`)}>Leave group</button>}
           </div>
