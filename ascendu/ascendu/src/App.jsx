@@ -12119,7 +12119,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   );
 
   if(!user&&accountHydrationError)return (
-    <div className="sg-shell lumora-auth-shell" style={appBackgroundStyle}>
+    <div className="sg-shell lumora-auth-shell lm-account-recovery">
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <AuthScene title="Account check paused" logo={LUMORA_LOGO_IMAGE}>
         <div className="lm-auth-form">

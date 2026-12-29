@@ -96,3 +96,7 @@ The [release checklist](RELEASE_CHECKLIST.md) remains the sign-off record.
 
 - Focus opens the phone menu on a deliberate left swipe. A right swipe returns to Focus. Button navigation and accessible close actions remain available. Mobile web uses a horizontal transition and iOS 26 retains native glass on the menu panel and close control. Reduce Motion and Lumora’s animation setting suppress the transition.
 - Live Apple gesture and motion guidance, review guidelines, and submission requirements were blocked by HTTP 403. The prior documented baseline and three installed App Store checklists informed the review. Verify the gestures and VoiceOver focus on a signed iPhone and iPad build, including scrolling and countdown-ruler use. [Gestures](https://developer.apple.com/design/human-interface-guidelines/gestures) · [Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
+
+## Authenticated account check · 29 December 2026
+
+Production account POSTs on both Vercel projects returned service errors with gRPC code 2. The old identity-pool client produced plain-object authorization headers, which the installed Firestore transport could not iterate. A synthetic credential reproduced the incompatibility. The app now uses the same Google Auth Library version as the transport. Token revocation, eligibility, username ownership and deletion-lock checks still run on the server. Verify a returning review account reaches Focus in the signed release against the deployed API.
