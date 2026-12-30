@@ -225,3 +225,26 @@ body:has(.lm-auth-scene[data-intent="signup"]:not([hidden] *)) {
   margin-block: 0;
   padding-top: 0;
 }
+
+/* Password recovery follows the sign-in palette and keeps one clear action. */
+.lm-reset-scene .lm-auth-content { padding-top: clamp(96px, 24svh, 240px); padding-bottom: 16px; }
+.lm-reset-form { gap: 16px; }
+.lm-reset-form .lm-auth-help { margin-bottom: 2px; }
+.lm-reset-back { justify-self: center !important; text-decoration: none; }
+.lm-reset-help { margin-top: 20px; border-top: 1px solid #ffffff30; padding-top: 8px; color: var(--lm-auth-muted); font-size: 14px; line-height: 1.5; }
+.lm-reset-help summary { cursor: pointer; min-height: 44px; align-content: center; }
+.lm-reset-help p { margin: 0 0 16px; }
+.lm-reset-help a { color: var(--lm-auth-ink); text-underline-offset: 3px; }
+.lm-reset-help a:focus-visible, .lm-reset-help summary:focus-visible { outline: 2px solid #ffdb94; outline-offset: 3px; }
+.lm-reset-scene .lm-auth-legal { margin-top: 18px; }
+.lm-reset-confirmation { display: grid; gap: 6px; }
+.lm-reset-mail { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #c2dfd180; background: #c2dfd11a; border-radius: 16px; color: var(--lm-auth-accent); margin: 0 0 12px; }
+.lm-reset-mail svg { width: 26px; height: 26px; }
+.lm-reset-address { display: block; color: var(--lm-auth-ink); overflow-wrap: anywhere; margin: 4px 0; }
+.lm-reset-confirmation .lm-auth-text-action { justify-self: center; text-decoration: none; }
+.lm-reset-confirmation form { justify-self: center; }
+.lm-reset-confirmation button:disabled { cursor: default; color: #d0c8bd; }
+.lm-reset-scene .lm-credential-field input[aria-invalid='true'] { border-color: #ffb8a6; outline: 2px solid #ffb8a6; outline-offset: 2px; }
+@media (max-height: 650px) {
+  .lm-reset-scene .lm-auth-content { padding-top: 40px; }
+}

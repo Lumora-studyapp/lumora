@@ -11,14 +11,14 @@ export function AuthMethodIcon({method}) {
   </svg>;
 }
 
-export function AuthScene({signup = false, title, logo, onBack, busy, onboarding, children, footer}) {
+export function AuthScene({signup = false, title, logo, onBack, busy, onboarding, children, footer, className = ''}) {
   const heading = useRef(null);
   const titleId = useId();
   useEffect(() => {
     heading.current?.focus({preventScroll: true});
   }, [title]);
 
-  return <main className="lm-auth-scene" data-intent={signup ? 'signup' : 'signin'} data-onboarding={onboarding || undefined} aria-labelledby={titleId}>
+  return <main className={`lm-auth-scene ${className}`} data-intent={signup ? 'signup' : 'signin'} data-onboarding={onboarding || undefined} aria-labelledby={titleId}>
     {onboarding && <OnboardingProgress step={21}/>}
     {onBack && <button type="button" className="lm-auth-back" aria-label="Go back" disabled={busy} onClick={onBack}>←</button>}
     <div className="lm-auth-content">

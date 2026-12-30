@@ -1,3 +1,4 @@
+import PasswordResetScreen from "./PasswordResetScreen.jsx";
 import {resolveSetupSubjects, uniqueStudySubjects} from "./studySubjects.js";
 import OnboardingProgress from './OnboardingProgress.jsx';
 import PrivacyPolicyLink, { PRIVACY_POLICY_URL } from './PrivacyPolicyLink.jsx';
@@ -8399,7 +8400,6 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [linkMessage,setLinkMessage]=useState("");
   const [linkedProviders,setLinkedProviders]=useState(()=>auth.currentUser?.providerData?.map(provider=>provider.providerId)||[]);
   const [mode,setMode]=useState("methods");
-  const [resetSent,setResetSent]=useState(false);
   const [socialUser,setSocialUser]=useState(initialSocialUser);
   const [socialUsername,setSocialUsername]=useState("");
   const [emailSignup,setEmailSignup]=useState(initialSignup);
@@ -8476,16 +8476,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   };
 
-  const fpLookup=async()=>{
-    if(isLinkFlow||loading)return;
-    setLoading(true); setErr("");
-    const result=await fbSendEmailPasswordReset(name);
-    setLoading(false);
-    if(!result.ok){setErr(result.error);return;}
-    setResetSent(true);
-  };
-
-  const backToLogin=()=>{moveTo("email");setResetSent(false);};
+  const backToLogin=()=>moveTo("email",{signup:false});
 
   const socialSignIn=async kind=>{
     if(loading)return;
@@ -8542,18 +8533,8 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   }
 
   if(mode==="forgot"){
-    return <AuthScene {...scene} title="Reset password" onBack={backToLogin}>
-      {resetSent ? <p role="status" className="lm-auth-help">If an account uses that email, a password-reset link has been sent. Check your inbox and spam folder.</p>
-        : <form className="lm-auth-form" onSubmit={submit(fpLookup)}>
-          <p className="lm-auth-help">Enter your account email to receive a reset link. If you use Google or Apple, you can sign in with that provider. If your account has no usable email, contact Lumora support.</p>
-          <label className="lm-credential-field">Email address
-            <input type="email" name="email" autoComplete="email" value={name} disabled={loading} required
-              onChange={e=>{setName(e.target.value);setErr("");}} maxLength={254} autoCapitalize="none"/>
-          </label>
-          {alert}
-          <button className="lm-auth-option is-primary" disabled={loading}>{loading?"Sending…":"Send reset email"}</button>
-        </form>}
-    </AuthScene>;
+    return <PasswordResetScreen initialEmail={name} onSend={fbSendEmailPasswordReset}
+      onBack={backToLogin} logo={LUMORA_LOGO_IMAGE} footer={legal}/>;
   }
 
   if(mode==="apple"){

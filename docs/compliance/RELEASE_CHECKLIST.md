@@ -46,6 +46,7 @@ Use a copy for each submission. Record the reviewed commit, App Store Connect bu
 - [ ] Deploy `getRecoveryQuestion`, `resetUsernamePassword`, and `setRecoveryQuestion` disabled handlers from this revision before shipping the client. Do not only remove their exports.
 - [ ] Verify each deployed handler refuses a synthetic request without account lookups, password changes, or tokens.
 - [ ] Verify Firebase Auth Email/Password provider, authorized domains, reset-email template/action URL, and email enumeration protection. Test reset delivery and redemption with an isolated account; never reset a real user's password as a check.
+- [x] Verify email reset end-to-end on the local Auth emulator: link issuance, redemption, changed password and single-use code; check mobile and desktop browser UX.
 - [ ] Test email-only forgot-password and linked Google/Apple alternatives on the signed iOS/Android build. No signed build was available in this Cloud workspace.
 - [ ] Review legacy username-only accounts and support process before release. Never attach an arbitrary email without proving account ownership.
 - [ ] Review retention and approve a separate cleanup of legacy `accountRecovery` records. They remain server-only and existing account deletion still removes them.
