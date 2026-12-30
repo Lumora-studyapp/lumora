@@ -1,4 +1,3 @@
-import AccountPasswordReset from "./AccountPasswordReset.jsx";
 import PasswordResetScreen from "./PasswordResetScreen.jsx";
 import {resolveSetupSubjects, uniqueStudySubjects} from "./studySubjects.js";
 import OnboardingProgress from './OnboardingProgress.jsx';
@@ -6577,15 +6576,6 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
     } else setPwMsg({type:"err",text:res.error});
   };
 
-  const sendAccountReset = async email => {
-    const current=auth.currentUser;
-    if(!current?.providerData?.some(provider=>provider.providerId==="password") ||
-        current.email?.trim().toLowerCase()!==email){
-      return {ok:false,error:"Your account changed. Reopen Account settings and try again."};
-    }
-    return fbSendEmailPasswordReset(email);
-  };
-
   const linkSocial = async kind => {
     const providerName=kind==="google"?"Google":"Apple";
     setLinkMsg(null);
@@ -6660,9 +6650,9 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
           </details>}
         </section>
 
-        <section className="lm-account-section" aria-labelledby="account-security">
+        {hasPasswordProvider&&<section className="lm-account-section" aria-labelledby="account-security">
           <h3 id="account-security">Security</h3>
-          {hasPasswordProvider&&<details className="lm-account-disclosure">
+          <details className="lm-account-disclosure">
             <summary>Change password</summary>
             <form className="lm-account-form" onSubmit={event=>{event.preventDefault();void changePassword();}}>
               <PasswordField label="Current password" value={curPw} onChange={e=>{setCurPw(e.target.value);setPwMsg(null);}}
@@ -6674,9 +6664,8 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
               {pwMsg&&<p className="lm-settings-message" role={pwMsg.type==="err"?"alert":"status"}>{pwMsg.text}</p>}
               <button className="lm-settings-primary" type="submit" disabled={pwBusy}>{pwBusy?"Saving…":"Update password"}</button>
             </form>
-          </details>}
-          <AccountPasswordReset email={auth.currentUser?.email || ""} passwordLinked={hasPasswordProvider} onSend={sendAccountReset}/>
-        </section>
+          </details>
+        </section>}
 
         <section className="lm-account-section" aria-labelledby="account-data">
           <h3 id="account-data">Privacy and support</h3>
