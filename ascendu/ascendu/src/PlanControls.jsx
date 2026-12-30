@@ -81,10 +81,10 @@ export function CountdownSlider({ duration, onChange, soundPreferences, premium 
     </div>
   );
 }
-export function Rain({ playing }) {
+export function StudyBackgroundAudio({ playing, source }) {
   useEffect(() => {
-    if (!playing) return;
-    const audio = new Audio('/sounds/rain.mp3');
+    if (!playing || !source) return;
+    const audio = new Audio(source);
     audio.loop = true;
     audio.volume = 0.32;
     const play = () => audio.play().catch(() => {});
@@ -95,7 +95,7 @@ export function Rain({ playing }) {
       audio.pause();
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [playing]);
+  }, [playing, source]);
   return null;
 }
 export function WeeklyPlan({ plan, subjects, history, queue, onSave, onFocus, refresh }) {

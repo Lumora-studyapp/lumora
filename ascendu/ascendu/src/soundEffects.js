@@ -7,17 +7,23 @@ export const SOUND_EVENTS = [
   {id:'milestone',label:'Milestone reached',description:'Warm celebratory chime',notes:[523.25,659.25,783.99,1046.5],spacing:.2,duration:.8},
 ];
 export const SOUND_STYLES = [{id:'confirm',label:'Ready'},{id:'water',label:'Water drop'},{id:'sparkle',label:'Sparkle'},{id:'achievement',label:'Achievement'},{id:'soft',label:'Soft'},{id:'warm',label:'Warm'},{id:'glass',label:'Glass'}];
+export const STUDY_AMBIENCE = [{id:'off',label:'Off'},{id:'rain',label:'Rain'},{id:'white-noise',label:'White noise'},{id:'brown-noise',label:'Brown noise'}];
 const CLIPS={confirm:'/sounds/confirm.wav',water:'/sounds/water-drop.wav',sparkle:'/sounds/sparkle.wav',achievement:'/sounds/achievement.wav'};
 const DEFAULT_STYLES={studyStarted:'confirm',studyCompleted:'sparkle',breakStarted:'water',milestone:'achievement',breakEnded:'soft',taskCompleted:'soft'};
 export function normalizeSoundPreferences(value={}) {
   const raw=value&&typeof value==='object'?value:{};
-  return {soundVersion:1,...(['off','rain'].includes(raw.ambience)?{ambience:raw.ambience}:{}),enabled:raw.enabled!==false,rulerSounds:raw.rulerSounds!==false,volume:typeof raw.volume==='number'&&Number.isFinite(raw.volume)?Math.min(1,Math.max(0,raw.volume)):.55,
+  return {soundVersion:1,...(STUDY_AMBIENCE.some(option=>option.id===raw.ambience)?{ambience:raw.ambience}:{}),enabled:raw.enabled!==false,rulerSounds:raw.rulerSounds!==false,volume:typeof raw.volume==='number'&&Number.isFinite(raw.volume)?Math.min(1,Math.max(0,raw.volume)):.55,
     events:Object.fromEntries(SOUND_EVENTS.map(({id})=>[id,{enabled:raw.events?.[id]?.enabled!==false,
       style:SOUND_STYLES.some(style=>style.id===raw.events?.[id]?.style)&&!(raw.soundVersion!==1&&raw.events?.[id]?.style==='soft')?raw.events[id].style:DEFAULT_STYLES[id]}]))};
 }
 
 export function studyAmbience(preferences, premium, legacyRain = false) {
-  return premium && (preferences.ambience ?? (legacyRain ? 'rain' : 'off')) === 'rain';
+  return Boolean(studyAmbienceSource(preferences, premium, legacyRain));
+}
+export function studyAmbienceSource(preferences, premium, legacyRain = false) {
+  const choice = preferences.ambience ?? (legacyRain ? 'rain' : 'off');
+  if (!premium || !STUDY_AMBIENCE.some(option=>option.id===choice) || choice==='off') return null;
+  return choice==='rain' ? '/sounds/rain.mp3' : `/sounds/${choice}.wav`;
 }
 
 // One effects-only context; never touch media elements or the study audio player.

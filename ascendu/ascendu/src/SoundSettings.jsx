@@ -2,7 +2,7 @@ import {useNativeSoundSettings} from './menuMotion.jsx';
 import DialogCloseButton from "./DialogCloseButton.jsx";
 import SlideOut from "./SlideOut.jsx";
 import {useEffect,useRef,useState} from 'react';
-import {SOUND_EVENTS,SOUND_STYLES,normalizeSoundPreferences,soundEffects} from './soundEffects.js';
+import {SOUND_EVENTS,SOUND_STYLES,STUDY_AMBIENCE,normalizeSoundPreferences,soundEffects} from './soundEffects.js';
 import './soundSettings.css';
 import SoundPicker from './SoundPicker.jsx';
 import {normalizeNotificationTones, NOTIFICATION_TONES} from './notificationTones.js';
@@ -40,7 +40,7 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
     soundEffects.configure(preferences);
     if(!soundEffects.play(id,{preview:true}))setStatus('Sound could not be previewed.');
   };
-  const ambienceOptions=[{id:'off',label:'Off'},{id:'rain',label:'Rain'}];
+  const ambienceOptions=STUDY_AMBIENCE;
   const notificationRows=[['timer','Timer alerts'],['reminder','Reminders']];
   const changeTone=(key,value)=>{
     tonePreview.current?.pause();
@@ -88,14 +88,14 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
       <section aria-labelledby="study-sound-title">
         <h3 id="study-sound-title">Study sounds</h3>
         <div className="lumora-sound-row">
-          <strong>Background rain</strong>
+          <strong>Background noises</strong>
           {premium
-            ? <SoundPicker label="Background rain" value={ambience} disabled={saving}
+            ? <SoundPicker label="Background noises" value={ambience} disabled={saving}
                 options={ambienceOptions}
                 onChange={value=>change({ambience:value})}/>
             : <button type="button" onClick={onPremium}>View Premium</button>}
         </div>
-        {!premium&&<p className="lumora-sound-note">Background rain during study is a Premium feature.</p>}
+        {!premium&&<p className="lumora-sound-note">Background noises during study are a Premium feature.</p>}
       </section>
       <h3>Event sounds</h3>
       {SOUND_EVENTS.map(({id,label})=>{

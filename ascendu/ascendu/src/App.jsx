@@ -5,7 +5,7 @@ import PrivacyPolicyLink, { PRIVACY_POLICY_URL } from './PrivacyPolicyLink.jsx';
 import { AnalyticsConsent, withdrawWelcomeConsent, ageConfirmation } from './AnalyticsConsent.jsx';
 import { analytics, report, studyEvent, permissionResult } from './analytics.js';
 import {Journey,Finish,accountDraftKey,draftKey,pendingKey,readSetup,readSignupSetup,clearSignupSetup} from "./Journey.jsx";
-import {WeeklyPlan,CountdownSlider,Rain} from "./PlanControls.jsx";
+import {WeeklyPlan,CountdownSlider,StudyBackgroundAudio} from "./PlanControls.jsx";
 import {buildPlan,validPlan,nextBlock,planProgress} from "./weeklyPlan.js";
 import {track,bindJourney,clearJourney} from "./journeyEvents.js";
 import { StudyObstacle, StudyTime, StudyPlan } from "./StudyOnboarding.jsx";
@@ -51,7 +51,7 @@ import "./accountSettings.css";
 import {CharacterEditor,CharacterFullBody,CharacterPortrait,DEFAULT_CHARACTER,normalizeCharacter} from "./CharacterAvatar.jsx";
 import {TREE_SKINS,getCharacterCardImage,getCharacterProgressionImage} from "./characterCatalog.js";
 import {CHARACTER_STAGE_RANGES,CHARACTER_STAGE_ENDS,characterStageIndex} from "./characterStages.js";
-import {soundEffects,normalizeSoundPreferences,studyAmbience} from "./soundEffects.js";
+import {soundEffects,normalizeSoundPreferences,studyAmbienceSource} from "./soundEffects.js";
 import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
@@ -11808,7 +11808,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               (weeklyPlan.name ? weeklyPlan.name + ", keep" : "Keep") +
               " your " +
               weeklyPlan.daily +
-              "-minute routine ad-free. Focus beyond three hours or create multiple groups with up to 100 members each."
+              "-minute routine ad-free with background noises during study. Focus beyond three hours or create multiple groups with up to 100 members each."
             }
           />
         </div>
@@ -11925,7 +11925,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   return (
     <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
-      <Rain playing={studyAmbience(soundPreferences,monetization.premium,weeklyPlan?.rain)&&running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
+      <StudyBackgroundAudio source={studyAmbienceSource(soundPreferences,monetization.premium,weeklyPlan?.rain)} playing={running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div key={toast} className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onboarding={premiumOrigin.current==="onboarding"}

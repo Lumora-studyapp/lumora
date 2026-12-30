@@ -6,7 +6,7 @@ import {loadMonetizationConfig, BONUS_COINS} from './monetizationConfig.js';
 import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, currentPlans, purchaseMessage} from './monetizationBilling.js';
 import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, adAgeOptions, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 
-const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], working:false, loading:true, message:''});
+const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], planError:'', working:false, loading:true, message:''});
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const request = (identity, config, action, data = {}) => accountRequest(identity, action, {...data, mode:config.backendMode}, 'monetization');
 const pendingKey = uid => 'lumora-pending-ad-reward:' + uid;
@@ -78,13 +78,23 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   async function refreshNative(owner, config, loadPlans) {
     if (!config?.apiKey || !active(owner)) return;
     await billingOperation(config, owner, () => active(owner), async ({Purchases}) => {
-      const {customerInfo} = await Purchases.getCustomerInfo();
-      safeSet(owner, {customerInfo});
+      // A temporary customer-info failure must not prevent StoreKit from loading prices.
+      const info = await Purchases.getCustomerInfo().catch(() => null);
+      if (info) safeSet(owner, {customerInfo:info.customerInfo});
       if (loadPlans) {
         const plans = await currentPlans(Purchases, config.platform);
-        safeSet(owner, {plans});
+        safeSet(owner, {plans, planError:plans.length ? '' : 'The store returned no subscription plans.'});
       }
-    }).catch(() => { if (loadPlans) safeSet(owner, {plans:[]}); });
+    }).catch(() => { if (loadPlans) safeSet(owner, {plans:[], planError:'Could not load subscription plans from the store.'}); });
+  }
+
+  async function retrySubscriptions() {
+    const {config, uid:owner} = stateRef.current;
+    if (!config || !active(owner) || working.current) return;
+    working.current = true;
+    safeSet(owner, {working:true, loading:true, planError:'', message:''});
+    try { await Promise.allSettled([verifyStatus(owner, config), refreshNative(owner, config, true)]); }
+    finally { working.current = false; safeSet(owner, {working:false, loading:false}); }
   }
 
   useEffect(() => {
@@ -159,7 +169,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       if (isPurchase && config.mode === 'production' && (!config.productionPurchases || !status?.purchasesEnabled || !status.premium)) {
         safeSet(uid, {message:'Purchases are currently unavailable.'}); return;
       }
-      if (isPurchase && config.mode === 'sandbox' && !status?.purchasesEnabled) {
+      if (isPurchase && config.mode === 'sandbox' && (!status?.purchasesEnabled || !status.premium)) {
         safeSet(uid, {message:'Store sandbox purchases are currently unavailable.'}); return;
       }
       if (isPurchase && status?.premium?.active) { safeSet(uid, {message:'Your premium subscription is already active.'}); return; }
@@ -268,11 +278,11 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   const view = state.uid === uid ? state : empty(uid);
   return {...view, premium:view.server?.premium?.active === true, premiumKnown:Boolean(view.server?.premium),
     nativeStore:Boolean(view.config?.apiKey), testing:view.config?.backendMode === 'test', bonusCoins:BONUS_COINS,
-    purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled) ||
+    purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled && view.server.premium) ||
       (view.config.mode === 'production' && view.config.productionPurchases && view.server?.purchasesEnabled && view.server.premium))),
     adsAvailable:Boolean(view.config?.ads && eligibleForAds(view.server, view.customerInfo)),
     adsPrivacyAvailable:Boolean(view.config?.ads && view.server?.adsEnabled && adAgeOptions(view.server?.ageBand)),
     isBlocking:() => working.current || adPresentationBlocking(), sessionDismissed,
-    buy:plan=>storeAction('purchase',plan), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'),
+    buy:plan=>storeAction('purchase',plan), restore:()=>storeAction('restore'), manage:()=>storeAction('manage'), retrySubscriptions,
     showReward, privacyOptions};
 }

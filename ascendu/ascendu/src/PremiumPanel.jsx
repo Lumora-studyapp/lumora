@@ -84,11 +84,11 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         <div className="lumora-premium-hero">
           <h2 id="lumora-premium-title">Lumora Premium</h2>
           {!billing.premium&&(onboarding
-            ? <p className="lumora-premium-intro">{lead || 'Study ad-free, go beyond three hours per Focus session and create multiple groups with up to 100 members each.'}</p>
+            ? <p className="lumora-premium-intro">{lead || 'Study ad-free, enjoy background noises, go beyond three hours per Focus session and create multiple groups with up to 100 members each.'}</p>
             : <ul className="lumora-premium-benefits">
               <li>Ad-free study</li>
               <li>Focus beyond three hours per session</li>
-              <li>Background rain during study</li>
+              <li>Background noises during study</li>
               <li>Unlimited study groups with up to 100 members each</li>
             </ul>)}
         </div>
@@ -117,7 +117,10 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
               verifying?<p className="lumora-premium-note">The store reports Premium. Checking access for your Lumora account.</p>:
               web?<p className="lumora-premium-note">Subscribe in the Lumora iOS or Android app. Verified Premium access is available here too.</p>:
               !billing.nativeStore?<p className="lumora-premium-note">Subscriptions are currently unavailable in this build.</p>:
-              offerUnavailable?<p className="lumora-premium-note">Subscriptions are temporarily unavailable. Reopen Subscriptions to try again.</p>:null}
+              offerUnavailable?<>
+                <p className="lumora-premium-note">{billing.planError || 'Subscription verification is currently unavailable.'}</p>
+                <button className="lumora-premium-text" type="button" disabled={busy} onClick={()=>run('retry',billing.retrySubscriptions)}>Try again</button>
+              </>:null}
           </div>
           {(activePlan||loadingPlans)&&<div className="lumora-premium-checkout">
             {activePlan?.offers?.length > 0 && <p role="status" className="lumora-premium-note">

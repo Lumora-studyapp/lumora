@@ -48,7 +48,10 @@ export async function loadMonetizationConfig() {
   const platform = Capacitor.getPlatform();
   if (!Capacitor.isNativePlatform()) return selectMonetizationConfig(platform, null, import.meta.env);
   const info = await buildInfo.get().catch(() => null);
-  return selectMonetizationConfig(platform, info, import.meta.env);
+  // Capacitor confirms this is native. Missing auxiliary build metadata should
+  // not hide Apple sandbox products; debug and production gates still require
+  // their explicit native flags, and ads require the matching app ID.
+  return selectMonetizationConfig(platform, info ?? {}, import.meta.env);
 }
 
 export const revenueCatId = (uid, config) => config.backendMode === 'test' ? 'lumora-test:' + uid : uid;
