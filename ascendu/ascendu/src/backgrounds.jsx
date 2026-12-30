@@ -984,7 +984,7 @@ export function BackgroundShop({
   const previewActive = preview ? activeBackground === preview.id : false;
 
   return <div className="sg-background-shop-overlay sg-overlay-anim" onClick={onClose}>
-    <SlideOut onDismiss={onBack || onClose} aria-label="Backgrounds" className="sg-background-shop sg-sheet-anim sg-shop-sheet">
+    <SlideOut iosFixedHeader onDismiss={onBack || onClose} aria-label="Backgrounds" className="sg-background-shop sg-sheet-anim sg-shop-sheet">
       <header className="lumora-sheet-header sg-background-shop-header">
         <div className="sg-background-shop-heading">
           {onBack && <button type="button" className="sg-background-round-btn" onClick={onBack} aria-label="Back">←</button>}

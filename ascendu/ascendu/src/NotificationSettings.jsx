@@ -8,7 +8,7 @@ import './notificationSettings.css';
 export default function NotificationSettings({notifications, onClose}) {
   const {preferences, permission, status, change, enablePermission, requestExact, refresh} = notifications;
   return <div className="lumora-sound-overlay" onClick={onClose}>
-    <SlideOut className="lumora-sound-panel lumora-notification-panel" aria-labelledby="notification-settings-title" onDismiss={onClose}>
+    <SlideOut iosFixedHeader className="lumora-sound-panel lumora-notification-panel" aria-labelledby="notification-settings-title" onDismiss={onClose}>
       <header className="lumora-sheet-header">
         <div><h2 id="notification-settings-title">Notifications</h2><p>Choose which reminders this device delivers.</p></div>
         <DialogCloseButton onClick={onClose} aria-label="Close notification settings"/>

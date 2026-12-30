@@ -1,3 +1,4 @@
+import {Capacitor} from '@capacitor/core';
 import OnboardingProgress from './OnboardingProgress.jsx';
 import PrivacyPolicyLink from './PrivacyPolicyLink.jsx';
 import { report } from './analytics.js';
@@ -17,6 +18,7 @@ export function AdReportLink() {
 }
 
 export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding=false, lead}) {
+  const iosToolbar = Capacitor.getPlatform() === 'ios' && !onboarding;
   const [selected,setSelected] = useState(onboarding ? 'monthly' : 'yearly');
   const [action,setAction] = useState('');
   const plans = [...billing.plans].sort((first,second)=>Number(second.id==='yearly')-Number(first.id==='yearly'));
@@ -70,10 +72,10 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
     <SlideOut className="lumora-premium-sheet sg-sheet-anim" aria-labelledby="lumora-premium-title"
       onDismiss={dismiss} dismissDisabled={dismissDisabled}>
       <header className="lumora-premium-header lumora-sheet-header">
-        {canGoBack
-          ? <button className="lumora-premium-back" type="button" disabled={dismissDisabled} onClick={dismiss}>Back</button>
-          : <DialogCloseButton aria-label="Close subscriptions" disabled={dismissDisabled} onClick={dismiss}/>}
-        {canGoBack&&<span>Subscriptions</span>}
+        {canGoBack&&<button className="lumora-premium-back" type="button" aria-label="Back"
+          disabled={dismissDisabled} onClick={dismiss}>{iosToolbar?"←":"Back"}</button>}
+        {(canGoBack||iosToolbar)&&<span>Subscriptions</span>}
+        {!canGoBack&&<DialogCloseButton aria-label="Close subscriptions" disabled={dismissDisabled} onClick={dismiss}/>}
         {onboarding&&<OnboardingProgress step={22}/>}
       </header>
       <div className="lumora-premium-body">

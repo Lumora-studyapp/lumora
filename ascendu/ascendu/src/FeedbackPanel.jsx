@@ -1,5 +1,6 @@
+import {Capacitor} from '@capacitor/core';
 import DialogCloseButton from "./DialogCloseButton.jsx";
-import {useEffect,useRef,useState} from 'react';
+import {Fragment,useEffect,useRef,useState} from 'react';
 import {feedbackAdminApi,feedbackError,sendFeedback} from './feedbackClient.js';
 
 const styles={
@@ -39,13 +40,18 @@ export default function FeedbackPanel({onClose,onBack,enabled=false,submit=sendF
       else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
     }
   };
+  const iosToolbar=Capacitor.getPlatform()==='ios';
+  const ScrollBody=iosToolbar?'div':Fragment;
   return <div style={styles.overlay} onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="sg-pop-anim lm-settings-sheet" style={styles.panel} onKeyDown={keyboard}>
-      <header className="lm-account-header">
-        {onBack&&<button className="lm-settings-back" type="button" ref={back} aria-label="Back to Account" onClick={onBack}>Back</button>}
+    <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="sg-pop-anim lm-settings-sheet" style={styles.panel} data-ios-fixed-header={iosToolbar||undefined} onKeyDown={keyboard}>
+      <header className={iosToolbar?"lumora-sheet-header lm-account-header":"lm-account-header"}>
+        {onBack&&<button className="lm-settings-back" type="button" ref={back}
+          aria-label={iosToolbar?"Back":"Back to Account"} onClick={onBack}>{iosToolbar?"←":"Back"}</button>}
+        {iosToolbar&&<h2 id="feedback-title" className="lm-account-title">Suggest an improvement</h2>}
         <DialogCloseButton ref={close} onClick={onClose} aria-label="Close feedback"/>
       </header>
-      <h2 id="feedback-title" className="lm-account-title">Suggest an improvement</h2>
+      <ScrollBody {...(iosToolbar?{className:"lm-ios-sheet-body"}:{})}>
+      {!iosToolbar&&<h2 id="feedback-title" className="lm-account-title">Suggest an improvement</h2>}
       {received?<><p className="sg-view-anim lm-feedback-intro" role="status">Thanks. Lumora received your feedback.</p>
         <button className="lm-settings-primary" onClick={onBack || onClose}>Done</button></>:
         <form className="lm-feedback-form" onSubmit={send}>
@@ -62,6 +68,7 @@ export default function FeedbackPanel({onClose,onBack,enabled=false,submit=sendF
           {error&&<p role="alert" style={{fontSize:13}}>{error}</p>}
           <button type="submit" disabled={!enabled||busy||!valid} aria-describedby={!enabled?'feedback-availability':undefined} className="lm-settings-primary">{busy?'Sending…':error?'Retry':'Send feedback'}</button>
         </form>}
+      </ScrollBody>
     </section>
   </div>;
 }

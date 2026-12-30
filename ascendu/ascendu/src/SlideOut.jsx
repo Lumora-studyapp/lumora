@@ -1,8 +1,9 @@
-import {useLayoutEffect, useRef} from 'react';
+import {Children, useLayoutEffect, useRef} from 'react';
+import {Capacitor} from '@capacitor/core';
 
 const focusable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), details > summary:first-of-type, iframe, [tabindex]:not([tabindex="-1"])';
 
-export default function SlideOut({onDismiss, dismissDisabled, onKeyDown, className = '', children, ...props}) {
+export default function SlideOut({onDismiss, dismissDisabled, onKeyDown, className = '', children, iosFixedHeader = false, style, ...props}) {
   const panel = useRef(null);
   useLayoutEffect(() => {
     const element = panel.current;
@@ -37,8 +38,10 @@ export default function SlideOut({onDismiss, dismissDisabled, onKeyDown, classNa
     }
   }
 
-  return <section {...props} ref={panel} className={className} role="dialog" aria-modal="true"
-    tabIndex={-1} onKeyDown={handleKey} onClick={event=>event.stopPropagation()}>
-    {children}
+  const fixedHeader = iosFixedHeader && Capacitor.getPlatform() === 'ios';
+  const [header, ...body] = fixedHeader ? Children.toArray(children) : [];
+  return <section {...props} ref={panel} className={className} style={style} data-ios-fixed-header={fixedHeader || undefined}
+    role="dialog" aria-modal="true" tabIndex={-1} onKeyDown={handleKey} onClick={event=>event.stopPropagation()}>
+    {fixedHeader ? <>{header}<div className="lm-ios-sheet-body" style={{padding:style?.padding}}>{body}</div></> : children}
   </section>;
 }
