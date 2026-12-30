@@ -248,3 +248,9 @@ body:has(.lm-auth-scene[data-intent="signup"]:not([hidden] *)) {
 @media (max-height: 650px) {
   .lm-reset-scene .lm-auth-content { padding-top: 40px; }
 }
+
+.lm-account-reset-note { margin: 10px 0; color: var(--sg-theme-muted, #53635a); font-size: 14px; line-height: 1.5; }
+.lm-account-reset-note a { color: var(--sg-theme-accent-strong, #276044); text-underline-offset: 3px; }
+.lm-account-reset-email { display: grid; gap: 4px; margin: 0; font-size: 14px; line-height: 1.45; }
+.lm-account-reset-email span { color: var(--sg-theme-muted, #53635a); }
+.lm-account-reset-email strong { overflow-wrap: anywhere; }

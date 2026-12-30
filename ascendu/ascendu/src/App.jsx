@@ -1,3 +1,4 @@
+import AccountPasswordReset from "./AccountPasswordReset.jsx";
 import PasswordResetScreen from "./PasswordResetScreen.jsx";
 import {resolveSetupSubjects, uniqueStudySubjects} from "./studySubjects.js";
 import OnboardingProgress from './OnboardingProgress.jsx';
@@ -6576,6 +6577,15 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
     } else setPwMsg({type:"err",text:res.error});
   };
 
+  const sendAccountReset = async email => {
+    const current=auth.currentUser;
+    if(!current?.providerData?.some(provider=>provider.providerId==="password") ||
+        current.email?.trim().toLowerCase()!==email){
+      return {ok:false,error:"Your account changed. Reopen Account settings and try again."};
+    }
+    return fbSendEmailPasswordReset(email);
+  };
+
   const linkSocial = async kind => {
     const providerName=kind==="google"?"Google":"Apple";
     setLinkMsg(null);
@@ -6650,7 +6660,7 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
           </details>}
         </section>
 
-        {hasPasswordProvider&&<section className="lm-account-section" aria-labelledby="account-security">
+        <section className="lm-account-section" aria-labelledby="account-security">
           <h3 id="account-security">Security</h3>
           {hasPasswordProvider&&<details className="lm-account-disclosure">
             <summary>Change password</summary>
@@ -6665,7 +6675,8 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
               <button className="lm-settings-primary" type="submit" disabled={pwBusy}>{pwBusy?"Saving…":"Update password"}</button>
             </form>
           </details>}
-        </section>}
+          <AccountPasswordReset email={auth.currentUser?.email || ""} passwordLinked={hasPasswordProvider} onSend={sendAccountReset}/>
+        </section>
 
         <section className="lm-account-section" aria-labelledby="account-data">
           <h3 id="account-data">Privacy and support</h3>
