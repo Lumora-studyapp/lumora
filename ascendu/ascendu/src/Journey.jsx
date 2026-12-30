@@ -207,13 +207,13 @@ function Subjects({ defaults, education, subjects, change }) {
 }
 const subjectPalette = ['#457C77', '#7353A0', '#B55B42', '#4969B2', '#8B5472', '#887332'];
 
-function Projection({ plan }) {
+function Projection({ plan, still }) {
   const [week, month, year] = projection(plan);
   const count = plan.days.length;
   const periods = [
-    { label: 'a week', hours: week },
-    { label: 'a month', hours: month },
-    { label: 'a year', hours: year },
+    { label: 'a week', hours: week, delay: 250 },
+    { label: 'a month', hours: month, delay: 1150 },
+    { label: 'a year', hours: year, delay: 2300 },
   ];
 
   return (
@@ -221,9 +221,9 @@ function Projection({ plan }) {
       <p>At <strong>{plan.daily} min a day</strong>, <strong>{count} {count === 1 ? 'day' : 'days'} a week</strong>,
         that’s about</p>
       <div className="lm-impact-totals">
-        {periods.map(({ label, hours }) => (
-          <div key={label} className="lm-impact-stat">
-            <strong><Counter value={Math.round(hours)} underOne={hours > 0 && hours < 0.5} /></strong>
+        {periods.map(({ label, hours, delay }) => (
+          <div key={label} className="lm-impact-stat" style={{ '--lm-impact-delay': `${delay}ms` }}>
+            <strong><Counter value={Math.round(hours)} underOne={hours > 0 && hours < 0.5} delay={delay} still={still} /></strong>
             <span>{Math.round(hours) === 1 || hours < 0.5 ? 'hour' : 'hours'} {label}</span>
           </div>
         ))}
@@ -232,22 +232,35 @@ function Projection({ plan }) {
   );
 }
 
-function Counter({ value, underOne }) {
+function Counter({ value, underOne, delay, still }) {
   const ref = useRef(null);
   useEffect(() => {
     const element = ref.current;
-    if (underOne || element.closest('[data-still="true"]')) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    element.textContent = underOne ? '<1' : value.toLocaleString();
+    if (underOne || still || reducedMotion.matches) return;
     let frame;
-    const start = performance.now();
+    // Start each count with its card's fade, so the yearly total lands last.
+    const start = performance.now() + delay;
+    element.textContent = '0';
     function tick(time) {
-      const progress = Math.min(1, Math.max(0, (time - start) / 460));
+      const progress = Math.min(1, Math.max(0, (time - start) / 2000));
       const eased = 1 - (1 - progress) ** 3;
       element.textContent = Math.round(value * eased).toLocaleString();
       if (progress < 1) frame = requestAnimationFrame(tick);
     }
+    function finishOnReducedMotion() {
+      if (!reducedMotion.matches) return;
+      cancelAnimationFrame(frame);
+      element.textContent = value.toLocaleString();
+    }
+    reducedMotion.addEventListener('change', finishOnReducedMotion);
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value, underOne]);
+    return () => {
+      cancelAnimationFrame(frame);
+      reducedMotion.removeEventListener('change', finishOnReducedMotion);
+    };
+  }, [value, underOne, delay, still]);
   const label = underOne ? '<1' : value.toLocaleString();
   return <>
     <span className="lm-visually-hidden">{underOne ? 'Less than 1' : label}</span>
@@ -685,7 +698,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
           )}
         {step === 9 && <Goal value={plan.daily} change={(daily) => update({ daily })} />}
         {step === 10 && <Days selected={plan.days} change={(days) => update({ days })} />}
-        {step === 11 && <Projection plan={plan} />}
+        {step === 11 && <Projection plan={plan} still={still} />}
         {step === 12 && (
           <>
             <Choices

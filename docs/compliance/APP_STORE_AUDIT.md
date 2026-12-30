@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 30 December 2026: onboarding projection motion
+
+Scoped source baseline: `3f1e740` on main. The “See your time add up” screen now fades each total over 1.6 seconds and counts over 2 seconds, starting at 250, 1150 and 2300 milliseconds for week, month and year. Calculations, layout and navigation are unchanged. No SDK, data collection or release flags changed; the intended audience and storefronts remain those of the existing release.
+
+Local verification: production web build and 15 onboarding-navigation/weekly-plan tests passed. A temporary preview using the exact Projection/Counter source and synthetic data confirmed final totals of 54, 232 and 2,782, CSS durations/delays, immediate totals with animations disabled, and completion when OS Reduce Motion is enabled during the count. The full app preview lacked environment configuration. No signed build, device, deployment or App Store Connect verification was performed; the build retains its large-chunk warning.
+
+Reviewed live on 30 December 2026: [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) and [upcoming submission requirements](https://developer.apple.com/support/upcoming-requirements/). This scoped motion change does not close the wider release findings. The three referenced `.agents/skills/` checklists are absent from this checkout; signed iPhone/iPad accessibility checks remain open.
+
 The audit used all three [inspected project-local skills](SDK_COMPLIANCE.md#skill-installation) for the app-type checklist, rejection patterns, metadata, and the five guideline sections. Apple’s official guidelines, news and auxiliary pages returned HTTP 403 from the execution environment, including the authorized retry on the guidelines. The guideline references below use the 16 October 2026 text as described in the skills, including the rejection checker’s 5 November verification. A current reading of Apple’s live text and subsequent changes remains open. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [October revision](https://developer.apple.com/news/?id=92th7e5i) · [Apple developer news](https://developer.apple.com/news/)
 
 Reviewed the tracked repository by subsystem, including web, Android, iOS app and extension, deployment workflows, Firebase rules, callables and tests, Vercel handlers, billing and advertising, PostHog, policy and account lifecycle. Inspected asset sources and configuration for exposure relevant to review. Individual asset rights, vendor consoles, live Firebase rules and IAM, signed production behavior and App Store Connect metadata require independent evidence.
