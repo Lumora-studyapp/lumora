@@ -298,3 +298,60 @@
 }
 .lm-ad-report-link > :last-child { flex: 0 0 auto; font-size: 1.15em; }
 .lm-ad-report-link:disabled { opacity: .56; cursor: default; }
+
+.lumora-premium-follow-up {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+}
+
+.lumora-premium-follow-up h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.lumora-premium-follow-up :is(.lumora-premium-note, .lumora-premium-benefits) {
+  margin-block: 0;
+}
+
+.lumora-premium-follow-up-options {
+  border-block: 1px solid var(--premium-rule);
+}
+
+.lumora-premium-follow-up-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.lumora-premium-follow-up-options button + button {
+  border-top: 1px solid var(--premium-rule);
+}
+
+.lumora-premium-follow-up-options small {
+  display: block;
+  margin-top: 3px;
+  color: var(--premium-muted);
+}
+
+.lumora-premium-follow-up > .lumora-premium-skip {
+  justify-self: start;
+}
+
+.sg-shell[data-ios-toolbar] .lumora-premium-overlay[data-entry="account"] .lumora-premium-back {
+  order: -2;
+}
+.sg-shell[data-ios-toolbar] .lumora-premium-overlay[data-entry="account"] .lumora-premium-header > span {
+  flex: 1;
+}

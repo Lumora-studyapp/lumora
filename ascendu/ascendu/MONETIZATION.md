@@ -21,7 +21,11 @@ The application queries RevenueCat's v2 environment-filtered subscription API on
 
 ## iOS trial experiment
 
-The app uses the current RevenueCat offering. Assignment and trial activation happen in the store and RevenueCat dashboards. The client has no local trial clock and cannot grant free access.
+The app uses the current RevenueCat offering. If iOS has no current assignment, it can use an offering explicitly named `default`. It accepts standard Monthly and Annual packages, or a unique custom package with the corresponding StoreKit renewal period and localized price. Annual starts selected on iOS when it is available. Assignment and trial activation happen in the store and RevenueCat dashboards. The client has no local trial clock and cannot grant free access.
+
+When iOS reports a catalog configuration failure, check that the build's Apple SDK key belongs to the RevenueCat iOS app for `com.lumora.app`. Check the Apple monthly and annual product IDs, storefront availability and purchase agreements in App Store Connect, then confirm RevenueCat imports those exact products and maps them to the offering. An introductory eligibility failure still permits the full-price plans to display. A store error alone cannot distinguish a dashboard mismatch from unavailable products.
+
+After StoreKit reports a canceled purchase, iOS may show the optional follow-up once per paywall visit. Its Monthly action returns to the existing store-priced paywall and requires a new purchase tap. Continue free dismisses the paywall. The selected reason is used in the current screen and is not stored or reported.
 
 1. In App Store Connect, configure two monthly subscriptions in the same subscription group at the same level. Match renewal prices and availability across storefronts. Give one a one-week free trial and the other a one-month free trial. Leave existing subscriber terms unchanged.
 2. Attach both products to `lumora_premium`. In RevenueCat create two offerings with identical Annual packages. Map each Monthly package to its respective iOS product. Keep other platforms on their current products. Preserve the default offering outside the experiment.

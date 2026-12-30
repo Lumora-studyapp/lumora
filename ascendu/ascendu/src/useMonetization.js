@@ -3,7 +3,7 @@ import {track} from './journeyEvents.js';
 import {useEffect, useRef, useState} from 'react';
 import {accountRequest} from './accountApi.js';
 import {loadMonetizationConfig, BONUS_COINS} from './monetizationConfig.js';
-import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, currentPlans, purchaseMessage} from './monetizationBilling.js';
+import {billingOperation, customerHasPremium, logoutBilling, matchingStorePlan, currentPlans, purchaseMessage, purchaseWasCancelled, storePlanError} from './monetizationBilling.js';
 import {adsBusy, adPresentationBlocking, openAdPrivacy, presentAd, adAgeOptions, reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 
 const empty = uid => ({uid, config:null, server:null, customerInfo:null, plans:[], planError:'', working:false, loading:true, message:''});
@@ -77,15 +77,23 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
 
   async function refreshNative(owner, config, loadPlans) {
     if (!config?.apiKey || !active(owner)) return;
-    await billingOperation(config, owner, () => active(owner), async ({Purchases}) => {
-      // A temporary customer-info failure must not prevent StoreKit from loading prices.
-      const info = await Purchases.getCustomerInfo().catch(() => null);
-      if (info) safeSet(owner, {customerInfo:info.customerInfo});
+    await billingOperation(config, owner, () => active(owner), async ({Purchases, PURCHASES_ERROR_CODE}) => {
+      const infoRequest = Purchases.getCustomerInfo().then(info => {
+        if (info) safeSet(owner, {customerInfo:info.customerInfo});
+      }).catch(() => {});
       if (loadPlans) {
-        const plans = await currentPlans(Purchases, config.platform);
-        safeSet(owner, {plans, planError:plans.length ? '' : 'The store returned no subscription plans.'});
+        try {
+          const plans = await currentPlans(Purchases, config.platform);
+          const store = config.platform === 'ios' ? 'Apple' : 'The store';
+          safeSet(owner, {plans, planError:plans.length ? '' : store+' returned no monthly or annual subscriptions.'});
+        } catch (error) {
+          safeSet(owner, {plans:[], planError:storePlanError(error, PURCHASES_ERROR_CODE, config.platform)});
+        }
       }
-    }).catch(() => { if (loadPlans) safeSet(owner, {plans:[], planError:'Could not load subscription plans from the store.'}); });
+      await infoRequest;
+    }).catch(() => {
+      if (loadPlans) safeSet(owner, {plans:[], planError:'Could not connect this account to the subscription store.'});
+    });
   }
 
   async function retrySubscriptions() {
@@ -176,6 +184,8 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       if (isPurchase && customerHasPremium(stateRef.current.customerInfo)) { safeSet(uid, {message:'The store already reports an active subscription. Refresh premium status shortly.'}); return; }
       if (!canShow(uid)) return;
       let message = '';
+      let attemptedPurchase = false;
+      let cancelled = false;
       await billingOperation(config, uid, () => active(uid), async ({Purchases, PURCHASES_ERROR_CODE}) => {
         if (!canShow(uid)) return;
         try {
@@ -191,6 +201,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
             }
             if (!canShow(uid)) return;
             report('checkout_started',{plan:plan.id});
+            attemptedPurchase = true;
             const result = plan.option
               ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
               : await Purchases.purchasePackage({aPackage:plan.pkg});
@@ -210,12 +221,18 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
             await RevenueCatUI.presentCustomerCenter();
           }
         } catch (error) {
+          cancelled = attemptedPurchase && purchaseWasCancelled(error, PURCHASES_ERROR_CODE);
           message = purchaseMessage(error, PURCHASES_ERROR_CODE);
-          if (active(uid) && isPurchase) report('checkout_result',{outcome:message==='Purchase cancelled.'?'cancelled':'failed'});
+          if (active(uid) && isPurchase) report('checkout_result',{outcome:cancelled?'cancelled':'failed'});
+          if (cancelled) return;
         }
         const info = await Purchases.getCustomerInfo().catch(() => null);
         if (info) safeSet(uid, {customerInfo:info.customerInfo});
       });
+      if (cancelled) {
+        safeSet(uid, {message});
+        return active(uid) ? {cancelled:true} : undefined;
+      }
       const verified = await verifyStatus(uid, config);
       if (verified?.premium?.active) message = 'Premium is active on your Lumora account.';
       else if (message.startsWith('Purchase received') || message.startsWith('Purchase found')) message = 'Purchase received. Premium verification is pending. Check again shortly.';

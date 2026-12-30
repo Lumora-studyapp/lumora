@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {resolveAccount} from '../server/account.js';
 import {selectMonetizationConfig, revenueCatId} from './monetizationConfig.js';
-import {customerHasPremium, matchingStorePlan, plansFromOffering, purchaseMessage} from './monetizationBilling.js';
+import {customerHasPremium, matchingStorePlan, plansFromOffering, purchaseMessage, currentPlans, purchaseWasCancelled, storePlanError} from './monetizationBilling.js';
 import {reserveInterstitial, reserveTestReward} from './monetizationAds.js';
 import {adultForAds, billingCustomerId, creditVerifiedReward, readRevenueCatPremium, resolveMonetization, subscriptionAccess, verifyAdMobCallback} from '../server/monetization.js';
 
@@ -63,6 +63,32 @@ test('only monthly and annual store packages show localized store prices',()=>{
   assert.equal(customerHasPremium({entitlements:{active:{lumora_premium:{isActive:true,verification:'VERIFIED'}}}}),true);
   assert.equal(purchaseMessage({code:'1'}, {PURCHASE_CANCELLED_ERROR:'1',PAYMENT_PENDING_ERROR:'20'}),'Purchase cancelled.');
   assert.match(purchaseMessage({code:'20'}, {PURCHASE_CANCELLED_ERROR:'1',PAYMENT_PENDING_ERROR:'20'}),/pending/);
+});
+
+test('iOS loads priced custom subscriptions from the default offering when no current offering is assigned',async()=>{
+  const monthly={identifier:'monthly-custom',packageType:'CUSTOM',product:{identifier:'m',subscriptionPeriod:'P1M',priceString:'$5.00'}};
+  const annual={identifier:'annual-custom',packageType:'CUSTOM',product:{identifier:'a',subscriptionPeriod:'P1Y',priceString:'$50.00'}};
+  const fallback={identifier:'default',availablePackages:[monthly,annual]};
+  const sdk={
+    getOfferings:async()=>({current:null,all:{default:fallback}}),
+    checkTrialOrIntroductoryPriceEligibility:async()=>{throw new Error('Unavailable');},
+  };
+  const plans=await currentPlans(sdk,'ios');
+  assert.deepEqual(plans.map(({id,price,offeringId,offers})=>[id,price,offeringId,offers]),
+    [['monthly','$5.00','default',[]],['yearly','$50.00','default',[]]]);
+  assert.deepEqual(await currentPlans(sdk,'android'),[]);
+  assert.deepEqual(await currentPlans({...sdk,getOfferings:async()=>({current:{identifier:'assigned'},all:{default:fallback}})},'ios'),[]);
+  assert.deepEqual(plansFromOffering({availablePackages:[monthly,{...monthly,identifier:'second'}]}),[]);
+});
+
+test('store configuration and network failures differ from checkout cancellation',()=>{
+  const codes={CONFIGURATION_ERROR:'23',NETWORK_ERROR:'10',PURCHASE_CANCELLED_ERROR:'1'};
+  assert.match(storePlanError({code:23},codes,'ios'),/Apple/);
+  assert.match(storePlanError({code:10},codes,'ios'),/connection/);
+  assert.equal(purchaseWasCancelled({code:1},codes),true);
+  assert.equal(purchaseWasCancelled({userCancelled:true},codes),true);
+  assert.equal(purchaseWasCancelled({code:10},codes),false);
+  assert.equal(purchaseWasCancelled({},{}),false);
 });
 
 test('checkout requires the same RevenueCat offering, package, product and price displayed to the user',()=>{

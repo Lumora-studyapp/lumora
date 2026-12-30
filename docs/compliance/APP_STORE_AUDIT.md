@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 30 December 2026 · Workspace rollback and iOS checkout
+
+Source baseline `1b31383` on main includes the restored workspace headers and retains the pinned Skins-style sheet headers. The iOS paywall selects Annual when available. It reads localized monthly and annual packages from the assigned RevenueCat offering or uses the named default when the assignment is absent. A canceled StoreKit purchase can show a one-time optional follow-up. A Monthly choice returns to the existing paywall and requires a separate purchase tap. The reason is not stored or transmitted. Existing purchase, entitlement and release gates remain in effect.
+
+Source syntax, five mocked catalog and paywall checks, and 13 existing regression tests passed. No signed build, production catalog, App Store Connect, RevenueCat dashboard or sandbox purchase was verified. Verify localized price and renewal terms, trial eligibility, canceled checkout, free exit, restore and successful purchase on a signed test build. The intended audience and storefronts follow the existing release.
+
+Apple's live guidelines and submission requirements could not be reached through the network proxy on 30 December 2026. The current-policy check remains open and the existing audit sources below remain the baseline. The referenced project-local checklists were absent from the repository tree. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 30 December 2026 · iOS workspace navigation
 
 Source baseline `9879507` on main. The native workspace uses a shared theme-aware title bar across Focus, Planner, Leaderboard and Stats. Achievements and other scrolling sheets keep their toolbar above their content, and workspace tab selectors use the same active state. The change adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release.
