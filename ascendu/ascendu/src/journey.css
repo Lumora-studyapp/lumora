@@ -775,7 +775,8 @@ button.lm-signin {
   justify-items: center;
   color: var(--ink);
   font-size: 14px;
-  animation: lm-enter .36s ease-out both;
+  animation: lm-impact-reveal 1.6s cubic-bezier(.22,.61,.36,1) both;
+  animation-delay: var(--lm-impact-delay);
 }
 .lm-impact-stat strong {
   font-size: clamp(30px, 10vw, 48px);
@@ -783,19 +784,19 @@ button.lm-signin {
   letter-spacing: -.045em;
   font-variant-numeric: tabular-nums;
 }
-.lm-impact-stat:nth-child(2) {
-  animation-delay: .08s;
-}
 .lm-impact-stat:last-child {
   grid-column: 1 / -1;
   padding: clamp(12px, 3.5vh, 28px) 8px;
   border-radius: 20px;
   background: #eee0f4;
-  animation-delay: .16s;
 }
 .lm-impact-stat:last-child strong {
   color: #682c81;
   font-size: clamp(44px, 15vw, 76px);
+}
+@keyframes lm-impact-reveal {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .lm-subject-swatch {
