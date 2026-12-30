@@ -40,11 +40,19 @@ export function customerHasPremium(info) {
   return Boolean(entitlement && entitlement.isActive !== false && entitlement.verification !== 'FAILED' && info.entitlements.verification !== 'FAILED');
 }
 
+function recurringPackage(packages, type, period) {
+  const standard = packages.find(item => item.packageType === type);
+  if (standard) return standard;
+  const matching = packages.filter(item => item.packageType === 'CUSTOM' &&
+    item.product?.subscriptionPeriod === period && item.product.priceString);
+  return matching.length === 1 ? matching[0] : undefined;
+}
+
 export function plansFromOffering(offering) {
   const packages = offering?.availablePackages || [];
   return [
-    {id:'monthly', name:'Monthly', period:'month', pkg:offering?.monthly || packages.find(item => item.packageType === 'MONTHLY')},
-    {id:'yearly', name:'Yearly', period:'year', pkg:offering?.annual || packages.find(item => item.packageType === 'ANNUAL')},
+    {id:'monthly', name:'Monthly', period:'month', pkg:offering?.monthly || recurringPackage(packages, 'MONTHLY', 'P1M')},
+    {id:'yearly', name:'Yearly', period:'year', pkg:offering?.annual || recurringPackage(packages, 'ANNUAL', 'P1Y')},
   ].filter(plan => plan.pkg?.product?.priceString).map(plan => ({...plan, offeringId:offering.identifier}));
 }
 
@@ -57,9 +65,29 @@ export function matchingStorePlan(displayed, latest) {
     displayed.pkg.product.price === latest.pkg.product.price);
 }
 
+function hasStoreCode(error, code) {
+  return code != null && error?.code != null && String(error.code) === String(code);
+}
+
+export function purchaseWasCancelled(error, codes) {
+  return error?.userCancelled === true || hasStoreCode(error, codes?.PURCHASE_CANCELLED_ERROR);
+}
+
+export function storePlanError(error, codes, platform) {
+  if (hasStoreCode(error, codes?.CONFIGURATION_ERROR) || hasStoreCode(error, codes?.INVALID_CREDENTIALS_ERROR)) {
+    return platform === 'ios'
+      ? 'Apple subscription plans are unavailable. The store catalog could not be configured.'
+      : 'The store catalog could not be configured.';
+  }
+  if (hasStoreCode(error, codes?.NETWORK_ERROR) || hasStoreCode(error, codes?.OFFLINE_CONNECTION_ERROR)) {
+    return 'Could not reach the subscription store. Check your connection and try again.';
+  }
+  return 'Could not load subscription plans from the store.';
+}
+
 export function purchaseMessage(error, codes) {
-  if (error?.userCancelled || String(error?.code) === String(codes.PURCHASE_CANCELLED_ERROR)) return 'Purchase cancelled.';
-  if (String(error?.code) === String(codes.PAYMENT_PENDING_ERROR)) return 'Payment is pending approval. Premium will update when it is verified.';
+  if (purchaseWasCancelled(error, codes)) return 'Purchase cancelled.';
+  if (hasStoreCode(error, codes?.PAYMENT_PENDING_ERROR)) return 'Payment is pending approval. Premium will update when it is verified.';
   return 'The store could not complete your request. Please try again.';
 }
 
@@ -74,11 +102,15 @@ function phaseLength(unit, count, cycles = 1) {
 // Use the SDK's selected Play option throughout. Eligibility on Apple is
 // evaluated per product and can change while a sheet is open.
 export async function currentPlans(Purchases, platform) {
-  const plans = plansFromOffering((await Purchases.getOfferings()).current);
+  const offerings = await Purchases.getOfferings();
+  const offering = offerings.current ?? (platform === 'ios' ? offerings.all?.default : undefined);
+  const plans = plansFromOffering(offering);
   let eligibility = {};
   if (platform === 'ios' && plans.length) {
     const productIdentifiers = plans.map(({pkg}) => pkg.product.identifier);
-    eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({productIdentifiers}).catch(() => ({}));
+    try {
+      eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({productIdentifiers}) ?? {};
+    } catch { /* The full-price plan is still available without trial eligibility. */ }
   }
   return plans.map(plan => {
     const product = plan.pkg.product;
