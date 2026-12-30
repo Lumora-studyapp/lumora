@@ -775,7 +775,7 @@ button.lm-signin {
   justify-items: center;
   color: var(--ink);
   font-size: 14px;
-  animation: lm-impact-reveal 1.6s cubic-bezier(.22,.61,.36,1) both;
+  animation: lm-impact-reveal var(--lm-impact-duration) ease-in-out both;
   animation-delay: var(--lm-impact-delay);
 }
 .lm-impact-stat strong {

@@ -211,9 +211,9 @@ function Projection({ plan, still }) {
   const [week, month, year] = projection(plan);
   const count = plan.days.length;
   const periods = [
-    { label: 'a week', hours: week, delay: 250 },
-    { label: 'a month', hours: month, delay: 1150 },
-    { label: 'a year', hours: year, delay: 2300 },
+    { label: 'a week', hours: week, delay: 250, duration: 1200 },
+    { label: 'a month', hours: month, delay: 1650, duration: 1600 },
+    { label: 'a year', hours: year, delay: 3500, duration: 2800 },
   ];
 
   return (
@@ -221,9 +221,9 @@ function Projection({ plan, still }) {
       <p>At <strong>{plan.daily} min a day</strong>, <strong>{count} {count === 1 ? 'day' : 'days'} a week</strong>,
         that’s about</p>
       <div className="lm-impact-totals">
-        {periods.map(({ label, hours, delay }) => (
-          <div key={label} className="lm-impact-stat" style={{ '--lm-impact-delay': `${delay}ms` }}>
-            <strong><Counter value={Math.round(hours)} underOne={hours > 0 && hours < 0.5} delay={delay} still={still} /></strong>
+        {periods.map(({ label, hours, delay, duration }) => (
+          <div key={label} className="lm-impact-stat" style={{ '--lm-impact-delay': `${delay}ms`, '--lm-impact-duration': `${duration}ms` }}>
+            <strong><Counter value={Math.round(hours)} underOne={hours > 0 && hours < 0.5} delay={delay} duration={duration} still={still} /></strong>
             <span>{Math.round(hours) === 1 || hours < 0.5 ? 'hour' : 'hours'} {label}</span>
           </div>
         ))}
@@ -232,7 +232,7 @@ function Projection({ plan, still }) {
   );
 }
 
-function Counter({ value, underOne, delay, still }) {
+function Counter({ value, underOne, delay, duration, still }) {
   const ref = useRef(null);
   useEffect(() => {
     const element = ref.current;
@@ -244,7 +244,7 @@ function Counter({ value, underOne, delay, still }) {
     const start = performance.now() + delay;
     element.textContent = '0';
     function tick(time) {
-      const progress = Math.min(1, Math.max(0, (time - start) / 2000));
+      const progress = Math.min(1, Math.max(0, (time - start) / duration));
       const eased = 1 - (1 - progress) ** 3;
       element.textContent = Math.round(value * eased).toLocaleString();
       if (progress < 1) frame = requestAnimationFrame(tick);
@@ -260,7 +260,7 @@ function Counter({ value, underOne, delay, still }) {
       cancelAnimationFrame(frame);
       reducedMotion.removeEventListener('change', finishOnReducedMotion);
     };
-  }, [value, underOne, delay, still]);
+  }, [value, underOne, delay, duration, still]);
   const label = underOne ? '<1' : value.toLocaleString();
   return <>
     <span className="lm-visually-hidden">{underOne ? 'Less than 1' : label}</span>
