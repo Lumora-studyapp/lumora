@@ -11989,7 +11989,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         onClose={()=>{setShowSessions(false);setSessionsFromMenu(false);}}
         onBack={sessionsFromMenu?()=>{setShowSessions(false);setSessionsFromMenu(false);setShowMenu(true);}:null}/>}
       {showNotificationSettings&&<NotificationSettings notifications={notifications} onClose={closeNotificationSettings}/>}
-      {showSoundSettings&&<SoundSettings key={user} initialPreferences={soundPreferences} premium={monetization.premium} legacyRain={weeklyPlan?.rain}
+      {showSoundSettings&&<SoundSettings key={user} initialPreferences={soundPreferences} premium={monetization.premium} legacyRain={weeklyPlan?.rain} themeAccent={renderedBackgroundAppearance.uiAccent}
         onPremium={()=>{setShowSoundSettings(false);premiumOrigin.current="sound";setShowPremium(true);}} notificationSettings={nativeNotificationsAvailable?notifications:null} onSave={saveSoundPreferences} onClose={()=>{setShowSoundSettings(false);setShowMenu(true);}}/>}
       {showCharacterEditor&&<div style={{position:"fixed",inset:0,zIndex:440,overflowY:"auto"}}><CharacterEditor title="Edit your character" initialValue={characterAvatar} initialSkinId={activeSkin} ownedSkins={ownedSkins} onBack={()=>{setShowCharacterEditor(false);setShowMenu(true);}} onSave={async(value,id)=>{await saveCharacterAvatar(value,id);setShowMenu(true);}}/></div>}
       {showAccount&&<AccountPanel user={user}

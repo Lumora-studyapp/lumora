@@ -7,7 +7,7 @@ import './soundSettings.css';
 import SoundPicker from './SoundPicker.jsx';
 import {normalizeNotificationTones, NOTIFICATION_TONES} from './notificationTones.js';
 
-export default function SoundSettings({initialPreferences,notificationSettings,premium,legacyRain,onPremium,onSave,onClose}) {
+export default function SoundSettings({initialPreferences,notificationSettings,premium,legacyRain,themeAccent,onPremium,onSave,onClose}) {
   const [preferences,setPreferences]=useState(()=>normalizeSoundPreferences(initialPreferences));
   const ambience=preferences.ambience ?? (legacyRain?'rain':'off');
   const [tones,setTones]=useState(()=>normalizeNotificationTones(notificationSettings?.preferences.tones));
@@ -70,7 +70,7 @@ export default function SoundSettings({initialPreferences,notificationSettings,p
   }):[];
   const native=useNativeSoundSettings({
     enabled:preferences.enabled,volume:Math.round(preferences.volume*100),rulerSounds:preferences.rulerSounds,
-    premium,ambience,ambienceOptions,events,alerts,saving,status:status||notificationSettings?.status||'',
+    premium,ambience,ambienceOptions,events,alerts,saving,themeAccent,status:status||notificationSettings?.status||'',
     motionDisabled:document.documentElement.dataset.animationDisabled==='true',
   },actions);
   if(native)return null;

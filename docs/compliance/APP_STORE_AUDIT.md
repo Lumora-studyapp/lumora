@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 30 December 2026 · Native Sound & Audio layout
+
+Source baseline `39a3336` on main. The iOS Sound & Audio sheet groups sound effects, study sounds, event sounds and notification sounds. Its controls and surfaces use the selected Lumora theme accent. The native presentation uses SwiftUI controls compatible with the app target's iOS 15 minimum. The source change uses the existing audio, storage, Premium and notification actions and adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release.
+
+Source verification covered JSX syntax and 13 audio and account regression tests. White Save text had at least 6.13:1 contrast across the 22 configured appearance accents. Signed iPhone and iPad builds, Dynamic Type, device playback, and App Store Connect review remain open.
+
+The Apple policy links were checked for access on 30 December 2026. The network proxy could not connect, so the existing audit sources below remain the baseline and this change's live-policy check is open. The three referenced project-local checklists were absent from the repository tree. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 30 December 2026: onboarding projection motion
 
 Scoped source baseline: `3f1e740` on main. The “See your time add up” screen now fades each total over 1.6 seconds and counts over 2 seconds, starting at 250, 1150 and 2300 milliseconds for week, month and year. Calculations, layout and navigation are unchanged. No SDK, data collection or release flags changed; the intended audience and storefronts remain those of the existing release.
