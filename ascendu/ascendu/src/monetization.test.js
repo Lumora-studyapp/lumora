@@ -28,6 +28,10 @@ test('test keys and demo ads are available only on native debug builds',()=>{
   assert.equal(sandbox.apiKey,'appl_fixture');
   assert.equal(sandbox.ads.testing,true);
   assert.equal(sandbox.backendMode,'test');
+  const missingBuildInfo = selectMonetizationConfig('ios',{}, {VITE_LUMORA_MONETIZATION_MODE:'sandbox',VITE_LUMORA_REVENUECAT_IOS_KEY:'appl_fixture'});
+  assert.equal(missingBuildInfo.apiKey,'appl_fixture');
+  assert.equal(missingBuildInfo.ads,null);
+  assert.equal(selectMonetizationConfig('ios',{},testEnv).apiKey,null);
   const web = selectMonetizationConfig('web',null,testEnv);
   assert.equal(web.apiKey,null);
   assert.equal(web.ads,null);

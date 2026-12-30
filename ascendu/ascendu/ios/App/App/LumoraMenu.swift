@@ -757,10 +757,10 @@ private struct NativeSoundSettings: View {
 
                         sectionTitle("Study sounds")
                         HStack {
-                            Text("Background rain")
+                            Text("Background noises")
                             Spacer()
                             if model.premium {
-                                toneMenu("Background rain", id: "ambience", value: model.ambience,
+                                toneMenu("Background noises", id: "ambience", value: model.ambience,
                                          options: model.ambienceOptions, disabled: model.saving)
                             } else {
                                 Button("View Premium") { send("premium", nil) }
@@ -769,7 +769,7 @@ private struct NativeSoundSettings: View {
                             }
                         }
                         if !model.premium {
-                            Text("Background rain during study is a Premium feature.")
+                            Text("Background noises during study are a Premium feature.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
 

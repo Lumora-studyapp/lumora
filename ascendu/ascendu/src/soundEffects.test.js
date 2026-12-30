@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,studyAmbience} from './soundEffects.js';
+import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,studyAmbience,studyAmbienceSource} from './soundEffects.js';
 
 function harness(){
   let started=0,stopped=0,created=0;
@@ -50,6 +50,12 @@ test('custom study and break tones are kept while rain still needs Premium',()=>
   assert.equal(studyAmbience(saved,true),true);
   assert.equal(studyAmbience({ambience:'off'},true,true),false);
   assert.equal(studyAmbience({},true,true),true);
+  for(const option of ['white-noise','brown-noise']) {
+    const preferences=normalizeSoundPreferences({ambience:option});
+    assert.equal(studyAmbienceSource(preferences,true),`/sounds/${option}.wav`);
+    assert.equal(studyAmbienceSource(preferences,false),null);
+  }
+  assert.equal(studyAmbienceSource({ambience:'unknown'},true),null);
 });
 
 test('disabling scroller sounds silences ticks and keeps event cues available',()=>{
