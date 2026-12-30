@@ -43,7 +43,7 @@ Preview and Production environments:
 Lumora usernames allowed to see the admin interface. Firestore additionally
 requires `roles/{firebaseUid}` with `{ admin: true }` for privileged writes.
 
-`VITE_LUMORA_AUTH_FUNCTIONS` controls the optional recovery-question UI.
+Password recovery uses Firebase email reset links. Security-question recovery endpoints are disabled for older clients; deploy the Functions update as well as the app.
 The Codemagic iOS preview and signed beta enable native Apple sign-in, session
 saving, private group rankings, and feedback. Verify the Firebase Apple provider
 and deploy the corresponding Functions and rules to the build's Firebase project

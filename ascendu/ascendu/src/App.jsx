@@ -61,7 +61,7 @@ import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize}
 import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
 import {canSaveSession, focusSessionLimit, STANDARD_MAX_SESSION_SECONDS} from "./sessionDuration.js";
 import {TASK_RECURRENCE_OPTIONS,cleanTaskRecurrence,normalizeTaskRecurrence,resolveTaskOccurrence,applyTaskOccurrencePatch,taskEditPatch,localTaskDate,getDueSoonTasks,hasOverdueTasks} from "./taskRecurrence.js";
-import { auth, db, functions, isIOSWebView } from "./firebase.js";
+import { auth, db, isIOSWebView } from "./firebase.js";
 import {
   advancePomodoroClock, createPomodoroState,
   pomodoroBoundarySeconds, sanitizePomodoroConfig, sanitizePomodoroState,
@@ -101,10 +101,9 @@ import {
   createUserWithEmailAndPassword, EmailAuthProvider,
   browserPopupRedirectResolver, getRedirectResult, GoogleAuthProvider, OAuthProvider,
   onAuthStateChanged, reauthenticateWithCredential,
-  signInWithCredential, signInWithEmailAndPassword, signInWithCustomToken, signInWithPopup, linkWithCredential, linkWithPopup,
+  signInWithCredential, signInWithEmailAndPassword, signInWithPopup, linkWithCredential, linkWithPopup,
   signOut as firebaseSignOut, updatePassword, sendPasswordResetEmail,
 } from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const LS_USER     = "studygrove_username";
@@ -122,7 +121,6 @@ const capitalizeSubjectLabel=value=>{
 };
 const FEEDBACK_ENABLED = import.meta.env.VITE_FEEDBACK_ENABLED === "true";
 const APPLE_SIGN_IN_ENABLED = isIOSWebView ? iosAppleSignInEnabled : import.meta.env.VITE_LUMORA_APPLE_SIGN_IN === "true";
-const AUTH_FUNCTIONS_ENABLED = import.meta.env.VITE_LUMORA_AUTH_FUNCTIONS === "true";
 const ANNOUNCEMENT_ADMIN = ADMIN_USERS[0] || "";
 const ANNOUNCEMENT_REACTIONS = ["🌱","👏","❤️","🎉"];
 const LS_EXAMS    = "studygrove_exams";
@@ -2213,15 +2211,6 @@ async function simpleHash(str) {
   return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-const getRecoveryQuestion = httpsCallable(functions,"getRecoveryQuestion");
-const resetUsernamePassword = httpsCallable(functions,"resetUsernamePassword");
-const setRecoveryQuestion = httpsCallable(functions,"setRecoveryQuestion");
-
-const callableError = (error, fallback) => {
-  const message=String(error?.message||"").replace(/^Firebase:\s*/i,"").replace(/\s*\(functions\/[^)]+\)\.?$/i,"");
-  return message||fallback;
-};
-
 const usernameAuthEmail = username => `${canonUsername(username)}@users.lumora.invalid`;
 const isEmailLogin = value => String(value||"").trim().includes("@");
 const hasEmailAddressFormat = value => /^\S+@\S+\.\S+$/.test(value);
@@ -2442,47 +2431,6 @@ async function fbClaimSocialUsername(firebaseUser, usernameRaw) {
   catch (error) { return {ok:false,error:error.message}; }
 }
 
-// Fetch the recovery question for a username (for the forgot-password flow)
-async function fbGetRecoveryQuestion(username) {
-  if(!AUTH_FUNCTIONS_ENABLED)return {ok:false,error:"Password recovery requires Lumora Cloud Functions, which are not enabled yet."};
-  try {
-    const response=await getRecoveryQuestion({username:canonUsername(username)});
-    return response.data||{ok:false,error:"Recovery isn't available for this account."};
-  } catch(error) {
-    return {ok:false,error:callableError(error,"Something went wrong, try again")};
-  }
-}
-
-// Verify the recovery answer and set a new password
-async function fbResetPassword(username, answer, newPassword) {
-  if(!AUTH_FUNCTIONS_ENABLED)return {ok:false,error:"Password recovery requires Lumora Cloud Functions, which are not enabled yet."};
-  try {
-    const response=await resetUsernamePassword({
-      username:canonUsername(username),answer,newPassword,
-    });
-    const result=response.data||{};
-    if(!result.ok||!result.customToken)return {ok:false,error:result.error||"Recovery isn't available for this account"};
-    const {user}=await signInWithCustomToken(auth,result.customToken);
-    rememberSignInMethod("email",user.uid);
-    return {ok:true};
-  } catch(error) {
-    return {ok:false,error:callableError(error,"Something went wrong, try again")};
-  }
-}
-
-// ── Account management (logged-in user) ──
-// Read which recovery question (if any) is set on the account.
-async function fbGetAccountInfo(username) {
-  if(!AUTH_FUNCTIONS_ENABLED)return {ok:true,recoveryQuestion:null,recoveryAvailable:false};
-  try {
-    const response=await getRecoveryQuestion({username:canonUsername(username)});
-    const result=response.data||{};
-    return result.ok?{ok:true,recoveryQuestion:result.question||null}:result;
-  } catch(error) {
-    return {ok:false,error:callableError(error,"Couldn't load account")};
-  }
-}
-
 // Change password: verify the current password hash first, then set the new one.
 async function fbChangePassword(username, currentPassword, newPassword) {
   try {
@@ -2495,17 +2443,6 @@ async function fbChangePassword(username, currentPassword, newPassword) {
   } catch(error) {
     if(String(error?.code||"").includes("invalid-credential"))return {ok:false,error:"Your current password isn't correct"};
     return {ok:false,error:"Something went wrong, try again"};
-  }
-}
-
-// Set or update the recovery question + hashed answer.
-async function fbSetRecovery(username, question, answer) {
-  if(!AUTH_FUNCTIONS_ENABLED)return {ok:false,error:"Password recovery requires Lumora Cloud Functions, which are not enabled yet."};
-  try {
-    const response=await setRecoveryQuestion({username:canonUsername(username),question,answer});
-    return response.data||{ok:false,error:"Something went wrong, try again"};
-  } catch(error) {
-    return {ok:false,error:callableError(error,"Something went wrong, try again")};
   }
 }
 
@@ -2924,7 +2861,6 @@ async function fbAdminInspect(username) {
     return { ok:true, username:uname,
       coins: (prefs && typeof prefs.coins==="number") ? prefs.coins : 0,
       sessions: sessions.length, totalSecs,
-      hasRecovery: null,
     };
   } catch(e) { return { ok:false, error:"Lookup failed" }; }
 }
@@ -6192,7 +6128,6 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
             <div style={{marginTop:12,padding:"12px 14px",background:"#FAFCF9",borderRadius:12,border:"1px solid #EEF2EC",fontSize:13,lineHeight:1.7}}>
               <b style={{color:"#1a1a2e"}}>{info.username}</b><br/>
               🪙 {info.coins} coins · ⏳ {fmtHrs(info.totalSecs)} · {info.sessions} sessions<br/>
-              <span style={{color:"#999"}}>Recovery Q: {info.hasRecovery===null?"not checked":info.hasRecovery?"set":"none"}</span>
             </div>
           )}
         </div>
@@ -6306,8 +6241,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
 
 // ── Account panel ─────────────────────────────────────────────────────────────
 // Reachable from the menu sheet. Lets a logged-in user change their password
-// (verifying the current one first) and set/update a recovery question. Uses the
-// same simpleHash + Firestore helpers as the rest of auth.
+// after reauthenticating with Firebase. Password recovery uses email links.
 // ── My Sessions ───────────────────────────────────────────────────────────────
 // Self-service correction for an over-recorded session (stopwatch left running,
 // etc). Reduce-only: the slider's own `max` is the current value, so there's
@@ -6610,33 +6544,18 @@ const ase = {
 function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
   const readLinkedProviders=()=>auth.currentUser?.providerData?.map(provider=>provider.providerId)||[];
   const [adminCoins, setAdminCoins] = useState("");
-  const [loading, setLoading]   = useState(true);
-  const [recQ, setRecQ]         = useState(null);   // currently-set recovery question (or null)
   // change password
   const [curPw, setCurPw]       = useState("");
   const [newPw, setNewPw]       = useState("");
   const [confPw, setConfPw]     = useState("");
   const [pwMsg, setPwMsg]       = useState(null);   // {type:"ok"|"err", text}
   const [pwBusy, setPwBusy]     = useState(false);
-  // recovery
-  const [selQ, setSelQ]         = useState(RECOVERY_QUESTIONS[0]);
-  const [ans, setAns]           = useState("");
-  const [recMsg, setRecMsg]     = useState(null);
-  const [recBusy, setRecBusy]   = useState(false);
   const [linkedProviders, setLinkedProviders] = useState(readLinkedProviders);
   const [linkMsg, setLinkMsg] = useState(null);
   const [linkBusy, setLinkBusy] = useState("");
   const [linkEmail, setLinkEmail] = useState(()=>auth.currentUser?.email||"");
   const [linkPassword, setLinkPassword] = useState("");
   const [linkPasswordConfirm, setLinkPasswordConfirm] = useState("");
-
-  useEffect(()=>{ (async()=>{
-    const info = await fbGetAccountInfo(user);
-    if(info.ok){ setRecQ(info.recoveryQuestion); if(info.recoveryQuestion) setSelQ(info.recoveryQuestion); }
-    setLinkedProviders(readLinkedProviders());
-    setLinkEmail(auth.currentUser?.email||"");
-    setLoading(false);
-  })(); },[user]);
 
   const providerLinked=providerId=>linkedProviders.includes(providerId);
   const hasPasswordProvider=providerLinked("password");
@@ -6654,16 +6573,6 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
       setPwMsg({type:"ok",text:"Password updated ✓"});
       setCurPw(""); setNewPw(""); setConfPw("");
     } else setPwMsg({type:"err",text:res.error});
-  };
-
-  const saveRecovery = async () => {
-    setRecMsg(null);
-    if(!ans.trim()){ setRecMsg({type:"err",text:"Enter an answer"}); return; }
-    setRecBusy(true);
-    const res = await fbSetRecovery(user, selQ, ans);
-    setRecBusy(false);
-    if(res.ok){ setRecMsg({type:"ok",text:"Recovery question saved ✓"}); setRecQ(selQ); setAns(""); }
-    else setRecMsg({type:"err",text:res.error});
   };
 
   const linkSocial = async kind => {
@@ -6740,7 +6649,7 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
           </details>}
         </section>
 
-        {(hasPasswordProvider||AUTH_FUNCTIONS_ENABLED)&&<section className="lm-account-section" aria-labelledby="account-security">
+        {hasPasswordProvider&&<section className="lm-account-section" aria-labelledby="account-security">
           <h3 id="account-security">Security</h3>
           {hasPasswordProvider&&<details className="lm-account-disclosure">
             <summary>Change password</summary>
@@ -6753,20 +6662,6 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
                 disabled={pwBusy} autoComplete="new-password"/>
               {pwMsg&&<p className="lm-settings-message" role={pwMsg.type==="err"?"alert":"status"}>{pwMsg.text}</p>}
               <button className="lm-settings-primary" type="submit" disabled={pwBusy}>{pwBusy?"Saving…":"Update password"}</button>
-            </form>
-          </details>}
-          {AUTH_FUNCTIONS_ENABLED&&<details className="lm-account-disclosure">
-            <summary>Recovery question</summary>
-            <form className="lm-account-form" onSubmit={event=>{event.preventDefault();void saveRecovery();}}>
-              {recQ&&<p className="lm-settings-message">Current question: {recQ}</p>}
-              <label>Question <select value={selQ} onChange={event=>setSelQ(event.target.value)}>
-                {RECOVERY_QUESTIONS.map(question=><option key={question}>{question}</option>)}
-              </select></label>
-              <label>Your answer <input type="text" value={ans} onChange={event=>setAns(event.target.value)}/></label>
-              {recMsg&&<p className="lm-settings-message" role={recMsg.type==="err"?"alert":"status"}>{recMsg.text}</p>}
-              <button className="lm-settings-primary" type="submit" disabled={loading||recBusy}>
-                {loading?"Loading…":recBusy?"Saving…":recQ?"Update recovery question":"Set recovery question"}
-              </button>
             </form>
           </details>}
         </section>}
@@ -7264,7 +7159,7 @@ export function HeaderMenu({ anchorRef, open, onToggle, menuLabel, notificationC
     ...(isAdmin ? [{ icon:"admin", label:"Admin Console", sub:"User & moderation tools", onClick:onAdmin }] : []),
   ];
   const accountItems = [
-    { icon:"account", id:"account-settings", label:"Account settings", sub:"Sign-in, password and recovery", onClick:onAccount },
+    { icon:"account", id:"account-settings", label:"Account settings", sub:"Sign-in and password", onClick:onAccount },
     { icon:"sound", label:"Sound & Audio", sub:"Effects, volume and previews", onClick:onSoundSettings },
     ...(onNotifications ? [{icon:"notifications",id:"lumora-menu-notifications",label:"Notifications",sub:"Study sessions and reminders",onClick:onNotifications}] : []),
     ...(onPremium ? [{icon:"subscriptions",label:"Subscriptions",id:"lumora-menu-subscriptions",sub:premiumActive?"Lumora Premium is active":"Plans and subscription settings",onClick:()=>onPremium("account")}] : []),
@@ -8458,14 +8353,6 @@ const eb = {
 };
 
 // ── Login Screen ──────────────────────────────────────────────────────────────
-const RECOVERY_QUESTIONS = [
-  "What was the name of your first pet?",
-  "What primary school did you go to?",
-  "What's your favourite subject?",
-  "What city were you born in?",
-  "What's your mother's maiden name?",
-];
-
 function OnboardingWelcome({ onNext, onSignIn }) {
   return (
     <main style={S.onboardingWelcome}>
@@ -8512,10 +8399,7 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
   const [linkMessage,setLinkMessage]=useState("");
   const [linkedProviders,setLinkedProviders]=useState(()=>auth.currentUser?.providerData?.map(provider=>provider.providerId)||[]);
   const [mode,setMode]=useState("methods");
-  const [fpStep,setFpStep]=useState(1);   // 1=enter username, 2=answer+newpass
-  const [fpQuestion,setFpQuestion]=useState("");
-  const [fpAnswer,setFpAnswer]=useState("");
-  const [fpNewPass,setFpNewPass]=useState("");
+  const [resetSent,setResetSent]=useState(false);
   const [socialUser,setSocialUser]=useState(initialSocialUser);
   const [socialUsername,setSocialUsername]=useState("");
   const [emailSignup,setEmailSignup]=useState(initialSignup);
@@ -8592,39 +8476,16 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   };
 
-  // Step 1 of forgot: look up the user's recovery question
   const fpLookup=async()=>{
     if(isLinkFlow||loading)return;
-    const t=name.trim();
-    if(!t){setErr("Enter your username or email address");return;}
     setLoading(true); setErr("");
-    if(isEmailLogin(t)){
-      const result=await fbSendEmailPasswordReset(t);
-      setLoading(false);
-      if(!result.ok){setErr(result.error);return;}
-      setFpStep(3);return;
-    }
-    const res=await fbGetRecoveryQuestion(t);
+    const result=await fbSendEmailPasswordReset(name);
     setLoading(false);
-    if(!res.ok){setErr(res.error);return;}
-    setFpQuestion(res.question); setFpStep(2);
+    if(!result.ok){setErr(result.error);return;}
+    setResetSent(true);
   };
 
-  // Step 2 of forgot: verify answer + set new password
-  const fpReset=async()=>{
-    if(isLinkFlow||loading)return;
-    setSubmitted(true);
-    if(!fpAnswer.trim()){setErr("Enter your answer");return;}
-    if(fpNewPass.length<6)return;
-    setLoading(true); setErr("");
-    const res=await fbResetPassword(name.trim(), fpAnswer, fpNewPass);
-    setLoading(false);
-    if(!res.ok){setErr(res.error);return;}
-    // Success — log straight in with the new password
-    onLogin(name.trim(), fpNewPass);
-  };
-
-  const backToLogin=()=>{moveTo("email");setFpStep(1);setFpAnswer("");setFpNewPass("");setFpQuestion("");};
+  const backToLogin=()=>{moveTo("email");setResetSent(false);};
 
   const socialSignIn=async kind=>{
     if(loading)return;
@@ -8682,26 +8543,15 @@ function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="c
 
   if(mode==="forgot"){
     return <AuthScene {...scene} title="Reset password" onBack={backToLogin}>
-      {fpStep===3 ? <p role="status" className="lm-auth-help">If an account uses that email, Firebase has sent a password-reset link. Check your inbox and spam folder.</p>
-        : <form className="lm-auth-form" onSubmit={submit(fpStep===1?fpLookup:fpReset)}>
-          {fpStep===1 ? <>
-            <p className="lm-auth-help">Enter your account email to receive a reset link. Username-only accounts need their recovery question.</p>
-            <label className="lm-credential-field">Email address or username
-              <input name="username" autoComplete="username" value={name} disabled={loading}
-                onChange={e=>{setName(e.target.value);setErr("");}} maxLength={254} autoCapitalize="none"/>
-            </label>
-          </> : <>
-            <label className="lm-credential-field">{fpQuestion}
-              <input placeholder="Your answer" value={fpAnswer} disabled={loading}
-                onChange={e=>{setFpAnswer(e.target.value);setErr("");}} maxLength={60}/>
-            </label>
-            <PasswordField label="New password" autoComplete="new-password" minimum={6} submitted={submitted}
-              value={fpNewPass} disabled={loading} maxLength={50} onChange={e=>{setFpNewPass(e.target.value);setErr("");}}/>
-          </>}
+      {resetSent ? <p role="status" className="lm-auth-help">If an account uses that email, a password-reset link has been sent. Check your inbox and spam folder.</p>
+        : <form className="lm-auth-form" onSubmit={submit(fpLookup)}>
+          <p className="lm-auth-help">Enter your account email to receive a reset link. If you use Google or Apple, you can sign in with that provider. If your account has no usable email, contact Lumora support.</p>
+          <label className="lm-credential-field">Email address
+            <input type="email" name="email" autoComplete="email" value={name} disabled={loading} required
+              onChange={e=>{setName(e.target.value);setErr("");}} maxLength={254} autoCapitalize="none"/>
+          </label>
           {alert}
-          <button className="lm-auth-option is-primary" disabled={loading}>
-            {fpStep===2?(loading?"Resetting…":"Reset & log in"):(loading?"Sending…":isEmailLogin(name)?"Send reset email":"Continue")}
-          </button>
+          <button className="lm-auth-option is-primary" disabled={loading}>{loading?"Sending…":"Send reset email"}</button>
         </form>}
     </AuthScene>;
   }

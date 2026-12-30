@@ -20,7 +20,6 @@ const { createAccountDeletion, assertAccountActive } = require("./accountDeletio
 const { createLaunchAccess, launchIdentity } = require("./launchAccess");
 const { createLaunchSessions } = require("./launchSessions");
 const { createLaunchEconomy } = require("./launchEconomy");
-const crypto = require("node:crypto");
 
 initializeApp();
 const db = getFirestore();
@@ -28,14 +27,6 @@ Object.assign(exports, createAccountDeletion(db, getAuth(), getStorage()));
 Object.assign(exports, createLaunchAccess(db));
 Object.assign(exports, createLaunchSessions(db));
 Object.assign(exports, createLaunchEconomy(db));
-
-const RECOVERY_QUESTIONS = new Set([
-  "What was the name of your first pet?",
-  "What primary school did you go to?",
-  "What's your favourite subject?",
-  "What city were you born in?",
-  "What's your mother's maiden name?",
-]);
 
 function normalizeUsername(value) {
   return String(value || "").trim().normalize("NFC").toLowerCase();
@@ -55,20 +46,6 @@ function validatePassword(value) {
     throw new HttpsError("invalid-argument", "Password must be 6-128 characters.");
   }
   return password;
-}
-
-function recoveryHash(uid, username, answer) {
-  return crypto.scryptSync(
-    String(answer || "").trim().normalize("NFC").toLowerCase(),
-    `lumora:${uid}:${username}`,
-    32,
-  ).toString("hex");
-}
-
-function safeHashEqual(left, right) {
-  const a = Buffer.from(String(left || ""), "hex");
-  const b = Buffer.from(String(right || ""), "hex");
-  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
 }
 
 async function verifyFirebasePassword(email, password, apiKey) {
@@ -121,63 +98,12 @@ exports.authenticateUsername = onCall(async (request) => {
   throw new HttpsError("unauthenticated", "Wrong username or password.");
 });
 
-exports.getRecoveryQuestion = onCall(async (request) => {
-  const username = validateUsername(request.data?.username);
-  const usernameSnap = await db.collection("usernames").doc(username).get();
-  if (!usernameSnap.exists) throw new HttpsError("not-found", "No account with that username.");
-  await assertAccountActive(db, usernameSnap.data()?.uid);
-  const recoverySnap = await db.collection("accountRecovery").doc(username).get();
-  const question = recoverySnap.data()?.question;
-  if (!question) {
-    throw new HttpsError("failed-precondition", "This account has no recovery question set. Existing email-based accounts should use Firebase's email reset flow.");
-  }
-  return { ok: true, question };
-});
-
-exports.resetUsernamePassword = onCall(async (request) => {
-  const username = validateUsername(request.data?.username);
-  const newPassword = validatePassword(request.data?.newPassword);
-  const answer = String(request.data?.answer || "").trim();
-  if (answer.length < 2 || answer.length > 120) throw new HttpsError("invalid-argument", "Enter your recovery answer.");
-  const [usernameSnap, recoverySnap] = await Promise.all([
-    db.collection("usernames").doc(username).get(),
-    db.collection("accountRecovery").doc(username).get(),
-  ]);
-  if (!usernameSnap.exists) throw new HttpsError("not-found", "No account with that username.");
-  const account = usernameSnap.data() || {};
-  const recovery = recoverySnap.data() || {};
-  const suppliedHash = recoveryHash(account.uid, username, answer);
-  if (!safeHashEqual(recovery.answerHash, suppliedHash) || recovery.uid !== account.uid) {
-    throw new HttpsError("permission-denied", "That answer doesn't match.");
-  }
-  await assertAccountActive(db, account.uid);
-  await getAuth().updateUser(account.uid, { password: newPassword });
-  await assertAccountActive(db, account.uid);
-  return { ok: true, customToken: await getAuth().createCustomToken(account.uid) };
-});
-
-exports.setRecoveryQuestion = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Sign in to update recovery settings.");
-  const username = validateUsername(request.data?.username);
-  const question = String(request.data?.question || "");
-  const answer = String(request.data?.answer || "").trim();
-  if (!RECOVERY_QUESTIONS.has(question) || answer.length < 2 || answer.length > 120) {
-    throw new HttpsError("invalid-argument", "Choose a recovery question and provide an answer.");
-  }
-  const ref = db.collection("usernames").doc(username);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.uid !== uid) {
-    throw new HttpsError("permission-denied", "The signed-in account does not own this username.");
-  }
-  const answerHash = recoveryHash(uid, username, answer);
-  await db.runTransaction(async tx => {
-    await assertAccountActive(db, uid, tx);
-    if ((await tx.get(ref)).data()?.uid !== uid) throw new HttpsError("permission-denied", "Account mismatch.");
-    tx.set(db.collection("accountRecovery").doc(username), { uid, question, answerHash, updatedAt: Date.now() }, { merge: true });
-  });
-  return { ok: true };
-});
+// Retain deployed names as disabled endpoints for older clients. Removing exports
+// alone can leave old deployed handlers active until explicitly deleted.
+const retiredRecovery = require("./retiredRecovery.cjs").retiredRecovery(HttpsError);
+exports.getRecoveryQuestion = onCall(retiredRecovery);
+exports.resetUsernamePassword = onCall(retiredRecovery);
+exports.setRecoveryQuestion = onCall(retiredRecovery);
 
 // Tracks how much focus time a session of a given start could plausibly contain.
 // We store the session start when it begins (startSession) and check elapsed here.

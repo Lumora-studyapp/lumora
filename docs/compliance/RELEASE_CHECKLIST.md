@@ -40,3 +40,12 @@ Use a copy for each submission. Record the reviewed commit, App Store Connect bu
 - [ ] Provide real app screenshots and previews for supported hardware and current UI. Check paid features are disclosed, no misleading prices or unavailable functionality appears, and any creative assets meet 2.3.14.
 - [ ] Explain why Lumora requires an account under guideline 5.1.1(v). Add specific App Review notes for social terms and reporting, Premium/restore, reviewer-visible ads and consent, Apple deletion, offline study and native timer activities. Describe remote feature switches and demo steps. Provide accessible synthetic reviewer accounts and any expired subscription state through App Store Connect’s review fields. Store credentials only in authorized systems.
 - [ ] Verify appointment of release owner and ship/support contact. Check validation and test matrix for the exact uploaded binary. Record the release decision and open evidence gaps.
+
+## Email-only recovery security update
+
+- [ ] Deploy `getRecoveryQuestion`, `resetUsernamePassword`, and `setRecoveryQuestion` disabled handlers from this revision before shipping the client. Do not only remove their exports.
+- [ ] Verify each deployed handler refuses a synthetic request without account lookups, password changes, or tokens.
+- [ ] Verify Firebase Auth Email/Password provider, authorized domains, reset-email template/action URL, and email enumeration protection. Test reset delivery and redemption with an isolated account; never reset a real user's password as a check.
+- [ ] Test email-only forgot-password and linked Google/Apple alternatives on the signed iOS/Android build. No signed build was available in this Cloud workspace.
+- [ ] Review legacy username-only accounts and support process before release. Never attach an arbitrary email without proving account ownership.
+- [ ] Review retention and approve a separate cleanup of legacy `accountRecovery` records. They remain server-only and existing account deletion still removes them.
