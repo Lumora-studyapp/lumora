@@ -8,14 +8,14 @@ import StudyBarChart from './StudyBarChart.jsx';
 import './statsDashboard.css';
 import './statsNavigation.css';
 
-export default function StatsPage({user,initialHistory,showHeading=true,...props}) {
+export default function StatsPage({user,initialHistory,...props}) {
   const [history,setHistory]=useState(initialHistory),[error,setError]=useState(''),[retry,setRetry]=useState(0);
   useEffect(()=>{
     setError('');
     return onSnapshot(doc(db,'history',user),snap=>{setHistory(snap.data()?.sessions||[]);setError('');},()=>setError('Your latest study history could not be loaded. Retry to refresh these totals.'));
   },[user,retry]);
   if(history==null) return <div className="sg-stats-dashboard">
-    {showHeading&&<header className="sg-stats-page-heading"><h1>Your progress</h1></header>}
+    <header className="sg-stats-page-heading"><h1>Your progress</h1></header>
     <section className="sg-stats-card sg-stats-hero lm-stats-pending">
       {error ? <div role="alert">{error}<br/><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>
         : <><p role="status">Loading your progress…</p><div className="lm-stats-skeleton" aria-hidden="true"><i/><i/><i/></div></>}
@@ -23,11 +23,11 @@ export default function StatsPage({user,initialHistory,showHeading=true,...props
   </div>;
   return <>
     {error&&<div role="alert" className="sg-stats-error">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>}
-    <StatsDashboard {...props} user={user} history={history} showHeading={showHeading}/>
+    <StatsDashboard {...props} user={user} history={history}/>
   </>;
 }
 
-export function StatsDashboard({user,plan,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,showHeading=true,now=Date.now()}) {
+export function StatsDashboard({user,plan,history=[],subjects=[],targets={},milestones=[],friends=[],onPlan,children,challengeService,now=Date.now()}) {
   const [view,setView]=useState('overview'),[period,setPeriod]=useState('week');
   const [monthOffset,setMonthOffset]=useState(0),[selected,setSelected]=useState(null);
   const sessions=useMemo(()=>cleanSessions(history,now),[history,now]);
@@ -45,7 +45,7 @@ export function StatsDashboard({user,plan,history=[],subjects=[],targets={},mile
   const suggestions=studySuggestions(sessions,subjects,targets,now,plan);
   const subjectName=id=>subjects.find(s=>s.id===id)?.label||'Archived subject';
   return <div className="sg-stats-dashboard">
-    {showHeading&&<header className="sg-stats-page-heading"><h1>Your progress</h1></header>}
+    <header className="sg-stats-page-heading"><h1>Your progress</h1></header>
     <div className="sg-stats-segments sg-stats-tabs lm-segmented" role="group" aria-label="Stats section">
       <button aria-pressed={view==='overview'} onClick={()=>setView('overview')}>My progress</button><button aria-pressed={view==='together'} onClick={()=>setView('together')}>Together</button>
     </div>
