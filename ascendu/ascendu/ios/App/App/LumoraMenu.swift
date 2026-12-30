@@ -480,7 +480,7 @@ private final class MenuOverlay: UIViewController, UIGestureRecognizerDelegate {
         private func panel(_ model: MenuModel, frame: CGRect) -> some View {
             ScrollViewReader { reader in
                 VStack(spacing: 0) {
-                    Text("Menu").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Menu").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                         .padding(.trailing, 48)
                     Divider()
@@ -736,24 +736,25 @@ private struct NativeSoundSettings: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Sound & Audio").font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityFocused($titleFocused)
-                    Spacer()
                     Button { close() } label: {
-                        Image(systemName: "xmark")
+                        Image(systemName: "arrow.left")
                             .font(.subheadline.weight(.semibold))
                             .frame(width: 44, height: 44)
                             .foregroundStyle(action)
-                            .background(card, in: Circle())
-                            .overlay { Circle().strokeBorder(line).allowsHitTesting(false) }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .opacity(model.saving ? 0.52 : 1)
-                    .accessibilityLabel("Close sound settings")
+                    .accessibilityLabel("Back to menu")
                     .disabled(model.saving)
+                    Text("Sound & Audio").font(.title3.bold())
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($titleFocused)
+                    Spacer(minLength: 0)
                 }
-                .padding(.bottom, 12)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(surface)
                 separator
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -807,29 +808,32 @@ private struct NativeSoundSettings: View {
                         }
                     }
                     .padding(.vertical, 12)
+                    .padding(.horizontal, 14)
                 }
                 separator
-                if !model.status.isEmpty {
-                    Text(model.status).font(.footnote)
-                        .padding(.top, 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    if !model.status.isEmpty {
+                        Text(model.status).font(.footnote)
+                    }
+                    Button { send("save", nil) } label: {
+                        Text(model.saving ? "Saving…" : "Save sound settings")
+                            .font(.subheadline.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 10)
+                            .foregroundStyle(.white)
+                            .background(action, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(model.saving ? 0.55 : 1)
+                    .disabled(model.saving)
                 }
-                Button { send("save", nil) } label: {
-                    Text(model.saving ? "Saving…" : "Save sound settings")
-                        .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 10)
-                        .foregroundStyle(.white)
-                        .background(action, in: RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(.plain)
-                .opacity(model.saving ? 0.55 : 1)
-                .disabled(model.saving)
-                .padding(.top, 12)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
-            .padding(20)
             .frame(maxWidth: 520)
-            .background(surface, in: RoundedRectangle(cornerRadius: 26))
+            .background(surface)
+            .clipShape(RoundedRectangle(cornerRadius: 26))
             .overlay {
                 RoundedRectangle(cornerRadius: 26).strokeBorder(line)
                     .allowsHitTesting(false)

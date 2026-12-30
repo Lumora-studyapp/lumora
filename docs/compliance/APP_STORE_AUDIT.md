@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 30 December 2026 · iOS workspace navigation
+
+Source baseline `9879507` on main. The native workspace uses a shared theme-aware title bar across Focus, Planner, Leaderboard and Stats. Achievements and other scrolling sheets keep their toolbar above their content, and workspace tab selectors use the same active state. The change adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release.
+
+JSX syntax, 13 audio and account regression tests, and Chromium layout fixtures at 320, 390 and 768 CSS pixels were checked. The fixtures exercised the fixed Achievements bar, workspace title bars, selected tab styling across multiple themes and web fallback structure. Signed iPhone and iPad rendering, VoiceOver and App Store Connect remain open.
+
+Apple's live guidelines and submission requirements could not be reached through the network proxy on 30 December 2026. The existing audit sources remain the baseline, and the current-policy check is open. The three referenced project-local checklists were absent from the repository tree. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 30 December 2026 · Native Sound & Audio layout
 
 Source baseline `39a3336` on main. The iOS Sound & Audio sheet groups sound effects, study sounds, event sounds and notification sounds. Its controls and surfaces use the selected Lumora theme accent. The native presentation uses SwiftUI controls compatible with the app target's iOS 15 minimum. The source change uses the existing audio, storage, Premium and notification actions and adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release.

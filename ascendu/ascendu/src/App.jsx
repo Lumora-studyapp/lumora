@@ -5555,7 +5555,7 @@ function SkinProgressionPreview({ skin, onClose }) {
   const imageSrc=isBlank?null:getCharacterProgressionImage(skin,stageIndex);
   const goTo=next=>setStageIndex(Math.max(0,Math.min(stages.length-1,next)));
   return <div style={sp.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <SlideOut onDismiss={onClose} aria-label="Skin progression" style={sp.modal} className="sg-sheet-anim">
+    <SlideOut onDismiss={onClose} iosFixedHeader aria-label="Skin progression" style={sp.modal} className="sg-sheet-anim">
       <div style={sp.header} className="lumora-sheet-header">
         <div>
           <div style={sp.kicker}>SKIN PROGRESSION</div>
@@ -5834,7 +5834,7 @@ function EnhanceModal({ skin, tier, coins, onUpgrade, onClose, onBack }) {
 
   return (
     <div style={em.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Enhance skin" style={em.modal} className="sg-sheet-anim">
+      <SlideOut onDismiss={onBack || onClose} iosFixedHeader aria-label="Enhance skin" style={em.modal} className="sg-sheet-anim">
         <div style={em.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={em.back} onClick={onBack} aria-label="Back">←</button>}
@@ -5938,7 +5938,7 @@ export function BadgesModal({ unlocked, history, claimedRewards, onClaimReward, 
   const earned = BADGES.filter(b=>unlocked.includes(b.id)).length;
   return (
     <div style={bg.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Achievements" style={bg.modal} className="sg-sheet-anim">
+      <SlideOut onDismiss={onBack || onClose} iosFixedHeader aria-label="Achievements" style={bg.modal} className="sg-sheet-anim">
         <div style={bg.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={bg.backBtn} onClick={onBack} aria-label="Back">←</button>}
@@ -6075,7 +6075,7 @@ function AdminPanel({ admin, selfTools, animationMode, onAnimationModeChange, on
 
   return (
     <div style={ap.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Admin console" style={ap.modal} className="sg-sheet-anim">
+      <SlideOut onDismiss={onBack || onClose} iosFixedHeader aria-label="Admin console" style={ap.modal} className="sg-sheet-anim">
         <div style={ap.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={ap.back} onClick={onBack} aria-label="Back">←</button>}
@@ -6300,7 +6300,7 @@ function MySessionsPanel({ user, history, queueRows, subjects, onEdit, onClose, 
 
   return (
     <div style={ms.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="My Sessions" style={ms.sheet} className="sg-sheet-anim">
+      <SlideOut onDismiss={onBack || onClose} iosFixedHeader aria-label="My Sessions" style={ms.sheet} className="sg-sheet-anim">
         <div style={ms.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
@@ -6457,7 +6457,7 @@ function AdminSessionEditor({ admin, username, onClose, onBack }) {
 
   return (
     <div style={ms.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-label="Admin session editor" style={ms.sheet} className="sg-sheet-anim">
+      <SlideOut onDismiss={onBack || onClose} iosFixedHeader aria-label="Admin session editor" style={ms.sheet} className="sg-sheet-anim">
         <div style={ms.header} className="lumora-sheet-header">
           <div style={{display:"flex",alignItems:"center",gap:8}}>
             {onBack && <button style={ms.back} onClick={onBack} aria-label="Back">←</button>}
@@ -6606,12 +6606,13 @@ function AccountPanel({ user, admin, onClose, onBack, onPrivacy, onFeedback }) {
 
   return (
     <div style={ap.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut onDismiss={onBack || onClose} aria-labelledby="account-settings-title" className="sg-sheet-anim lm-account-sheet">
+      <SlideOut iosFixedHeader onDismiss={onBack || onClose} aria-labelledby="account-settings-title" className="sg-sheet-anim lm-account-sheet">
         <header className="lumora-sheet-header lm-account-header">
-          {onBack && <button type="button" className="lm-settings-back" onClick={onBack}>Back</button>}
-          <DialogCloseButton onClick={onClose} aria-label="Close account settings"/>
+          {onBack && <button type="button" className="lm-settings-back" aria-label="Back" onClick={onBack}>{isIOSWebView?"←":"Back"}</button>}
+          {isIOSWebView&&<h2 id="account-settings-title" className="lm-account-title">Account</h2>}
+          {(!onBack||!isIOSWebView)&&<DialogCloseButton onClick={onClose} aria-label="Close account settings"/>}
         </header>
-        <h2 id="account-settings-title" className="lm-account-title">Account</h2>
+        {!isIOSWebView&&<h2 id="account-settings-title" className="lm-account-title">Account</h2>}
         <p className="lm-account-handle">@{user}</p>
 
         <section className="lm-account-section" aria-labelledby="account-methods">
@@ -7101,14 +7102,18 @@ const announceStyles = {
 
 function PrivacyDataPanel({onClose,onBack,sharePresence,onPresenceChange,adsEnabled}){
   return <div style={pd.overlay} className="sg-overlay-anim" onClick={onClose}>
-    <SlideOut onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim lm-settings-sheet" aria-labelledby="privacy-data-title">
-      <div style={pd.header}>
+    <SlideOut iosFixedHeader onDismiss={onBack || onClose} style={pd.sheet} className="sg-sheet-anim lm-settings-sheet" aria-labelledby="privacy-data-title">
+      {isIOSWebView?<header className="lumora-sheet-header lm-account-header">
+        {onBack&&<button className="lm-settings-back" type="button" aria-label="Back" onClick={onBack}>←</button>}
+        <h2 id="privacy-data-title" className="lm-account-title">Privacy settings</h2>
+        {!onBack&&<DialogCloseButton onClick={onClose} aria-label="Close privacy settings"/>}
+      </header>:<div style={pd.header}>
         <div className="lumora-sheet-header lm-account-header">
           <button className="lm-settings-back" type="button" onClick={onBack||onClose}>Back</button>
           <DialogCloseButton onClick={onClose} aria-label="Close privacy settings"/>
         </div>
         <h2 id="privacy-data-title" className="lm-account-title">Privacy settings</h2>
-      </div>
+      </div>}
       <label className="lm-settings-presence"><span><input type="checkbox" checked={sharePresence} onChange={event=>onPresenceChange(event.target.checked)}/> Share study status with accepted friends</span></label>
       {adsEnabled&&<div className="lm-privacy-ad-options"><AdReportLink/></div>}
       <div className="lm-privacy-ad-options"><PrivacyPolicyLink className="lm-ad-report-link"/></div>
@@ -8033,7 +8038,7 @@ function WeeklyTargetsModal({ subjects, targets, onSave, onClose }) {
   const totalH = subjects.reduce((a,s)=>a+(parseFloat(vals[s.id])||0),0);
   return (
     <div style={wt.overlay} className="sg-overlay-anim" onClick={onClose}>
-      <SlideOut style={wt.modal} className="sg-pop-anim" aria-labelledby="weekly-targets-title" onDismiss={onClose}>
+      <SlideOut iosFixedHeader style={wt.modal} className="sg-pop-anim" aria-labelledby="weekly-targets-title" onDismiss={onClose}>
         <div style={wt.titleRow} className="lumora-sheet-header">
           <h3 id="weekly-targets-title" style={wt.title}>Weekly Targets</h3>
           <DialogCloseButton onClick={onClose} aria-label="Close weekly targets"/>
@@ -9188,7 +9193,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
   const [section,setSection]=useState("groups");
   useEffect(()=>{if(visible)report("leaderboard_viewed",{section});},[visible,section]);
   return <><CommunityAccess visible={visible}>{account=><>
-    <h1 className="lm-board-title">Leaderboard</h1>
+    {!isIOSWebView&&<h1 className="lm-board-title">Leaderboard</h1>}
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
       {[["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
@@ -9203,6 +9208,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
 }
 
 const MemoLeaderboardHub=memo(LeaderboardHub);
+const STUDY_VIEW_TITLES={timer:"Focus",leaderboard:"Leaderboard",planner:"Planner",stats:"Stats"};
 
 // ── Progress level (lifetime-hours stages) ────────────────────────────────────
 // Ten stages, each tied to a TOTAL lifetime study-hour threshold. A dot turns a
@@ -11923,7 +11929,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   if(!prefsReady)return <LoadingBrand message="Loading your saved workspace"/>;
 
   return (
-    <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
+    <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-ios-toolbar={isIOSWebView||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
       <StudyBackgroundAudio source={studyAmbienceSource(soundPreferences,monetization.premium,weeklyPlan?.rain)} playing={running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
@@ -12054,6 +12060,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           <header className="sg-main-header" style={S.header}>
+            {isIOSWebView&&<h1>{STUDY_VIEW_TITLES[tab]}</h1>}
             {!isNativeApp()&&<span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>}
             <div className="lumora-study-header-actions">
               {tab==="timer"&&<button type="button" id="lumora-header-coins" className="lumora-study-coins" title="Coin balance and rewards" aria-label={walletCoins+" coins, view coin rewards"} onClick={()=>{coinOrigin.current="header";setShowCoinRewards(true);}}>
@@ -12241,7 +12248,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {tab==="planner"&&(
             <div style={S.boardView} className="sg-view-anim lumora-planner-view" key="view-planner">
-              <header className="lumora-planner-heading"><h1>Planner</h1></header>
+              {!isIOSWebView&&<header className="lumora-planner-heading"><h1>Planner</h1></header>}
               <WeeklyPlan plan={weeklyPlan} subjects={subjects} history={history} queue={queueRows} refresh={loadHistory}
                 onSave={saveWeeklyPlan} onFocus={selectBlock}/>
               <ExamBanner exams={exams} subjects={subjects} loading={!prefsReady} error={assessmentError}
@@ -12256,7 +12263,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {tab==="stats"&&(
             <div style={S.boardView} className="sg-view-anim" key="view-stats">
-              <StatsPage user={user} plan={weeklyPlan} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
+              <StatsPage showHeading={!isIOSWebView} user={user} plan={weeklyPlan} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
                 onPlan={({subjectId,minutes})=>selectBlock({subject:subjects.find(item=>item.id===subjectId),minutes})}/>
             </div>
           )}
