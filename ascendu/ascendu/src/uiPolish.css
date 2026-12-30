@@ -1550,12 +1550,11 @@ body:has(.lumora-workspace-shell[data-native-study])::-webkit-scrollbar,
   display: none !important;
 }
 
-/* iOS navigation uses the Skins toolbar and the workspace theme. */
+/* iOS sheets use the Skins toolbar and the workspace theme. */
 .sg-shell[data-ios-toolbar] {
   --lm-toolbar-height: 64px;
   --lm-toolbar-inset: 14px;
 }
-.sg-shell[data-ios-toolbar] .sg-main-header,
 .sg-shell[data-ios-toolbar] :is([role="dialog"] > .lumora-sheet-header, .lm-board-dialog .lumora-sheet-header, .sg-profile-dialog > .sg-profile-heading) {
   box-sizing: border-box;
   display: flex;
@@ -1572,23 +1571,11 @@ body:has(.lumora-workspace-shell[data-native-study])::-webkit-scrollbar,
   color: var(--lm-text);
   box-shadow: none !important;
 }
-.sg-shell[data-ios-toolbar] .sg-main-header {
-  position: sticky;
-  top: var(--lumora-safe-top);
-  z-index: 10;
-  flex: 0 0 auto;
-}
 .sg-shell[data-ios-toolbar] .sg-shop-sheet > .lm-skins-toolbar:has(button[aria-label="Back"]),
 .sg-shell[data-ios-toolbar] .sg-background-shop > .sg-background-shop-header:has(button[aria-label="Back"]),
 .sg-shell[data-ios-toolbar] .lm-account-header:has(button[aria-label="Back"]) {
   justify-content: flex-start !important;
 }
-.sg-shell[data-ios-toolbar] .sg-main-header .sg-main-menu-button {
-  width: 44px !important;
-  height: 44px !important;
-  flex: 0 0 auto;
-}
-.sg-shell[data-ios-toolbar] .sg-main-header h1,
 .sg-shell[data-ios-toolbar] :is([role="dialog"] > .lumora-sheet-header, .lm-board-dialog .lumora-sheet-header, .sg-profile-dialog > .sg-profile-heading) :is(h2,h3),
 .sg-shell[data-ios-toolbar] [role="dialog"] > .lumora-premium-header > span {
   min-width: 0;

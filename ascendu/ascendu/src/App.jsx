@@ -9193,7 +9193,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
   const [section,setSection]=useState("groups");
   useEffect(()=>{if(visible)report("leaderboard_viewed",{section});},[visible,section]);
   return <><CommunityAccess visible={visible}>{account=><>
-    {!isIOSWebView&&<h1 className="lm-board-title">Leaderboard</h1>}
+    <h1 className="lm-board-title">Leaderboard</h1>
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
       {[["groups","Groups"],["friends","Friends"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
@@ -9208,7 +9208,6 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
 }
 
 const MemoLeaderboardHub=memo(LeaderboardHub);
-const STUDY_VIEW_TITLES={timer:"Focus",leaderboard:"Leaderboard",planner:"Planner",stats:"Stats"};
 
 // ── Progress level (lifetime-hours stages) ────────────────────────────────────
 // Ten stages, each tied to a TOTAL lifetime study-hour threshold. A dot turns a
@@ -12060,7 +12059,6 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           )}
 
           <header className="sg-main-header" style={S.header}>
-            {isIOSWebView&&<h1>{STUDY_VIEW_TITLES[tab]}</h1>}
             {!isNativeApp()&&<span className="sg-keepcolor lumora-study-brand" style={S.logo}><span className="lumora-study-brand-mark" aria-hidden="true"><ImageAsset src={LUMORA_LOGO_IMAGE} alt=""/></span><span>Lumora</span></span>}
             <div className="lumora-study-header-actions">
               {tab==="timer"&&<button type="button" id="lumora-header-coins" className="lumora-study-coins" title="Coin balance and rewards" aria-label={walletCoins+" coins, view coin rewards"} onClick={()=>{coinOrigin.current="header";setShowCoinRewards(true);}}>
@@ -12248,7 +12246,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {tab==="planner"&&(
             <div style={S.boardView} className="sg-view-anim lumora-planner-view" key="view-planner">
-              {!isIOSWebView&&<header className="lumora-planner-heading"><h1>Planner</h1></header>}
+              <header className="lumora-planner-heading"><h1>Planner</h1></header>
               <WeeklyPlan plan={weeklyPlan} subjects={subjects} history={history} queue={queueRows} refresh={loadHistory}
                 onSave={saveWeeklyPlan} onFocus={selectBlock}/>
               <ExamBanner exams={exams} subjects={subjects} loading={!prefsReady} error={assessmentError}
@@ -12263,7 +12261,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {tab==="stats"&&(
             <div style={S.boardView} className="sg-view-anim" key="view-stats">
-              <StatsPage showHeading={!isIOSWebView} user={user} plan={weeklyPlan} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
+              <StatsPage user={user} plan={weeklyPlan} initialHistory={history} subjects={subjects} targets={targets} milestones={MILESTONE_STAGES} friends={friendNetwork.friends}
                 onPlan={({subjectId,minutes})=>selectBlock({subject:subjects.find(item=>item.id===subjectId),minutes})}/>
             </div>
           )}
