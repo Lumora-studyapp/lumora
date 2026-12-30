@@ -23,8 +23,7 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationContro
 
     @objc func updateSoundSettings(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard #available(iOS 26.0, *),
-                  let parent = self.bridge?.viewController,
+            guard let parent = self.bridge?.viewController,
                   parent.viewIfLoaded?.window != nil, parent.presentedViewController == nil,
                   let data = call.getString("model")?.data(using: .utf8),
                   let model = try? JSONDecoder().decode(SoundSettingsModel.self, from: data) else {
@@ -697,6 +696,7 @@ private struct SoundSettingsModel: Decodable {
     let enabled, rulerSounds, premium, saving, motionDisabled: Bool
     let volume: Double
     let ambience, status: String
+    let themeAccent: String?
     let ambienceOptions: [Option]
     let events, alerts: [Row]
 }
@@ -706,14 +706,27 @@ private final class SoundSettingsState: ObservableObject {
     init(_ model: SoundSettingsModel) { self.model = model }
 }
 
-@available(iOS 26.0, *)
 private struct NativeSoundSettings: View {
     @ObservedObject var state: SoundSettingsState
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AccessibilityFocusState private var titleFocused: Bool
     let send: (String, Any?) -> Void
 
     private var model: SoundSettingsModel { state.model }
+    private var action: Color { themeColor(base: 0x181722, weight: 0.55) }
+    private var surface: Color { themeColor(base: 0xf9f8fa, weight: 0.12) }
+    private var card: Color { themeColor(base: 0xffffff, weight: 0.05) }
+    private var line: Color { themeColor(base: 0xedeaf0, weight: 0.24) }
+
+    private func themeColor(base: UInt32, weight: Double) -> Color {
+        let hex = model.themeAccent ?? "#9473ad"
+        let accent = UInt32(hex.dropFirst(), radix: 16) ?? 0x9473ad
+        func channel(_ shift: Int) -> Double {
+            let start = Double((base >> shift) & 255)
+            let end = Double((accent >> shift) & 255)
+            return (start + (end - start) * weight) / 255
+        }
+        return Color(red: channel(16), green: channel(8), blue: channel(0))
+    }
 
     var body: some View {
         ZStack {
@@ -728,152 +741,201 @@ private struct NativeSoundSettings: View {
                         .accessibilityFocused($titleFocused)
                     Spacer()
                     Button { close() } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(action)
+                            .background(card, in: Circle())
+                            .overlay { Circle().strokeBorder(line).allowsHitTesting(false) }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .opacity(model.saving ? 0.52 : 1)
                     .accessibilityLabel("Close sound settings")
                     .disabled(model.saving)
                 }
                 .padding(.bottom, 12)
-                Divider()
+                separator
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        settingToggle("Enable sound effects", id: "enabled", value: model.enabled, disabled: model.saving)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("Sound effects volume")
-                                Spacer()
-                                Text("\(Int(model.volume))%").monospacedDigit().accessibilityHidden(true)
-                            }
-                            Slider(value: Binding(get: { model.volume }, set: { send("volume", $0.rounded()) }),
-                                   in: 0...100, step: 1)
-                                .frame(minHeight: 44)
-                                .accessibilityLabel("Sound effects volume")
-                                .accessibilityValue("\(Int(model.volume)) percent")
-                                .disabled(!model.enabled || model.saving)
-                        }
-                        settingToggle("Scroller sounds", id: "rulerSounds", value: model.rulerSounds,
-                                      disabled: !model.enabled || model.saving)
-
-                        sectionTitle("Study sounds")
-                        HStack {
-                            Text("Background noises")
-                            Spacer()
-                            if model.premium {
-                                toneMenu("Background noises", id: "ambience", value: model.ambience,
-                                         options: model.ambienceOptions, disabled: model.saving)
-                            } else {
-                                Button("View Premium") { send("premium", nil) }
+                        soundGroup("Sound effects") {
+                            settingToggle("Enable sound effects", id: "enabled", value: model.enabled, disabled: model.saving)
+                                .padding(.horizontal, 12)
+                            separator
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack {
+                                    Text("Sound effects volume")
+                                    Spacer()
+                                    Text("\(Int(model.volume))%").monospacedDigit()
+                                        .foregroundStyle(action)
+                                        .accessibilityHidden(true)
+                                }
+                                Slider(value: Binding(get: { model.volume }, set: { send("volume", $0.rounded()) }),
+                                       in: 0...100, step: 1)
                                     .frame(minHeight: 44)
-                                    .disabled(model.saving)
+                                    .accessibilityLabel("Sound effects volume")
+                                    .accessibilityValue("\(Int(model.volume)) percent")
+                                    .disabled(!model.enabled || model.saving)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.top, 8)
+                            separator
+                            settingToggle("Scroller sounds", id: "rulerSounds", value: model.rulerSounds,
+                                          disabled: !model.enabled || model.saving)
+                                .padding(.horizontal, 12)
+                        }
+
+                        soundGroup("Study sounds") {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Background noises")
+                                ambienceControl
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                            .padding(.bottom, 6)
+                            if !model.premium {
+                                separator
+                                Text("Background noises during study are a Premium feature.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .padding(12)
                             }
                         }
-                        if !model.premium {
-                            Text("Background noises during study are a Premium feature.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
 
-                        sectionTitle("Event sounds")
-                        ForEach(model.events) { row in soundRow(row) }
-
+                        soundGroup("Event sounds") { soundRows(model.events) }
                         if !model.alerts.isEmpty {
-                            sectionTitle("Notification sounds")
-                            ForEach(model.alerts) { row in soundRow(row) }
+                            soundGroup("Notification sounds") { soundRows(model.alerts) }
                         }
                     }
                     .padding(.vertical, 12)
                 }
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize)
-                Divider()
+                separator
                 if !model.status.isEmpty {
                     Text(model.status).font(.footnote)
                         .padding(.top, 8)
                 }
                 Button { send("save", nil) } label: {
                     Text(model.saving ? "Saving…" : "Save sound settings")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.horizontal, 10)
+                        .foregroundStyle(.white)
+                        .background(action, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plain)
+                .opacity(model.saving ? 0.55 : 1)
                 .disabled(model.saving)
                 .padding(.top, 12)
             }
             .padding(20)
             .frame(maxWidth: 520)
-            .background {
-                if reduceTransparency {
-                    RoundedRectangle(cornerRadius: 24).fill(Color(uiColor: .systemBackground))
-                }
+            .background(surface, in: RoundedRectangle(cornerRadius: 26))
+            .overlay {
+                RoundedRectangle(cornerRadius: 26).strokeBorder(line)
+                    .allowsHitTesting(false)
             }
-            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .shadow(color: .black.opacity(0.2), radius: 22, y: 10)
+            .foregroundStyle(Color(red: 0.12, green: 0.10, blue: 0.16))
+            .tint(action)
+            .environment(\.colorScheme, .light)
             .padding(12)
             .accessibilityAction(.escape) { close() }
         }
         .onAppear { titleFocused = true }
     }
 
-    private func sectionTitle(_ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+    private var separator: some View {
+        Rectangle().fill(line).frame(height: 1).accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var ambienceControl: some View {
+        if model.premium {
+            toneMenu("Background noises", id: "ambience", value: model.ambience,
+                     options: model.ambienceOptions, disabled: model.saving)
+        } else {
+            Button("View Premium") { send("premium", nil) }
+                .foregroundStyle(action)
+                .frame(minHeight: 44)
+                .disabled(model.saving)
+        }
+    }
+
+    private func soundGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(action)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(card, in: RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(line)
+                        .allowsHitTesting(false)
+                }
         }
     }
 
     private func settingToggle(_ label: String, id: String, value: Bool, disabled: Bool) -> some View {
         Toggle(label, isOn: Binding(get: { value }, set: { send(id, $0) }))
-            .frame(minHeight: 44)
+            .frame(minHeight: 48)
             .disabled(disabled)
     }
 
-    private func soundRow(_ row: SoundSettingsModel.Row) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                rowLabel(row).fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 0)
-                rowControls(row)
-            }
+    private func soundRows(_ rows: [SoundSettingsModel.Row]) -> some View {
+        ForEach(rows) { row in
+            if row.id != rows.first?.id { separator }
             VStack(alignment: .leading, spacing: 4) {
-                rowLabel(row)
-                HStack {
-                    Spacer(minLength: 0)
-                    rowControls(row)
+                if let checked = row.checked {
+                    settingToggle(row.label, id: row.id, value: checked, disabled: row.disabled)
+                } else {
+                    Text(row.label).padding(.top, 8)
+                }
+                HStack(spacing: 8) {
+                    toneMenu(row.label, id: row.id + "-tone", value: row.selection,
+                             options: row.options, disabled: row.disabled)
+                    Button { send(row.id + "-preview", nil) } label: {
+                        Image(systemName: "play.fill")
+                            .font(.subheadline)
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(action)
+                            .background(surface, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
+                    .accessibilityLabel("Preview \(row.label.lowercased())")
+                    .disabled(row.previewDisabled)
+                    .opacity(row.previewDisabled ? 0.52 : 1)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func rowLabel(_ row: SoundSettingsModel.Row) -> some View {
-        if let checked = row.checked {
-            settingToggle(row.label, id: row.id, value: checked, disabled: row.disabled)
-        } else {
-            Text(row.label)
-        }
-    }
-
-    private func rowControls(_ row: SoundSettingsModel.Row) -> some View {
-        HStack(spacing: 8) {
-            toneMenu(row.label, id: row.id + "-tone", value: row.selection, options: row.options, disabled: row.disabled)
-            Button { send(row.id + "-preview", nil) } label: {
-                Image(systemName: "play.fill").frame(width: 44, height: 44)
-            }
-            .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
-            .accessibilityLabel("Preview \(row.label.lowercased())")
-            .disabled(row.previewDisabled)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
         }
     }
 
     private func toneMenu(_ label: String, id: String, value: String,
                           options: [SoundSettingsModel.Option], disabled: Bool) -> some View {
-        Picker(selection: Binding(get: { value }, set: { send(id, $0) })) {
-            ForEach(options) { option in Text(option.label).tag(option.id) }
+        Menu {
+            Picker(label, selection: Binding(get: { value }, set: { send(id, $0) })) {
+                ForEach(options) { option in Text(option.label).tag(option.id) }
+            }
         } label: {
-            Text(label)
+            HStack(spacing: 8) {
+                Text(options.first { $0.id == value }?.label ?? label)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(action)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(surface, in: RoundedRectangle(cornerRadius: 10))
         }
-        .pickerStyle(.menu)
-        .labelsHidden()
         .accessibilityLabel(label)
-        .frame(minHeight: 44)
+        .accessibilityValue(options.first { $0.id == value }?.label ?? "")
         .disabled(disabled)
     }
 
