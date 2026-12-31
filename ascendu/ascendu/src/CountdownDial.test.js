@@ -8,16 +8,27 @@ import { countdownMinuteLimit, MIN_SESSION_SECONDS } from './sessionDuration.js'
 // rerenders. Native scroll geometry and momentum still need device validation.
 const source = readFileSync(new URL('./CountdownDial.jsx', import.meta.url), 'utf8');
 const component = source.slice(source.indexOf('const MIN_MINUTES'), source.indexOf('  return <div'))
-  .replace('export default ', '') + 'return { scroll, begin, move, end }; }';
+  .replace('export default ', '') + 'return { scroll, begin, move, end, toggle, open }; }';
 
 function setup(props = {}) {
   const refs = [], changes = [];
+  const states = [], timers = new Map();
+  let stateIndex = 0, timerId = 0;
   let index = 0, effects = [], gestures = 0, ticks = 0;
   const context = {
     useRulerFeedback: () => ({ start() { gestures++; }, tick() { ticks++; } }),
     useRef: initial => refs[index++] ??= { current: initial },
+    useState: initial => {
+      const slot = stateIndex++;
+      if (!(slot in states)) states[slot] = initial;
+      return [states[slot], next => { states[slot] = typeof next === 'function' ? next(states[slot]) : next; }];
+    },
+    useId: () => 'countdown-ruler',
     useLayoutEffect: effect => effects.push(effect),
     useEffect: effect => effects.push(effect),
+    document: { addEventListener() {}, removeEventListener() {} },
+    setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
+    clearTimeout: id => timers.delete(id),
     countdownMinuteLimit, MIN_SESSION_SECONDS,
   };
   vm.createContext(context);
@@ -25,16 +36,19 @@ function setup(props = {}) {
   let current = { duration: 25 * 60, onChange: value => changes.push(value), ...props };
   const render = patch => {
     index = 0;
+    stateIndex = 0;
     effects = [];
     current = { ...current, ...patch };
     const handlers = context.CountdownDial(current);
-    refs[0].current ??= { focus() {} };
-    refs[1].current ??= { scrollLeft: 0 };
+    refs[0].current ??= { contains() { return false; } };
+    refs[1].current ??= { focus() {} };
+    refs[2].current ??= { scrollLeft: 0 };
     effects.forEach(effect => effect());
     return handlers;
   };
   const handlers = render();
-  return { handlers, render, changes, element: refs[1].current, get gestures() { return gestures; }, get ticks() { return ticks; } };
+  return { handlers, render, changes, element: refs[2].current, timers,
+    get gestures() { return gestures; }, get ticks() { return ticks; } };
 }
 
 test('positions an initial duration and synchronizes external changes', () => {
@@ -99,4 +113,27 @@ test('disabled controls ignore queued scroll events and active drags', () => {
   disabled.move({ ...event, clientX: 0 });
   assert.deepEqual(s.changes, []);
   assert.equal(s.element.scrollLeft, 120);
+});
+
+test('reveals the ruler on a clock tap and dismisses a clock swipe after idle', () => {
+  const s = setup();
+  assert.equal(s.handlers.open, false);
+  s.handlers.toggle({ detail: 1 });
+  let handlers = s.render();
+  assert.equal(handlers.open, true);
+  handlers.toggle({ detail: 1 });
+  handlers = s.render();
+  assert.equal(handlers.open, false);
+
+  const event = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0,
+    clientX: 100, clientY: 20, currentTarget: { setPointerCapture() {} } };
+  handlers.begin(event, true);
+  handlers.move({ ...event, clientX: 60 });
+  handlers.end(event);
+  handlers = s.render();
+  assert.equal(handlers.open, true);
+  assert.equal(s.element.scrollLeft, 120);
+  assert.equal(s.timers.size, 1);
+  s.timers.forEach(callback => callback());
+  assert.equal(s.render().open, false);
 });
