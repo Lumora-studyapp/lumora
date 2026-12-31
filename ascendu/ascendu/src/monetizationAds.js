@@ -15,9 +15,10 @@ export function reserveInterstitial(storage, uid, mode, sessionId, focusSeconds)
     const value = JSON.parse(storage.getItem(key) || '{}');
     const ids = Array.isArray(value.ids) ? value.ids : [];
     if (ids.includes(sessionId)) return false;
-    const nextDue = value.nextDue !== true;
-    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId], nextDue}));
-    return !nextDue;
+    // Each distinct eligible session gets one attempt. Retain previous IDs
+    // when upgrading from the alternating-session frequency rule.
+    storage.setItem(key, JSON.stringify({ids:[...ids.slice(-63), sessionId]}));
+    return true;
   } catch { return false; }
 }
 

@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Session interstitial frequency
+
+Source baseline `ccb8986` on main. Each distinct eligible saved session of at least five minutes can now reserve one interstitial attempt at completion dismissal. Existing age, consent, verified Free entitlement, foreground and study-idle gates remain in effect. The prior documentation described adult-only advertising, while current source also permits verified teens with under-age-of-consent treatment. Existing SDKs, target environments, storefronts and release flags follow the prior configuration. The frequency record retains its existing account/device scope and recent session IDs.
+
+Reviewed Apple’s [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) and [submission requirements](https://developer.apple.com/support/upcoming-requirements/), plus [AdMob interstitial placement guidance](https://support.google.com/admob/answer/6201362) on 31 December 2026. Existing placement is a natural break after a completed study session. Validate frequency, timing, dismissal and teen treatment on a signed device using test ads before release. Local 241-test suite, including the frequency migration and duplicate checks, passed. Signed-device evidence and the missing project-local checklists remain open.
+
 ### 31 December 2026 · Signed TestFlight product IDs
 
 Source baseline `5b46116` on main. The RevenueCat screenshot supplied by the user identifies `lumora_premium_monthly` and `lumora_premium_yearly` under Lumora iOS. Both are marked Missing Metadata and each shows one entitlement. The entitlement name and the App Store Connect product records were not verified. These identifiers are configured for the signed TestFlight workflow's StoreKit lookup. The change applies to the beta build. The App Store release workflow, existing SDK, data collection, purchase gating and entitlement verification follow the prior configuration.
