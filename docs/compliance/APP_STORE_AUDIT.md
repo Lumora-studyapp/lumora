@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Startup and workspace menus
+
+Source baseline `e9d7ea1` on main. Returning iOS users can load preferences alongside the account status request. The early result is used only after the authorized account matches its UID and username. Routine preference writes run after they are queued without gating the first screen, and Stats loads on demand. Milestones and suggested sessions use disclosure cards. Privacy and support links remain in Account settings. The release audience, storefronts and flags follow the existing release. No SDK or data collection was added.
+
+JSX and startup scope checks, 20 existing tests, and a Chromium phone-width fixture for tap and keyboard disclosure passed. Signed iPhone startup timing, accessibility and App Store Connect evidence remain open.
+
+Apple's live guidelines and submission requirements could not be reached through the network proxy on 31 December 2026. The existing audit sources below remain the baseline, and the current-policy check is open. The referenced project-local checklists were absent from the checkout. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 31 December 2026 · Ranking responsiveness, onboarding and Apple catalog recovery
 
 Source baseline `b11128e` on main. Group and friend rankings batch visibility reads and parallelize independent ranking reads. Block, suspension, membership and deletion-lock checks continue to apply. Onboarding uses a slower, shorter-distance transition and honors Reduce Motion. The iOS app can look up explicitly configured App Store products through RevenueCat when its offering is empty or returns RC-23. The signed iOS bundle is `com.lumorastudy.app`. The earlier troubleshooting paragraph incorrectly named the Android package. Purchase eligibility and server entitlement verification still apply. No data collection or SDK was added. The intended audience and storefronts follow the existing release.
