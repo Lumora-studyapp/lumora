@@ -31,13 +31,13 @@
     max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 .lm-journey-progress,
-.lm-journey > header,
-.lm-journey > footer,
+:is(.lm-journey, .lm-journey-page) > header,
+:is(.lm-journey, .lm-journey-page) > footer,
 .lm-step {
   width: min(100%, 442px);
   flex: none;
 }
-.lm-journey > header {
+:is(.lm-journey, .lm-journey-page) > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -45,8 +45,8 @@
   min-height: 48px;
 }
 .lm-journey-progress { margin-block: 6px 0; }
-.lm-journey > header > button:last-child { margin-inline-start: auto; }
-.lm-journey > header > button[aria-label='Back']:last-child { margin-inline-start: 0; }
+:is(.lm-journey, .lm-journey-page) > header > button:last-child { margin-inline-start: auto; }
+:is(.lm-journey, .lm-journey-page) > header > button[aria-label='Back']:last-child { margin-inline-start: 0; }
 .lm-journey button,
 .lm-week button,
 .lm-journey input:not([type='range']),
@@ -81,8 +81,8 @@
   outline: 3px solid #986a2d;
   outline-offset: 3px;
 }
-.lm-journey > header button,
-.lm-journey > footer button:not(.lm-primary) {
+:is(.lm-journey, .lm-journey-page) > header button,
+:is(.lm-journey, .lm-journey-page) > footer button:not(.lm-primary) {
   border: none;
   background: none;
   padding: 6px;
@@ -90,10 +90,10 @@
   min-width: 44px;
   font-size: 15px;
 }
-.lm-journey > header button[aria-label='Back'] {
+:is(.lm-journey, .lm-journey-page) > header button[aria-label='Back'] {
   font: 32px/1 sans-serif;
 }
-.lm-journey > header .lm-signin,
+:is(.lm-journey, .lm-journey-page) > header .lm-signin,
 button.lm-signin {
   min-height: 44px;
   padding: 6px;
@@ -119,8 +119,20 @@ button.lm-signin {
   padding: 22px 0;
   animation: lm-slide-in 360ms cubic-bezier(0.22, 0.7, 0.28, 1);
 }
-.lm-journey > .lm-step {
-  animation-duration: 480ms;
+.lm-journey-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  animation: lm-journey-arrive 400ms cubic-bezier(.22, .7, .28, 1) backwards;
+}
+.lm-journey-page[data-back='true'] { --lm-journey-offset: -10px; }
+.lm-journey-page > .lm-step { animation: none; }
+@keyframes lm-journey-arrive {
+  from { opacity: 0; transform: translateX(var(--lm-journey-offset, 10px)); }
+  to { opacity: 1; transform: translateX(0); }
 }
 .lm-step > * {
   flex-shrink: 0;
@@ -197,7 +209,7 @@ button.lm-signin {
   width: 55%;
   min-height: 44px;
 }
-.lm-journey > footer {
+:is(.lm-journey, .lm-journey-page) > footer {
   display: grid;
   gap: 6px;
   padding-top: 8px;
@@ -596,7 +608,7 @@ button.lm-signin {
     transform: rotate(16deg) scaleY(1);
   }
 }
-.lm-journey > header:not(:has(> button:last-child))::after {
+:is(.lm-journey, .lm-journey-page) > header:not(:has(> button:last-child))::after {
   content: '';
   width: 44px;
 }
