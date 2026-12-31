@@ -77,6 +77,12 @@ export function purchaseWasCancelled(error, codes) {
 }
 
 export function storePlanError(error, codes, platform) {
+  if (error?.code === 'LUMORA_IOS_PRODUCTS_MISSING') {
+    return 'Apple hasn’t made Lumora’s subscription plans available in this store yet.';
+  }
+  if (error?.code === 'LUMORA_IOS_PRODUCT_DETAILS') {
+    return 'Apple returned subscription plans without a supported renewal period or price.';
+  }
   if (hasStoreCode(error, codes?.INVALID_CREDENTIALS_ERROR)) {
     return 'The subscription store could not verify Lumora’s billing setup (RC-11).';
   }
@@ -118,16 +124,30 @@ export async function currentPlans(Purchases, platform, {iosProductIds, codes} =
     if (!canUseStoreProducts || !hasStoreCode(error, codes?.CONFIGURATION_ERROR)) throw error;
     plans = [];
   }
-  if (!plans.length && canUseStoreProducts) {
-    const {products} = await Purchases.getProducts({productIdentifiers:Object.values(iosProductIds)});
-    plans = [
-      {id:'monthly', name:'Monthly', period:'month', interval:'P1M'},
-      {id:'yearly', name:'Yearly', period:'year', interval:'P1Y'},
-    ].flatMap(({interval, ...plan}) => {
+  if (plans.length < 2 && canUseStoreProducts) {
+    const missingPlans = [
+      {id:'monthly', name:'Monthly', period:'month', intervals:['P1M']},
+      {id:'yearly', name:'Yearly', period:'year', intervals:['P1Y', 'P12M']},
+    ].filter(candidate => !plans.some(plan => plan.id === candidate.id));
+    const productIdentifiers = missingPlans.map(plan => iosProductIds[plan.id]);
+    let products = [];
+    try {
+      ({products} = await Purchases.getProducts({productIdentifiers}));
+    } catch (error) {
+      if (!plans.length) throw error;
+    }
+    const storePlans = missingPlans.flatMap(({intervals, ...plan}) => {
       const storeProduct = products.find(product => product.identifier === iosProductIds[plan.id] &&
-        product.subscriptionPeriod === interval && product.priceString);
+        intervals.includes(product.subscriptionPeriod) && product.priceString);
       return storeProduct ? [{...plan, storeProduct}] : [];
     });
+    plans = [...plans, ...storePlans];
+    if (!plans.length) {
+      const hasRequestedProducts = products.some(product => productIdentifiers.includes(product.identifier));
+      throw Object.assign(new Error('No usable Apple subscriptions'), {
+        code: hasRequestedProducts ? 'LUMORA_IOS_PRODUCT_DETAILS' : 'LUMORA_IOS_PRODUCTS_MISSING',
+      });
+    }
   }
   let eligibility = {};
   if (platform === 'ios' && plans.length) {

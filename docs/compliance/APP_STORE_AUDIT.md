@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Focus motion, onboarding and missing Apple subscriptions
+
+Source baseline `8a0fc86` on main. The Focus ruler expands and fades below the countdown. The onboarding setup leaves the selected answer visible briefly before fading to the next page. Both respect Reduce Motion. TestFlight and App Store release target `com.lumorastudy.app` and use the monthly and annual product identifiers visible in the RevenueCat screenshot. The iOS paywall can fill a missing plan using StoreKit and keeps annual selected by default when available. This change adds no data collection or SDK. The intended audience and storefronts follow the existing release.
+
+The supplied screenshots show an empty TestFlight paywall and RevenueCat reporting Missing Metadata for both Apple products. The signed build, live Apple product states, localized prices and subscription transactions remain open. Confirm both products’ metadata and availability in App Store Connect and verify the RevenueCat offering and Premium entitlement before testing purchase and restore on TestFlight. Mocked billing tests covered partial offerings, missing products and unsupported product details. Navigation tests, ruler gesture tests, Chromium motion and Reduce Motion checks, and signed workflow YAML validation passed.
+
+Apple’s live guidance was inaccessible through the environment proxy on 31 December 2026. The existing audit sources remain the baseline. The referenced project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Subscription setup](https://developer.apple.com/help/app-store-connect/manage-subscriptions/set-up-auto-renewable-subscriptions)
+
 ### 31 December 2026 · Session interstitial frequency
 
 Source baseline `ccb8986` on main. Each distinct eligible saved session of at least five minutes can now reserve one interstitial attempt at completion dismissal. Existing age, consent, verified Free entitlement, foreground and study-idle gates remain in effect. The prior documentation described adult-only advertising, while current source also permits verified teens with under-age-of-consent treatment. Existing SDKs, target environments, storefronts and release flags follow the prior configuration. The frequency record retains its existing account/device scope and recent session IDs.
