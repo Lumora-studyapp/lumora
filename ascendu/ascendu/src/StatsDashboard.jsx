@@ -57,16 +57,31 @@ export function StatsDashboard({user,plan,history=[],subjects=[],targets={},mile
         <div className="sg-stats-mini-grid"><div><strong>{summary.count}</strong><span>Sessions</span></div><div><strong>{shortTime(summary.average)}</strong><span>Average session</span></div><div><strong>{shortTime(records.total)}</strong><span>Recorded total</span></div></div>
         {history.length>=2000&&<p className="sg-stats-caption">Totals and milestones reflect your latest 2,000 saved sessions.</p>}
       </section>
-      <section className="sg-stats-card sg-stats-next">
-
-        <h2>{next?`${shortTime(Math.ceil((next.max*3600-records.total)/60)*60)} to your ${next.max}-hour milestone`:'Every milestone completed'}</h2>
-        {next&&<p>{next.name} · {Math.round(progress)}% through this stage.</p>}
-        <progress value={progress} max="100" aria-label="Progress through your current milestone stage"/>
-        <details><summary>{completed.length} milestones completed</summary><div className="sg-stats-milestones">{completed.length?completed.map(stage=><div key={stage.max}><strong>✓ {stage.max} hours · {stage.name}</strong></div>):<p>No completed milestones yet.</p>}</div></details>
-      </section>
-      <section className="sg-stats-card"><h2>Suggested study sessions</h2>
-        {suggestions.map(suggestion=><article className="sg-stats-suggestion" key={suggestion.title}><h3>{suggestion.title}</h3><p>{suggestion.body}</p><button disabled={!onPlan||!suggestion.subjectId} onClick={()=>onPlan(suggestion)}>Set up {suggestion.minutes} min</button></article>)}
-      </section>
+      <details className="sg-stats-card sg-stats-foldout">
+        <summary><span><strong>Milestones</strong>
+          <small>{next?`${shortTime(Math.ceil((next.max*3600-records.total)/60)*60)} to your ${next.max}-hour milestone`:'Every milestone completed'}</small>
+        </span></summary>
+        <div className="sg-stats-foldout-body">
+          {next&&<>
+            <p>{next.name} · {Math.round(progress)}% through this stage.</p>
+            <progress value={progress} max="100" aria-label="Progress through your current milestone stage"/>
+          </>}
+          <h3>{completed.length} {completed.length===1?'milestone':'milestones'} completed</h3>
+          <div className="sg-stats-milestones">
+            {completed.length?completed.map(stage=><div key={stage.max}><strong>✓ {stage.max} hours · {stage.name}</strong></div>):<p>No completed milestones yet.</p>}
+          </div>
+        </div>
+      </details>
+      <details className="sg-stats-card sg-stats-foldout">
+        <summary><span><strong>Suggested study sessions</strong>
+          <small>{suggestions.length} {suggestions.length===1?'session':'sessions'}</small>
+        </span></summary>
+        <div className="sg-stats-foldout-body">
+          {suggestions.map(suggestion=><article className="sg-stats-suggestion" key={suggestion.title}><h3>{suggestion.title}</h3><p>{suggestion.body}</p>
+            {onPlan&&suggestion.subjectId&&<button type="button" onClick={()=>onPlan(suggestion)}>Set up {suggestion.minutes} min</button>}
+          </article>)}
+        </div>
+      </details>
       <StudyBarChart history={sessions} subjects={subjects} now={now}/>
       <section className="sg-stats-card"><h2>Your focus calendar</h2>
         <div className="sg-stats-calendar-nav"><button aria-label="Previous month" onClick={()=>{setMonthOffset(n=>n-1);setSelected(null);}}>‹</button><strong>{formatStudyDate(calendar.start,{month:'long',year:'numeric'})}</strong><button aria-label="Next month" disabled={monthOffset===0} onClick={()=>{setMonthOffset(n=>n+1);setSelected(null);}}>›</button></div>
