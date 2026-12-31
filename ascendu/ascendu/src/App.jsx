@@ -8855,17 +8855,34 @@ function WeeklyGroupRewards({group,weeklyEntries,rewardDate,historical}){
   const eligibility=groupRewardEligibility(group,weeklyEntries);
   const rewardMode=getWeeklyRewardMode(rewardDate);
   const title=rewardMode==="skin"?"Mystery character week":rewardMode==="classroom"?"Collection reward week":"Coin reward week";
-  return <details className="lm-board-rewards">
+  const [first, ...otherPrizes]=getWeeklyRewardPlan(rewardDate);
+  const describePrize=prize=>prize.type==="skin"?"Random character":prize.type==="background"?"Background":prize.type==="decoration"?"Collection item":`${prize.coins} coins`;
+  return <details className="lm-board-rewards" data-eligible={eligibility.eligible}>
     <summary>
-      <strong>{historical?"Rewards for this week":"Weekly rewards"}</strong>
-      <span>{eligibility.eligible?"Eligible":`${eligibility.participantCount}/${eligibility.minimum} studied`}</span>
+      <span className="lm-board-rewards-title">
+        <span className="lm-board-rewards-mark" aria-hidden="true">✦</span>
+        <span>
+          <strong>{historical?"Rewards for this week":"Weekly Rewards"}</strong>
+          <small>{title}</small>
+        </span>
+      </span>
+      <span className="lm-board-rewards-prize">
+        <span>1st place</span>
+        <strong>{describePrize(first)}</strong>
+      </span>
+      <span className="lm-board-rewards-status">
+        <span className="lm-board-rewards-progress" aria-hidden="true">
+          {Array.from({length:eligibility.minimum},(_,index)=><i key={index} data-done={index<eligibility.participantCount}/>)}
+        </span>
+        <span>{eligibility.eligible?"Prizes unlocked":`${eligibility.participantCount} of ${eligibility.minimum} members studied`}</span>
+        <span className="lm-board-rewards-chevron" aria-hidden="true"/>
+      </span>
     </summary>
     <div className="lm-board-rewards-body">
-      <strong>{title}</strong>
-      <ol className="lm-board-items" role="list">
-        {getWeeklyRewardPlan(rewardDate).map(prize=><li key={prize.place}>
-          <span>{prize.place}</span>
-          <span>{prize.type==="skin"?"Random character":prize.type==="background"?"Background":prize.type==="decoration"?"Collection item":`${prize.coins} coins`}</span>
+      <ol start={2} className="lm-board-rewards-ranks" role="list">
+        {otherPrizes.map(prize=><li key={prize.place}>
+          <span>{prize.place} place</span>
+          <strong>{describePrize(prize)}</strong>
         </li>)}
       </ol>
       {rewardMode==="skin"&&<p>A complete character collection earns 300 coins in place of a new character.</p>}
