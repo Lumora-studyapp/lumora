@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Focus ruler and Apple catalog diagnostics
+
+Source baseline `61960f6` on main. The native countdown shows its existing ruler under the timer on tap or horizontal swipe. A swipe-driven reveal closes after idle, and an explicit tap opens a reviewable control. Signed Codemagic builds include a read-only App Store Connect check for monthly and annual product records tied to `com.lumorastudy.app`. The check reports product identifiers and states to the build log. No payment, entitlement, audience, storefront, SDK or data-collection behavior changed.
+
+Source syntax, mocked tap and swipe behavior, a phone-width Chromium layout check, and 23 existing and catalog tests passed. The Apple integration was unavailable locally, so the live catalog, RevenueCat mapping, iPhone gesture behavior and signed sandbox purchase remain open. Apple's live review, submission and subscription guidance could not be reached through the network proxy on 31 December 2026. The existing audit remains the policy baseline. The referenced local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Subscription guidance](https://developer.apple.com/app-store/subscriptions/)
+
 ### 31 December 2026 · Workspace reveal
 
 Source baseline `bebdac4` on main. The existing loading screen fades for 240 ms after the signed-in workspace is ready. It leaves input available and respects Reduce Motion. This change adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release. JSX, seven motion tests and a Chromium CSS fixture passed. Signed iPhone startup verification remains open. Apple's live guidelines and submission requirements were inaccessible through the environment proxy on 31 December 2026, so the earlier audit remains the policy baseline. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)

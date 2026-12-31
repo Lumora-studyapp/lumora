@@ -124,6 +124,7 @@ workflows:
           npm ci
           npm run ios:configure -- --required
           npm run ios:monetization
+          node scripts/check-ios-subscription-catalog.mjs com.lumorastudy.app
           npm run ios:check
           npm test
           npm run build
@@ -177,6 +178,7 @@ workflows:
           npm ci
           npm run ios:configure -- --required
           npm run ios:monetization
+          node scripts/check-ios-subscription-catalog.mjs com.lumorastudy.app
           npm run ios:check
           npm test
           npm run build

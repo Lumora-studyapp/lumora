@@ -17,11 +17,37 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: .015em;
 }
+.lm-countdown-clock {
+  display: grid;
+  place-items: center;
+  min-width: min(100%, 152px);
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.lm-countdown-clock:disabled { cursor: default; }
+.lm-countdown-clock:focus-visible {
+  outline: 2px solid var(--lm-accent-text, currentColor);
+  outline-offset: 2px;
+}
+/* Keep the hidden track measurable so the first swipe can move it immediately. */
+.lm-countdown-ruler[data-open="false"] .lm-countdown-scale {
+  position: absolute;
+  inset: auto 0 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 .lm-countdown-scale {
   position: relative;
   width: 100%;
   height: 44px;
-  margin-top: 16px;
+  margin-top: 0;
   color: var(--sg-theme-text, var(--lm-accent-text));
 }
 .lm-countdown-scroll {
@@ -50,12 +76,6 @@
   flex: none;
   height: 100%;
 }
-.lm-countdown-stop {
-  position: absolute;
-  top: 0;
-  width: 0;
-  height: 100%;
-}
 .lm-countdown-tick {
   position: absolute;
   top: 15px;
@@ -77,9 +97,3 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
-.lm-countdown-ruler[data-disabled="true"] .lm-countdown-scroll {
-  overflow-x: hidden;
-  touch-action: pan-y;
-  cursor: default;
-}
-.lm-countdown-ruler[data-disabled="true"] .lm-countdown-scale { opacity: .45; }
