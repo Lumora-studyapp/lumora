@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Weekly Rewards and onboarding design preview
+
+Local design preview based on `d97fc07` on main. The iOS leaderboard displays the first-place reward and participation progress in the collapsed card. The preview uses Lumora’s existing reward categories, amounts and eligibility logic. Onboarding applies one entrance animation to the heading, controls and content while the progress bar stays in place. The existing release audience, storefronts and flags apply. No signed build was produced for design review.
+
+Verified the native disclosure with touch and keyboard, the card at 320 CSS pixels, and the onboarding entrance with Reduce Motion in Chromium fixtures. Live iPhone rendering remains open. Apple’s live review and submission guidance was inaccessible through the environment proxy on 31 December 2026. The existing audit remains the policy baseline. The project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 31 December 2026 · Focus motion, onboarding and missing Apple subscriptions
 
 Source baseline `8a0fc86` on main. The Focus ruler expands and fades below the countdown. The onboarding setup leaves the selected answer visible briefly before fading to the next page. Both respect Reduce Motion. TestFlight and App Store release target `com.lumorastudy.app` and use the monthly and annual product identifiers visible in the RevenueCat screenshot. The iOS paywall can fill a missing plan using StoreKit and keeps annual selected by default when available. This change adds no data collection or SDK. The intended audience and storefronts follow the existing release.

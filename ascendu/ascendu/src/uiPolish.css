@@ -806,29 +806,96 @@ button.lm-board-rank-row { cursor: pointer; }
 }
 .lm-board-empty p, .lm-board-error p, .lm-board-message { color: var(--lm-muted); margin: 4px 0 0; font-size: .8125rem; line-height: 1.45; }
 
-.lm-board-rewards { border-bottom: 1px solid var(--lm-border); font-size: .8125rem; }
+.lm-board-rewards {
+  --reward-gold: #be9144;
+  border: 1px solid color-mix(in srgb, var(--reward-gold) 44%, var(--lm-border));
+  border-radius: calc(var(--lm-radius) + 4px);
+  background: var(--lm-panel);
+  box-shadow: var(--lm-shadow);
+  font-size: .8125rem;
+}
 .lm-board-rewards summary {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(88px, 35%, 150px);
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding-inline: 2px 6px;
+  gap: 12px;
+  padding: 13px;
+  border-radius: inherit;
   cursor: pointer;
   list-style: none;
 }
 .lm-board-rewards summary::-webkit-details-marker { display: none; }
-.lm-board-rewards summary > span { margin-inline-start: auto; color: var(--lm-muted); }
-.lm-board-rewards summary::after {
-  content: "";
+.lm-board-rewards summary:focus-visible { outline: 2px solid var(--lm-accent-text); outline-offset: 2px; }
+.lm-board-rewards-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lm-board-rewards-title strong { display: block; font-size: 1rem; line-height: 1.15; }
+.lm-board-rewards-title small { display: block; margin-top: 3px; color: var(--lm-muted); font-size: .75rem; }
+.lm-board-rewards-mark {
+  display: grid;
+  flex: 0 0 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid #e5cc94;
+  border-radius: 50%;
+  background: #fff2cf;
+  color: #926013;
+  font-size: 1.125rem;
+}
+.lm-board-rewards-prize {
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--reward-gold) 32%, var(--lm-border));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--reward-gold) 14%, var(--lm-panel));
+}
+.lm-board-rewards-prize > span { color: var(--lm-muted); font-size: .6875rem; }
+.lm-board-rewards-prize strong { font-size: .9375rem; line-height: 1.15; }
+.lm-board-rewards-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--lm-border);
+  color: var(--lm-muted);
+}
+.lm-board-rewards[data-eligible="true"] .lm-board-rewards-status { color: var(--lm-accent-text); }
+.lm-board-rewards-progress { display: flex; flex: none; gap: 3px; }
+.lm-board-rewards-progress i {
+  width: 10px;
+  height: 5px;
+  border: 1px solid var(--lm-border);
+  border-radius: 5px;
+  background: var(--lm-selected);
+}
+.lm-board-rewards-progress i[data-done="true"] { border-color: var(--reward-gold); background: var(--reward-gold); }
+.lm-board-rewards-chevron {
+  flex: none;
   width: 7px;
   height: 7px;
-  border: solid var(--lm-muted);
+  margin-inline: auto 3px;
+  border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   transform: translateY(-2px) rotate(45deg);
 }
-.lm-board-rewards[open] summary::after { transform: translateY(2px) rotate(225deg); }
-.lm-board-rewards-body { display: grid; gap: 8px; padding: 5px 2px 12px; }
-.lm-board-rewards-body li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 2px; }
+.lm-board-rewards[open] .lm-board-rewards-chevron { transform: translateY(2px) rotate(225deg); }
+.lm-board-rewards-body { display: grid; gap: 10px; padding: 0 13px 13px; }
+.lm-board-rewards-ranks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+.lm-board-rewards-ranks li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--lm-border);
+  border-radius: 10px;
+  background: var(--lm-surface);
+}
+.lm-board-rewards-ranks li > span { color: var(--lm-muted); font-size: .6875rem; }
 .lm-board-rewards-body p { margin: 0; color: var(--lm-muted); line-height: 1.45; }
 
 .lm-board-person { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding-inline: 10px; min-height: 56px; }
