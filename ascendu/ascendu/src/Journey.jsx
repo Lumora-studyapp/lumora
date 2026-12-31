@@ -10,6 +10,7 @@ import { days, goalDuration, MAX_PLAN_FOCUS_MINUTES, projection, recommendations
 import { nativeNotificationsAvailable, LocalNotifications } from './nativeNotifications.js';
 import { soundEffects } from './soundEffects.js';
 import { track } from './journeyEvents.js';
+import { createOnboardingNavigator } from './onboardingMotion.js';
 import './journey.css';
 
 export const draftKey = 'lumora.setup.v2';
@@ -520,11 +521,35 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const heading = useRef();
+  const page = useRef(null);
+  const motion = useRef(null);
+  motion.current = { step, still };
+  const [navigator] = useState(() => createOnboardingNavigator({
+    getStep: () => motion.current.step,
+    commit: (next) => set((old) => ({ ...old, step: next, back: next < old.step })),
+    animateExit: (next) => {
+      if (motion.current.still || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const direction = next < motion.current.step ? 10 : -10;
+      return page.current?.animate?.(
+        [{}, { opacity: 0, transform: `translateX(${direction}px)` }],
+        { delay: next > motion.current.step ? 210 : 0, duration: 190, easing: 'ease-in', fill: 'forwards' },
+      );
+    },
+  }));
+  useEffect(() => navigator.cancel, [navigator]);
+  useEffect(() => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const change = () => { if (still || reducedMotion.matches) navigator.flush(); };
+    change();
+    reducedMotion.addEventListener('change', change);
+    return () => reducedMotion.removeEventListener('change', change);
+  }, [navigator, still]);
   const plan = recommendations(a);
   const update = (patch) => set((old) => ({ ...old, answers: { ...old.answers, ...patch } }));
   function go(next, patch = {}) {
     setError('');
-    set((old) => ({ ...old, step: next, back: next < old.step, answers: { ...old.answers, ...patch } }));
+    update(patch);
+    navigator.navigate(next);
   }
   useEffect(() => {
     if (!replay && step > 1) {
@@ -553,7 +578,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
   const name = a.name?.trim() || '';
   const auto = [3, 7, 8].includes(step);
   async function next() {
-    if (busy) return;
+    if (busy || navigator.target !== step) return;
     if (step === 18 && nativeNotificationsAvailable && uid) {
       setBusy(true);
       try {
@@ -614,7 +639,7 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
           <button onClick={() => go(step + 1)}>Skip</button>
         ) : null}
       </header>
-      <article key={step} data-back={state.back} className={'lm-step lm-s' + step}>
+      <article key={step} ref={page} data-back={state.back} className={'lm-step lm-s' + step}>
         {step === 1 && (
           <div className="lm-wordmark">
             <img alt="" src="/Logo/Lumora%20default%20logo.png" />

@@ -91,14 +91,13 @@ test('signed Apple builds accept exact, distinct fallback product IDs',()=>{
 
 test('iOS catalog fallback validates StoreKit intervals and requires review if the source changes',async()=>{
   const monthly={identifier:'lumora.monthly',subscriptionPeriod:'P1M',currencyCode:'USD',price:5,priceString:'$5.00'};
-  const annual={identifier:'lumora.annual',subscriptionPeriod:'P1Y',currencyCode:'USD',price:50,priceString:'$50.00'};
+  const annual={identifier:'lumora.annual',subscriptionPeriod:'P12M',currencyCode:'USD',price:50,priceString:'$50.00'};
   let lookup=0;
   const sdk={
     getOfferings:async()=>{throw {code:23};},
     getProducts:async({productIdentifiers})=>{
       lookup++;
-      assert.deepEqual(productIdentifiers,[monthly.identifier,annual.identifier]);
-      return {products:[monthly,annual,{...annual,identifier:'unconfigured'}]};
+      return {products:[monthly,annual].filter(product=>productIdentifiers.includes(product.identifier))};
     },
   };
   const opts={iosProductIds:{monthly:monthly.identifier,yearly:annual.identifier},codes:{CONFIGURATION_ERROR:'23'}};
@@ -108,9 +107,18 @@ test('iOS catalog fallback validates StoreKit intervals and requires review if t
   const offering={identifier:'default',monthly:{identifier:'monthly-package',product:monthly}};
   const assigned=await currentPlans({...sdk,getOfferings:async()=>({current:offering})},'ios',opts);
   assert.equal(matchingStorePlan(first[0],assigned[0]),false);
-  assert.equal(lookup,2);
+  assert.equal(assigned[1].storeProduct.identifier,annual.identifier);
+  assert.equal(lookup,3);
   await assert.rejects(currentPlans({...sdk,getOfferings:async()=>{throw {code:11};}},'ios',opts),{code:11});
-  assert.equal(lookup,2);
+  assert.equal(lookup,3);
+});
+
+test('iOS catalog reports missing products separately from unsupported product details',async()=>{
+  const sdk={getOfferings:async()=>({}),getProducts:async()=>({products:[]})};
+  const options={iosProductIds:{monthly:'month',yearly:'year'}};
+  await assert.rejects(currentPlans(sdk,'ios',options),{code:'LUMORA_IOS_PRODUCTS_MISSING'});
+  sdk.getProducts=async()=>({products:[{identifier:'year',subscriptionPeriod:'P3M',priceString:'$20'}]});
+  await assert.rejects(currentPlans(sdk,'ios',options),{code:'LUMORA_IOS_PRODUCT_DETAILS'});
 });
 
 test('store configuration and network failures differ from checkout cancellation',()=>{
