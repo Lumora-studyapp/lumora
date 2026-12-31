@@ -41,6 +41,12 @@ export function selectMonetizationConfig(platform, native, env = {}) {
       settings.ads = {appId:expectedAppId, rewarded, interstitial, testing:false};
     }
   }
+  if (platform === 'ios' && settings.apiKey?.startsWith('appl_')) {
+    const monthly = env.VITE_LUMORA_IOS_MONTHLY_PRODUCT_ID?.trim();
+    const yearly = env.VITE_LUMORA_IOS_ANNUAL_PRODUCT_ID?.trim();
+    const valid = id => /^[A-Za-z0-9._-]{1,100}$/.test(id ?? '');
+    if (valid(monthly) && valid(yearly) && monthly !== yearly) settings.iosProductIds = {monthly, yearly};
+  }
   return settings;
 }
 

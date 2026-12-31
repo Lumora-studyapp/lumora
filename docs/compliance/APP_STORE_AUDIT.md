@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Ranking responsiveness, onboarding and Apple catalog recovery
+
+Source baseline `b11128e` on main. Group and friend rankings batch visibility reads and parallelize independent ranking reads. Block, suspension, membership and deletion-lock checks continue to apply. Onboarding uses a slower, shorter-distance transition and honors Reduce Motion. The iOS app can look up explicitly configured App Store products through RevenueCat when its offering is empty or returns RC-23. The signed iOS bundle is `com.lumorastudy.app`. The earlier troubleshooting paragraph incorrectly named the Android package. Purchase eligibility and server entitlement verification still apply. No data collection or SDK was added. The intended audience and storefronts follow the existing release.
+
+Source checks, 20 existing tests, two isolated ranking checks and seven isolated billing and paywall checks passed. Production API timings, RevenueCat's app and entitlement mapping, Apple product availability, and a signed localized purchase and restore are open. No signed build or store submission was performed.
+
+Apple's live guidelines and submission requirements could not be reached through the network proxy on 31 December 2026. The sources below remain the baseline, and the current-policy check is open. The three referenced project-local checklists were absent from the checkout. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 30 December 2026 · Workspace rollback and iOS checkout
 
 Source baseline `1b31383` on main includes the restored workspace headers and retains the pinned Skins-style sheet headers. The iOS paywall selects Annual when available. It reads localized monthly and annual packages from the assigned RevenueCat offering or uses the named default when the assignment is absent. A canceled StoreKit purchase can show a one-time optional follow-up. A Monthly choice returns to the existing paywall and requires a separate purchase tap. The reason is not stored or transmitted. Existing purchase, entitlement and release gates remain in effect.

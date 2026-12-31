@@ -3,11 +3,11 @@ const TERMS_VERSION = 1;
 const canonical = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
 const validRankingUsername = value => /^[^\p{C}/]{1,64}$/u.test(value) && !/^(\.{1,2}|__.*__)$/.test(value);
 
-function globalRankingCandidates(board) {
+function globalRankingCandidates(board, allowed) {
   const totals = new Map();
   for (const [raw, entry] of Object.entries(board)) {
     const username = canonical(raw);
-    if (!validRankingUsername(username) || !Number.isSafeInteger(entry?.totalSecs) || entry.totalSecs <= 0) continue;
+    if ((allowed && !allowed.has(username)) || !validRankingUsername(username) || !Number.isSafeInteger(entry?.totalSecs) || entry.totalSecs <= 0) continue;
     const total = totals.get(username) || { username, totalSecs: 0, sessions: 0 };
     total.totalSecs += entry.totalSecs;
     if (Number.isSafeInteger(entry.sessions) && entry.sessions > 0) total.sessions += entry.sessions;

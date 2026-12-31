@@ -50,21 +50,34 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
       ...(membersOf(data).includes(username) && data.inviteCode ? { inviteCode: data.inviteCode } : {}),
     };
   };
-  const visibleMembers = async (group, username, checks = new Map()) => {
-    async function check(member) {
-      const mapping = await db.collection("usernames").doc(member).get();
-      const uid = mapping.data()?.uid;
-      if (!uid || await blocked(db, username, member)) return null;
-      const [account, lock] = await db.getAll(accounts.doc(uid), db.collection("accountDeletionLocks").doc(uid));
-      return account.data()?.eligible && !account.data()?.communitySuspended && !lock.exists ? member : null;
+  async function loadDocuments(refs) {
+    const batches = [];
+    for (let offset = 0; offset < refs.length; offset += 100) {
+      batches.push(db.getAll(...refs.slice(offset, offset + 100)));
     }
-    const allowed = await Promise.all(membersOf(group).map(member => {
-      if (member === username) return member;
-      if (!checks.has(member)) checks.set(member, check(member));
-      return checks.get(member);
+    return (await Promise.all(batches)).flat();
+  }
+
+  async function visibleMembers(candidates, username) {
+    const members = [...new Set(candidates)].filter(member => member !== username && validRankingUsername(member));
+    const mappings = await loadDocuments(members.flatMap(member => [
+      usernames.doc(member), blockRef(db, username, member), blockRef(db, member, username),
+    ]));
+    const eligible = members.flatMap((member, index) => {
+      const [mapping, outbound, inbound] = mappings.slice(index * 3, index * 3 + 3);
+      const uid = mapping.data()?.uid;
+      return uid && !outbound.exists && !inbound.exists ? [{ member, uid }] : [];
+    });
+    const accountsAndLocks = await loadDocuments(eligible.flatMap(({ uid }) => [
+      accounts.doc(uid), db.collection("accountDeletionLocks").doc(uid),
+    ]));
+    const allowed = new Set(eligible.flatMap(({ member }, index) => {
+      const account = accountsAndLocks[index * 2].data();
+      return account?.eligible && !account.communitySuspended && !accountsAndLocks[index * 2 + 1].exists ? [member] : [];
     }));
-    return allowed.filter(Boolean);
-  };
+    allowed.add(username);
+    return allowed;
+  }
 
   const withRankingPortraits = rows => rankingPortraits(db, rows);
 
@@ -95,15 +108,19 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
     getLaunchFriendBoard: async request => {
       const { uid, username } = await identify(request, true);
       const connections = db.collection("friend_connections");
-      const snapshots = await Promise.all(["requesterUid", "recipientUid"].map(field => connections.where(field, "==", uid).get()));
-      const friends = snapshots.flatMap(snapshot => snapshot.docs.filter(doc => doc.data().status === "accepted").map(doc => {
+      const [requested, received, weekly] = await Promise.all([
+        connections.where("requesterUid", "==", uid).get(),
+        connections.where("recipientUid", "==", uid).get(),
+        db.collection("leaderboard_weekly").doc(getStudyWeekKey()).get(),
+      ]);
+      const friends = [requested, received].flatMap(snapshot => snapshot.docs.filter(doc => doc.data().status === "accepted").map(doc => {
         const link = doc.data();
         return link.requesterUid === uid ? link.recipientUsername : link.requesterUsername;
-      })).filter(validRankingUsername);
-      const visible = await visibleMembers({ members: [username, ...friends] }, username);
-      const board = (await db.collection("leaderboard_weekly").doc(getStudyWeekKey()).get()).data() || {};
-      const totals = new Map(globalRankingCandidates(board).map(row => [row.username, row]));
-      const rows = visible.map(name => totals.get(name) ?? { username: name, totalSecs: 0, sessions: 0 }).sort((a,b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
+      })).filter(validRankingUsername).map(canonical);
+      const visible = await visibleMembers(friends, username);
+      const totals = new Map(globalRankingCandidates(weekly.data() || {}, visible).map(row => [row.username, row]));
+      const rows = [...visible].map(name => totals.get(name) ?? { username: name, totalSecs: 0, sessions: 0 })
+        .sort((a,b) => b.totalSecs - a.totalSecs || a.username.localeCompare(b.username));
       return { ok: true, rows: await withRankingPortraits(rows) };
     },
     respondLaunchFriendRequest: async request => {
@@ -220,14 +237,10 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
     getLaunchGroups: async request => {
       const { username } = await identify(request, true);
       const ids = (await memberships.doc(username).get()).data()?.groupIds || [];
-      const checks = new Map();
-      const cards = [];
-      for (let offset = 0; offset < ids.length; offset += 5) {
-        const batch = await db.getAll(...ids.slice(offset, offset + 5).map(id => groups.doc(id)));
-        cards.push(...await Promise.all(batch.filter(snap => membersOf(snap.data()).includes(username))
-          .map(async snap => groupCard(snap, username, await visibleMembers(snap.data(), username, checks)))));
-      }
-      return { ok: true, groups: cards };
+      const snapshots = await loadDocuments(ids.map(id => groups.doc(id)));
+      const memberGroups = snapshots.filter(snap => membersOf(snap.data()).includes(username));
+      const visible = await visibleMembers(memberGroups.flatMap(snap => membersOf(snap.data())), username);
+      return { ok: true, groups: memberGroups.map(snap => groupCard(snap, username, membersOf(snap.data()).filter(member => visible.has(member)))) };
     },
 
     getLaunchGroupBoard: async request => {
@@ -238,9 +251,10 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
       }
       const group = (await groups.doc(groupId).get()).data();
       if (!membersOf(group).includes(username)) throw new HttpsError("permission-denied", "This ranking is private.");
-      const board = (await (view === "allTime" ? db.collection("leaderboard_alltime").doc("data") : db.collection("leaderboard_weekly").doc(weekKey)).get()).data() || {};
-      const visible = await visibleMembers(group, username);
-      const totals = new Map(visible.map(member => [member, { username: member, totalSecs: 0, sessions: 0, subjects: {} }]));
+      const ref = view === "allTime" ? db.collection("leaderboard_alltime").doc("data") : db.collection("leaderboard_weekly").doc(weekKey);
+      const [ranking, visible] = await Promise.all([ref.get(), visibleMembers(membersOf(group), username)]);
+      const board = ranking.data() || {};
+      const totals = new Map([...visible].map(member => [member, { username: member, totalSecs: 0, sessions: 0, subjects: {} }]));
       for (const [raw, entry] of Object.entries(board)) {
         const item = totals.get(canonical(raw));
         if (!item) continue;

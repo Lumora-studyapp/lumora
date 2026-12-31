@@ -83,7 +83,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
       }).catch(() => {});
       if (loadPlans) {
         try {
-          const plans = await currentPlans(Purchases, config.platform);
+          const plans = await currentPlans(Purchases, config.platform, {iosProductIds:config.iosProductIds, codes:PURCHASES_ERROR_CODE});
           const store = config.platform === 'ios' ? 'Apple' : 'The store';
           safeSet(owner, {plans, planError:plans.length ? '' : store+' returned no monthly or annual subscriptions.'});
         } catch (error) {
@@ -190,7 +190,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
         if (!canShow(uid)) return;
         try {
           if (action === 'purchase') {
-            const plans = await currentPlans(Purchases, config.platform);
+            const plans = await currentPlans(Purchases, config.platform, {iosProductIds:config.iosProductIds, codes:PURCHASES_ERROR_CODE});
             const plan = plans.find(item => item.id === displayedPlan?.id);
             safeSet(uid, {plans});
             if (!matchingStorePlan(displayedPlan, plan)) {
@@ -202,9 +202,12 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
             if (!canShow(uid)) return;
             report('checkout_started',{plan:plan.id});
             attemptedPurchase = true;
-            const result = plan.option
-              ? await Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
-              : await Purchases.purchasePackage({aPackage:plan.pkg});
+            const purchase = plan.storeProduct
+              ? Purchases.purchaseStoreProduct({product:plan.storeProduct})
+              : plan.option
+                ? Purchases.purchaseSubscriptionOption({subscriptionOption:plan.option})
+                : Purchases.purchasePackage({aPackage:plan.pkg});
+            const result = await purchase;
             if (active(uid)) report('checkout_result',{outcome:'received',plan:plan.id});
             if (active(uid) && refs.current.onboarding) pendingConversion.current = uid;
             safeSet(uid, {customerInfo:result.customerInfo});

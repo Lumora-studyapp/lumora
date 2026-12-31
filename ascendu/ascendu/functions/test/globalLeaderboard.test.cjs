@@ -85,6 +85,28 @@ test("group ranks share only character fields with permitted viewers", async () 
   assert.deepEqual(group.rows[0], { ...expected, subjects: {} });
 });
 
+test("friend board batches visibility reads and excludes accounts the viewer cannot see", async () => {
+  const service = fixture();
+  const {db, documents} = service;
+  const batches = [];
+  const getAll = db.getAll;
+  db.getAll = (...refs) => {
+    batches.push(refs.map(ref => ref.path).filter(Boolean));
+    return getAll(...refs);
+  };
+  for (const name of ["optin", "blocked", "suspended", "deleting", "stale"]) {
+    documents.set("friend_connections/viewer-" + name, {
+      requesterUid: "viewer", recipientUid: name, requesterUsername: "viewer",
+      recipientUsername: name, status: "accepted",
+    });
+  }
+  const result = await service.getLaunchFriendBoard.run(request({}));
+  assert.deepEqual(result.rows.map(({username,totalSecs}) => [username,totalSecs]), [["optin",750],["viewer",250]]);
+  const visibilityBatches = batches.filter(refs => refs.some(path => path.startsWith("launch_blocks/")));
+  assert.equal(visibilityBatches.length, 1);
+  assert.equal(visibilityBatches[0].filter(path => path.startsWith("launch_blocks/")).length, 10);
+});
+
 test("the account API accepts terms idempotently and rejects suspended accounts", async () => {
   const { resolveAccount } = await import("../../server/account.js");
   const { db, documents } = fixture();
