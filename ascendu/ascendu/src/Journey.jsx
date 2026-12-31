@@ -623,204 +623,206 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
       <div className="lm-journey-progress">
         <OnboardingProgress step={step}/>
       </div>
-      <header>
-        {(step > 2 || (step === 2 && (replay || !uid))) && (
-          <button aria-label="Back" onClick={() => go(step - 1)} disabled={busy}>
-            ‹
-          </button>
-        )}
-        {replay ? (
-          <button onClick={onExit}>Exit</button>
-        ) : step === 1 ? (
-          <button type="button" className="lm-signin" onClick={onSignIn}>
-            Sign in
-          </button>
-        ) : skip && step !== 18 ? (
-          <button onClick={() => go(step + 1)}>Skip</button>
-        ) : null}
-      </header>
-      <article key={step} ref={page} data-back={state.back} className={'lm-step lm-s' + step}>
-        {step === 1 && (
-          <div className="lm-wordmark">
-            <img alt="" src="/Logo/Lumora%20default%20logo.png" />
-            Lumora
-          </div>
-        )}
-        {step === 1 && <Mascot />}
-        {step === 2 && (
-          <Mascot key={!!a.name} pose={a.name ? 'waving-transparent' : 'head-scratch-no-background'} />
-        )}
-        <h1 tabIndex={-1} ref={heading}>
-          {step === 1
-            ? 'Find your study rhythm.'
-            : step === 19 && name
-              ? name + '’s study plan'
-              : titles[step]}
-        </h1>
-        {step === 1 && <p>Make a plan, focus with friends and watch your companion grow.</p>}
+      <div key={step} ref={page} className="lm-journey-page" data-back={state.back}>
+        <header>
+          {(step > 2 || (step === 2 && (replay || !uid))) && (
+            <button aria-label="Back" onClick={() => go(step - 1)} disabled={busy}>
+              ‹
+            </button>
+          )}
+          {replay ? (
+            <button onClick={onExit}>Exit</button>
+          ) : step === 1 ? (
+            <button type="button" className="lm-signin" onClick={onSignIn}>
+              Sign in
+            </button>
+          ) : skip && step !== 18 ? (
+            <button onClick={() => go(step + 1)}>Skip</button>
+          ) : null}
+        </header>
+        <article className={'lm-step lm-s' + step}>
+          {step === 1 && (
+            <div className="lm-wordmark">
+              <img alt="" src="/Logo/Lumora%20default%20logo.png" />
+              Lumora
+            </div>
+          )}
+          {step === 1 && <Mascot />}
+          {step === 2 && (
+            <Mascot key={!!a.name} pose={a.name ? 'waving-transparent' : 'head-scratch-no-background'} />
+          )}
+          <h1 tabIndex={-1} ref={heading}>
+            {step === 1
+              ? 'Find your study rhythm.'
+              : step === 19 && name
+                ? name + '’s study plan'
+                : titles[step]}
+          </h1>
+          {step === 1 && <p>Make a plan, focus with friends and watch your companion grow.</p>}
 
-        {step === 2 && (
-          <>
-            <input
-              placeholder="First name or nickname"
-              aria-label="First name or nickname"
-              value={a.name || ''}
-              maxLength={32}
-              onChange={(e) => update({ name: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) next();
-              }}
-            />
-            <p>
-              {name
-                ? 'Nice to meet you, ' + name + '!'
-                : 'Only you can see this.'}
-            </p>
-          </>
-        )}
-        {step === 3 &&
-          single(
-            education,
-            'education',
-            education.map((_, i) => i),
-          )}
-        {step === 4 && (
-          <Subjects
-            defaults={defaults}
-            education={a.education}
-            subjects={a.subjects || []}
-            change={(subjects) => update({ subjects })}
-          />
-        )}
-        {step === 5 && (
-          <Choices
-            items={motivations}
-            selected={[a.motivation]}
-            onSelect={(motivation) => update({ motivation })}
-          />
-        )}
-        {step === 6 && (
-          <>
-            <Choices
-              items={Object.keys(obstacles)}
-              selected={obstaclesSelected}
-              onSelect={(item) => update({ obstacles: toggle(obstaclesSelected, item) })}
-            />
-            <p role="status">{obstacles[obstaclesSelected.at(-1)]}</p>
-          </>
-        )}
-        {step === 7 &&
-          single(
-            ['I don’t study most days', '15 minutes', '30 minutes', 'An hour', 'Two hours or more'],
-            'baseline',
-            [0, 15, 30, 60, 120],
-          )}
-        {step === 8 &&
-          single(
-            ['5 minutes', '15 minutes', '25 minutes', '45 minutes', 'An hour'],
-            'attention',
-            [5, 15, 25, 45, 60],
-          )}
-        {step === 9 && <Goal value={plan.daily} change={(daily) => update({ daily })} />}
-        {step === 10 && <Days selected={plan.days} change={(days) => update({ days })} />}
-        {step === 11 && <Projection plan={plan} still={still} />}
-        {step === 12 && (
-          <>
-            <Choices
-              items={['Morning', 'Afternoon', 'Evening', 'Flexible']}
-              selected={[plan.period]}
-              onSelect={(period, i) => update({ period, time: ['08:00', '14:00', '19:00', '17:00'][i] })}
-            />
-            <label>
-              Optional reminder
+          {step === 2 && (
+            <>
               <input
-                type="time"
-                value={plan.time}
-                onChange={(e) => update({ time: e.target.value || '19:00' })}
+                placeholder="First name or nickname"
+                aria-label="First name or nickname"
+                value={a.name || ''}
+                maxLength={32}
+                onChange={(e) => update({ name: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) next();
+                }}
               />
-            </label>
-          </>
-        )}
-        {step === 13 && <TimerPreview plan={plan} update={update} soundPreferences={soundPreferences} />}
-        {step === 14 && (
-          <div className="lm-pair">
-            {['man', 'woman'].map((model) => (
-              <button
-                aria-label={model === 'man' ? 'Male' : 'Female'}
-                key={model}
-                aria-pressed={model === plan.model}
-                onClick={() => update({ model })}
-              >
-                <CharacterFullBody value={{ model }} />
-                {model === 'man' ? 'Male' : 'Female'}
-              </button>
-            ))}
-          </div>
-        )}
-        {step === 15 && <Rewards still={still} />}
-        {step === 16 && <BoardDemo plan={plan} />}
-        {step === 17 && (
-          <AnalyticsPreview
-            subjects={a.subjects?.length ? a.subjects : [{ id: 'general', label: 'General study', color: subjectPalette[1] }]}
-            focus={plan.focus}
-          />
-        )}
-        {step === 18 && (
-          <>
-            <Mascot pose="point-no-background" />
-            <p>
-              {nativeNotificationsAvailable && uid
-                ? 'Remind me at ' + plan.time + ' on study days.'
-                : nativeNotificationsAvailable ? 'You can enable reminders after signing up.' : 'Study reminders are available in the mobile app.'}
-            </p>
-          </>
-        )}
-        {step === 19 && (
-          <>
-            <div className="lm-plan-overview">
-              <CharacterPortrait value={{ model: plan.model }} size={60} />
-              <div>
-                <h2>{goalDuration(plan.daily)} a day</h2>
-                <p>{goalDuration(plan.daily * plan.days.length)} a week</p>
+              <p>
+                {name
+                  ? 'Nice to meet you, ' + name + '!'
+                  : 'Only you can see this.'}
+              </p>
+            </>
+          )}
+          {step === 3 &&
+            single(
+              education,
+              'education',
+              education.map((_, i) => i),
+            )}
+          {step === 4 && (
+            <Subjects
+              defaults={defaults}
+              education={a.education}
+              subjects={a.subjects || []}
+              change={(subjects) => update({ subjects })}
+            />
+          )}
+          {step === 5 && (
+            <Choices
+              items={motivations}
+              selected={[a.motivation]}
+              onSelect={(motivation) => update({ motivation })}
+            />
+          )}
+          {step === 6 && (
+            <>
+              <Choices
+                items={Object.keys(obstacles)}
+                selected={obstaclesSelected}
+                onSelect={(item) => update({ obstacles: toggle(obstaclesSelected, item) })}
+              />
+              <p role="status">{obstacles[obstaclesSelected.at(-1)]}</p>
+            </>
+          )}
+          {step === 7 &&
+            single(
+              ['I don’t study most days', '15 minutes', '30 minutes', 'An hour', 'Two hours or more'],
+              'baseline',
+              [0, 15, 30, 60, 120],
+            )}
+          {step === 8 &&
+            single(
+              ['5 minutes', '15 minutes', '25 minutes', '45 minutes', 'An hour'],
+              'attention',
+              [5, 15, 25, 45, 60],
+            )}
+          {step === 9 && <Goal value={plan.daily} change={(daily) => update({ daily })} />}
+          {step === 10 && <Days selected={plan.days} change={(days) => update({ days })} />}
+          {step === 11 && <Projection plan={plan} still={still} />}
+          {step === 12 && (
+            <>
+              <Choices
+                items={['Morning', 'Afternoon', 'Evening', 'Flexible']}
+                selected={[plan.period]}
+                onSelect={(period, i) => update({ period, time: ['08:00', '14:00', '19:00', '17:00'][i] })}
+              />
+              <label>
+                Optional reminder
+                <input
+                  type="time"
+                  value={plan.time}
+                  onChange={(e) => update({ time: e.target.value || '19:00' })}
+                />
+              </label>
+            </>
+          )}
+          {step === 13 && <TimerPreview plan={plan} update={update} soundPreferences={soundPreferences} />}
+          {step === 14 && (
+            <div className="lm-pair">
+              {['man', 'woman'].map((model) => (
+                <button
+                  aria-label={model === 'man' ? 'Male' : 'Female'}
+                  key={model}
+                  aria-pressed={model === plan.model}
+                  onClick={() => update({ model })}
+                >
+                  <CharacterFullBody value={{ model }} />
+                  {model === 'man' ? 'Male' : 'Female'}
+                </button>
+              ))}
+            </div>
+          )}
+          {step === 15 && <Rewards still={still} />}
+          {step === 16 && <BoardDemo plan={plan} />}
+          {step === 17 && (
+            <AnalyticsPreview
+              subjects={a.subjects?.length ? a.subjects : [{ id: 'general', label: 'General study', color: subjectPalette[1] }]}
+              focus={plan.focus}
+            />
+          )}
+          {step === 18 && (
+            <>
+              <Mascot pose="point-no-background" />
+              <p>
+                {nativeNotificationsAvailable && uid
+                  ? 'Remind me at ' + plan.time + ' on study days.'
+                  : nativeNotificationsAvailable ? 'You can enable reminders after signing up.' : 'Study reminders are available in the mobile app.'}
+              </p>
+            </>
+          )}
+          {step === 19 && (
+            <>
+              <div className="lm-plan-overview">
+                <CharacterPortrait value={{ model: plan.model }} size={60} />
+                <div>
+                  <h2>{goalDuration(plan.daily)} a day</h2>
+                  <p>{goalDuration(plan.daily * plan.days.length)} a week</p>
+                </div>
               </div>
-            </div>
-            <div className="lm-plan-details">
-              <p><strong>{plan.days.map((i) => days[i]).join(' · ')}</strong></p>
-              <p>{plan.period}{plan.remind ? ' · Reminder at ' + plan.time : ''}</p>
-              <p>{plan.focus} min focus <span aria-hidden="true">·</span> {plan.rest} min Pomodoro break</p>
-            </div>
-            {a.subjects?.length ? <SubjectLegend subjects={a.subjects} /> : <p>General study</p>}
-          </>
-        )}
-      </article>
-      <footer>
-        {error && <p role="alert">{error}</p>}
-        {!auto && (
-          <button
-            id={step===1 ? 'onboarding-next' : undefined}
-            className="lm-primary"
-            onClick={next}
-            disabled={busy || (!plan.days.length && step === 10) || (step === 5 && !a.motivation)}
-          >
-            {busy
-              ? 'Saving…'
-              : step === 1
-                ? 'Get started'
-                : step === 19
-                  ? replay
-                    ? 'Apply my plan'
-                    : uid ? 'Save my plan' : 'Continue to account setup'
-                  : step === 18 && nativeNotificationsAvailable && uid
-                    ? 'Enable reminders'
-                    : 'Continue'}
-          </button>
-        )}
-        {step === 18 && nativeNotificationsAvailable && uid && (
-          <button disabled={busy} onClick={() => go(19, { remind: false })}>
-            Not now
-          </button>
-        )}
-      </footer>
+              <div className="lm-plan-details">
+                <p><strong>{plan.days.map((i) => days[i]).join(' · ')}</strong></p>
+                <p>{plan.period}{plan.remind ? ' · Reminder at ' + plan.time : ''}</p>
+                <p>{plan.focus} min focus <span aria-hidden="true">·</span> {plan.rest} min Pomodoro break</p>
+              </div>
+              {a.subjects?.length ? <SubjectLegend subjects={a.subjects} /> : <p>General study</p>}
+            </>
+          )}
+        </article>
+        <footer>
+          {error && <p role="alert">{error}</p>}
+          {!auto && (
+            <button
+              id={step===1 ? 'onboarding-next' : undefined}
+              className="lm-primary"
+              onClick={next}
+              disabled={busy || (!plan.days.length && step === 10) || (step === 5 && !a.motivation)}
+            >
+              {busy
+                ? 'Saving…'
+                : step === 1
+                  ? 'Get started'
+                  : step === 19
+                    ? replay
+                      ? 'Apply my plan'
+                      : uid ? 'Save my plan' : 'Continue to account setup'
+                    : step === 18 && nativeNotificationsAvailable && uid
+                      ? 'Enable reminders'
+                      : 'Continue'}
+            </button>
+          )}
+          {step === 18 && nativeNotificationsAvailable && uid && (
+            <button disabled={busy} onClick={() => go(19, { remind: false })}>
+              Not now
+            </button>
+          )}
+        </footer>
+      </div>
     </main>
   );
 }
