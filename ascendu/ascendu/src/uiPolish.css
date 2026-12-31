@@ -1665,3 +1665,17 @@ body:has(.lumora-workspace-shell[data-native-study])::-webkit-scrollbar,
 .sg-shell[data-ios-toolbar] :is(.lm-segmented, .sg-stats-segments, .sg-shop-category-tabs, .lm-board-periods) > .lm-sliding-selection {
   display: none;
 }
+
+/* The ready workspace paints under the same brand screen while it fades. */
+.lumora-loading-screen.lm-workspace-reveal {
+  pointer-events: none;
+  animation: lm-workspace-reveal 240ms cubic-bezier(.22,.7,.28,1) both;
+}
+@keyframes lm-workspace-reveal {
+  from { opacity: 1; }
+  to { opacity: 0; visibility: hidden; }
+}
+:root[data-animation-disabled="true"] .lm-workspace-reveal { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lm-workspace-reveal { display: none; }
+}

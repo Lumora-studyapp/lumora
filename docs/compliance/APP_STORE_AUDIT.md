@@ -8,6 +8,10 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Workspace reveal
+
+Source baseline `bebdac4` on main. The existing loading screen fades for 240 ms after the signed-in workspace is ready. It leaves input available and respects Reduce Motion. This change adds no data collection, SDK or release flag. The intended audience and storefronts follow the existing release. JSX, seven motion tests and a Chromium CSS fixture passed. Signed iPhone startup verification remains open. Apple's live guidelines and submission requirements were inaccessible through the environment proxy on 31 December 2026, so the earlier audit remains the policy baseline. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 31 December 2026 · Startup and workspace menus
 
 Source baseline `e9d7ea1` on main. Returning iOS users can load preferences alongside the account status request. The early result is used only after the authorized account matches its UID and username. Routine preference writes run after they are queued without gating the first screen, and Stats loads on demand. Milestones and suggested sessions use disclosure cards. Privacy and support links remain in Account settings. The release audience, storefronts and flags follow the existing release. No SDK or data collection was added.
