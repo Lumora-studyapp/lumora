@@ -81,6 +81,38 @@ test('iOS loads priced custom subscriptions from the default offering when no cu
   assert.deepEqual(plansFromOffering({availablePackages:[monthly,{...monthly,identifier:'second'}]}),[]);
 });
 
+test('signed Apple builds accept exact, distinct fallback product IDs',()=>{
+  const config=selectMonetizationConfig('ios',{debug:false},{
+    VITE_LUMORA_MONETIZATION_MODE:'sandbox',VITE_LUMORA_REVENUECAT_IOS_KEY:'appl_fixture',
+    VITE_LUMORA_IOS_MONTHLY_PRODUCT_ID:'lumora.monthly',VITE_LUMORA_IOS_ANNUAL_PRODUCT_ID:'lumora.annual',
+  });
+  assert.deepEqual(config.iosProductIds,{monthly:'lumora.monthly',yearly:'lumora.annual'});
+});
+
+test('iOS catalog fallback validates StoreKit intervals and requires review if the source changes',async()=>{
+  const monthly={identifier:'lumora.monthly',subscriptionPeriod:'P1M',currencyCode:'USD',price:5,priceString:'$5.00'};
+  const annual={identifier:'lumora.annual',subscriptionPeriod:'P1Y',currencyCode:'USD',price:50,priceString:'$50.00'};
+  let lookup=0;
+  const sdk={
+    getOfferings:async()=>{throw {code:23};},
+    getProducts:async({productIdentifiers})=>{
+      lookup++;
+      assert.deepEqual(productIdentifiers,[monthly.identifier,annual.identifier]);
+      return {products:[monthly,annual,{...annual,identifier:'unconfigured'}]};
+    },
+  };
+  const opts={iosProductIds:{monthly:monthly.identifier,yearly:annual.identifier},codes:{CONFIGURATION_ERROR:'23'}};
+  const first=await currentPlans(sdk,'ios',opts);
+  assert.deepEqual(first.map(plan=>[plan.id,plan.price]),[['monthly','$5.00'],['yearly','$50.00']]);
+  assert.equal(matchingStorePlan(first[0],(await currentPlans(sdk,'ios',opts))[0]),true);
+  const offering={identifier:'default',monthly:{identifier:'monthly-package',product:monthly}};
+  const assigned=await currentPlans({...sdk,getOfferings:async()=>({current:offering})},'ios',opts);
+  assert.equal(matchingStorePlan(first[0],assigned[0]),false);
+  assert.equal(lookup,2);
+  await assert.rejects(currentPlans({...sdk,getOfferings:async()=>{throw {code:11};}},'ios',opts),{code:11});
+  assert.equal(lookup,2);
+});
+
 test('store configuration and network failures differ from checkout cancellation',()=>{
   const codes={CONFIGURATION_ERROR:'23',NETWORK_ERROR:'10',PURCHASE_CANCELLED_ERROR:'1'};
   assert.match(storePlanError({code:23},codes,'ios'),/Apple/);

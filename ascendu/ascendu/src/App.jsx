@@ -8883,7 +8883,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
   const [shortCode,setShortCode]=useState("");
   const [ranking,setRanking]=useState(null);
   const [attempt,setAttempt]=useState(0);
-  const friendIds=network.friends.map(friend=>friend.id).join("|");
+  const friendIds=network.friends.map(friend=>friend.id).sort().join("|");
   useEffect(()=>{
     if(!visible)return;
     let active=true;
@@ -9015,7 +9015,8 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   const groupRequest=useRef(0);
   const active=groups.find(group=>group.id===activeId);
   const week=weekKeyForOffset(view==="past"?weekOffset:0);
-  const boardKey=JSON.stringify([active?.id,view,week.key,currentWeekKey,boardRetry]);
+  const groupId=active?.id;
+  const boardKey=JSON.stringify([groupId,active?.members,view,week.key,currentWeekKey,boardRetry]);
   const result=board?.key===boardKey?board.result:null;
   const atFreeLimit=!premiumActive&&premiumKnown&&groups.some(group=>group.owner===currentUser);
 
@@ -9034,14 +9035,14 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
     if(!visible){setDialog(null);setConfirmation(null);}
   },[visible]);
   useEffect(()=>{
-    if(!visible||!active)return;
+    if(!visible||!groupId)return;
     let live=true;
     setBoard(null);
-    fbLoadGroupBoard(active,view,week.key).then(response=>{
+    fbLoadGroupBoard({id:groupId},view,week.key).then(response=>{
       if(live)setBoard({key:boardKey,result:response});
     });
     return()=>{live=false;};
-  },[active,boardKey,view,week.key,visible]);
+  },[groupId,boardKey,view,week.key,visible]);
 
   function openDialog(next){
     setError("");setStatus("");setLimitReached(false);setConfirmation(null);
@@ -9891,8 +9892,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     let active=true;
     let retryTimer;
     let liveSnapshot=false;
+    let fallbackLoading=false;
     async function fromAccount(){
+      if(!active||liveSnapshot||fallbackLoading)return;
+      fallbackLoading=true;
       const result=await launchCall("getLaunchFriends");
+      fallbackLoading=false;
       if(!active||liveSnapshot||auth.currentUser?.uid!==currentUid)return;
       if(result.ok)setFriendNetwork({...friendNetworkFromConnections(result.connections,currentUid),loading:false,error:""});
       else setFriendNetwork(current=>({...current,loading:false,error:result.error}));
@@ -9900,7 +9905,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     }
     const unsubscribe=onSnapshot(connections,{includeMetadataChanges:true},snapshot=>{
       if(snapshot.metadata.fromCache){
-        if(liveSnapshot){liveSnapshot=false;retryTimer=setTimeout(fromAccount,5000);}
+        if(liveSnapshot){liveSnapshot=false;retryTimer=setTimeout(fromAccount,1800);}
         return;
       }
       liveSnapshot=true;
@@ -9912,7 +9917,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       clearTimeout(retryTimer);
       void fromAccount();
     });
-    retryTimer=setTimeout(fromAccount,5000);
+    retryTimer=setTimeout(fromAccount,1800);
     return()=>{active=false;clearTimeout(retryTimer);unsubscribe();};
   },[user,prefsReady,friendNetworkAttempt]);
 

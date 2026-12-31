@@ -26,7 +26,7 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
       return ref.current.animate([
         {opacity: 1, transform: 'translateX(0)'},
         {opacity: .18, transform: next ? `translateX(${-6 * direction.current}px)` : 'translateX(0)'},
-      ], {duration: 65, easing: 'ease-in', fill: 'forwards'});
+      ], {duration: 90, easing: 'ease-in', fill: 'forwards'});
     },
   });
 
@@ -53,9 +53,9 @@ export function useOnboardingMotion({step, setStep, disabled, identity, ready}) 
     }
     if (!disabled && (step || leaving) && node.animate) {
       entrance.current = node.animate([
-        {opacity: 0, transform: leaving ? 'translateY(6px)' : `translateX(${16 * direction.current}px)`},
+        {opacity: 0, transform: leaving ? 'translateY(6px)' : `translateX(${10 * direction.current}px)`},
         {opacity: 1, transform: 'translate(0, 0)'},
-      ], {duration: 220, easing: 'cubic-bezier(.2,.75,.25,1)'});
+      ], {duration: 340, easing: 'cubic-bezier(.22,.7,.28,1)'});
     }
     return () => entrance.current?.cancel();
   }, [step, identity, disabled, ready]);

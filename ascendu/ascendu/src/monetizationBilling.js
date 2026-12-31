@@ -56,13 +56,16 @@ export function plansFromOffering(offering) {
   ].filter(plan => plan.pkg?.product?.priceString).map(plan => ({...plan, offeringId:offering.identifier}));
 }
 
+const productFor = plan => plan?.pkg?.product ?? plan?.storeProduct;
+
 export function matchingStorePlan(displayed, latest) {
-  return Boolean(displayed && latest && displayed.terms === latest.terms && displayed.id === latest.id &&
-    displayed.offeringId === latest.offeringId && displayed.pkg.identifier === latest.pkg.identifier &&
-    displayed.pkg.product.identifier === latest.pkg.product.identifier &&
-    displayed.pkg.product.priceString === latest.pkg.product.priceString &&
-    displayed.pkg.product.currencyCode === latest.pkg.product.currencyCode &&
-    displayed.pkg.product.price === latest.pkg.product.price);
+  const before = productFor(displayed);
+  const after = productFor(latest);
+  return Boolean(before && after && displayed.terms === latest.terms && displayed.id === latest.id &&
+    displayed.offeringId === latest.offeringId && Boolean(displayed.pkg) === Boolean(latest.pkg) &&
+    displayed.pkg?.identifier === latest.pkg?.identifier &&
+    before.identifier === after.identifier && before.priceString === after.priceString &&
+    before.currencyCode === after.currencyCode && before.price === after.price);
 }
 
 function hasStoreCode(error, code) {
@@ -74,9 +77,12 @@ export function purchaseWasCancelled(error, codes) {
 }
 
 export function storePlanError(error, codes, platform) {
-  if (hasStoreCode(error, codes?.CONFIGURATION_ERROR) || hasStoreCode(error, codes?.INVALID_CREDENTIALS_ERROR)) {
+  if (hasStoreCode(error, codes?.INVALID_CREDENTIALS_ERROR)) {
+    return 'The subscription store could not verify Lumora’s billing setup (RC-11).';
+  }
+  if (hasStoreCode(error, codes?.CONFIGURATION_ERROR)) {
     return platform === 'ios'
-      ? 'Apple subscription plans are unavailable. The store catalog could not be configured.'
+      ? 'Apple did not return the subscription catalog (RC-23).'
       : 'The store catalog could not be configured.';
   }
   if (hasStoreCode(error, codes?.NETWORK_ERROR) || hasStoreCode(error, codes?.OFFLINE_CONNECTION_ERROR)) {
@@ -101,19 +107,37 @@ function phaseLength(unit, count, cycles = 1) {
 
 // Use the SDK's selected Play option throughout. Eligibility on Apple is
 // evaluated per product and can change while a sheet is open.
-export async function currentPlans(Purchases, platform) {
-  const offerings = await Purchases.getOfferings();
-  const offering = offerings.current ?? (platform === 'ios' ? offerings.all?.default : undefined);
-  const plans = plansFromOffering(offering);
+export async function currentPlans(Purchases, platform, {iosProductIds, codes} = {}) {
+  const canUseStoreProducts = platform === 'ios' && iosProductIds;
+  let plans;
+  try {
+    const offerings = await Purchases.getOfferings();
+    const offering = offerings.current ?? (platform === 'ios' ? offerings.all?.default : undefined);
+    plans = plansFromOffering(offering);
+  } catch (error) {
+    if (!canUseStoreProducts || !hasStoreCode(error, codes?.CONFIGURATION_ERROR)) throw error;
+    plans = [];
+  }
+  if (!plans.length && canUseStoreProducts) {
+    const {products} = await Purchases.getProducts({productIdentifiers:Object.values(iosProductIds)});
+    plans = [
+      {id:'monthly', name:'Monthly', period:'month', interval:'P1M'},
+      {id:'yearly', name:'Yearly', period:'year', interval:'P1Y'},
+    ].flatMap(({interval, ...plan}) => {
+      const storeProduct = products.find(product => product.identifier === iosProductIds[plan.id] &&
+        product.subscriptionPeriod === interval && product.priceString);
+      return storeProduct ? [{...plan, storeProduct}] : [];
+    });
+  }
   let eligibility = {};
   if (platform === 'ios' && plans.length) {
-    const productIdentifiers = plans.map(({pkg}) => pkg.product.identifier);
+    const productIdentifiers = plans.map(plan => productFor(plan).identifier);
     try {
       eligibility = await Purchases.checkTrialOrIntroductoryPriceEligibility({productIdentifiers}) ?? {};
     } catch { /* The full-price plan is still available without trial eligibility. */ }
   }
   return plans.map(plan => {
-    const product = plan.pkg.product;
+    const product = productFor(plan);
     const option = platform === 'android' ? product.defaultOption : null;
     const eligible = eligibility[product.identifier]?.status === 2;
     const intro = eligible ? product.introPrice : null;
