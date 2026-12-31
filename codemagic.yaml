@@ -100,6 +100,8 @@ workflows:
       vars:
         LUMORA_IOS_PROVISIONING_PROFILE: Lumora_iOS_Production_2026
         LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE: LumoraLIVE
+        VITE_LUMORA_IOS_MONTHLY_PRODUCT_ID: lumora_premium_monthly
+        VITE_LUMORA_IOS_ANNUAL_PRODUCT_ID: lumora_premium_yearly
         VITE_LUMORA_IOS_APPLE_SIGN_IN: "true"
         VITE_LUMORA_LAUNCH_FUNCTIONS: "true"
         VITE_LUMORA_SESSION_SAVING: "true"

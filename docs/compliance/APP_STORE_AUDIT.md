@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Signed TestFlight product IDs
+
+Source baseline `5b46116` on main. The RevenueCat screenshot supplied by the user identifies `lumora_premium_monthly` and `lumora_premium_yearly` under Lumora iOS. Both are marked Missing Metadata and each shows one entitlement. The entitlement name and the App Store Connect product records were not verified. These identifiers are configured for the signed TestFlight workflow's StoreKit lookup. The change applies to the beta build. The App Store release workflow, existing SDK, data collection, purchase gating and entitlement verification follow the prior configuration.
+
+Codemagic YAML was checked locally. Completing the Apple product records, validating the RevenueCat mapping and verifying a signed sandbox purchase remain open. Apple policy pages were inaccessible through the environment proxy on 31 December 2026. The earlier policy baseline remains in effect. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 31 December 2026 · Focus ruler and Apple catalog diagnostics
 
 Source baseline `61960f6` on main. The native countdown shows its existing ruler under the timer on tap or horizontal swipe. A swipe-driven reveal closes after idle, and an explicit tap opens a reviewable control. Signed Codemagic builds include a read-only App Store Connect check for monthly and annual product records tied to `com.lumorastudy.app`. The check reports product identifiers and states to the build log. No payment, entitlement, audience, storefront, SDK or data-collection behavior changed.
