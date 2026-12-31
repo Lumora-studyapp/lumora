@@ -8378,13 +8378,20 @@ function OnboardingWelcome({ onNext, onSignIn }) {
 }
 
 
-function LoadingBrand({message}) {
-  return <div className="lumora-loading-screen" role="status" aria-label={message}>
+function LoadingBrand({message,reveal=false,onAnimationEnd}) {
+  return <div className={reveal?"lumora-loading-screen lm-workspace-reveal":"lumora-loading-screen"}
+    role={reveal?undefined:"status"} aria-label={reveal?undefined:message} aria-hidden={reveal||undefined} onAnimationEnd={onAnimationEnd}>
     <div className="lumora-loading-brand">
       <img src="/apple-touch-icon.png" alt="" width="32" height="32" fetchPriority="high"/>
       <strong>Lumora</strong>
     </div>
   </div>;
+}
+
+function WorkspaceReveal({disabled}) {
+  const [visible,setVisible]=useState(()=>!disabled);
+  useEffect(()=>{if(disabled)setVisible(false);},[disabled]);
+  return visible&&!disabled?createPortal(<LoadingBrand reveal onAnimationEnd={()=>setVisible(false)}/>,document.body):null;
 }
 
 function LoginScreen({ onLogin, initialSocialUser=null, initialError="", flow="create", initialSignup=true, onboarding=false, onBack, onStartSignup, onDone, onSwitchAccount }) {
@@ -11955,6 +11962,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   return (
     <div ref={onboardingMotion.ref} data-native-study={isNativeApp()||undefined} data-ios-toolbar={isIOSWebView||undefined} data-first-study={Boolean(firstStudyPlan&&tab==="timer"&&!running&&!paused)} className={(tab==="timer"&&!running&&!paused?"sg-shell lumora-workspace-shell lumora-focus-shell":"sg-shell lumora-workspace-shell")+(onboardingMotionDisabled?" lm-no-motion":"")} data-quiet={weeklyPlan?.scene==="Quiet plum"&&running} style={appBackgroundStyle} data-background={renderedBackgroundId} data-background-tone={renderedBackgroundAppearance.tone}>
       <style>{APP_CSS+BACKGROUND_CSS+UI_POLISH_CSS}</style>
+      <WorkspaceReveal disabled={onboardingMotionDisabled}/>
       <StudyBackgroundAudio source={studyAmbienceSource(soundPreferences,monetization.premium,weeklyPlan?.rain)} playing={running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
       {toast&&<div key={toast} className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
