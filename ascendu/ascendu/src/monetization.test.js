@@ -182,20 +182,21 @@ test('advertising eligibility is adult only and date boundaries are exact',()=>{
   for (const invalid of ['2015-01-01','2008-02-30','',null]) assert.equal(adultForAds(invalid,now),false);
 });
 
-test('interstitials reserve every second five-minute session, deduplicated per account',()=>{
+test('interstitials reserve every eligible five-minute session, deduplicated per account and mode',()=>{
   const map=new Map();
   const storage={getItem:key=>map.get(key),setItem:(key,value)=>map.set(key,value)};
-  map.set('lumora-ad-frequency:production:u1', JSON.stringify({ids:['old'], sessions:2}));
+  map.set('lumora-ad-frequency:production:u1', JSON.stringify({ids:['old'], nextDue:true}));
   const reserve=(id, seconds=300)=>reserveInterstitial(storage,'u1','production',id,seconds);
   assert.equal(reserve('old'),false);
   assert.equal(reserve('short',299),false);
-  assert.equal(reserve('a'),false);
+  assert.equal(reserve('a'),true);
   assert.equal(reserve('a'),false);
   const reopened={...storage};
   assert.equal(reserveInterstitial(reopened,'u1','production','b',300),true);
   assert.equal(reserve('b'),false);
-  assert.equal(reserveInterstitial(reopened,'u2','production','b',360),false);
-  assert.equal(reserve('c'),false);
+  assert.equal(reserveInterstitial(reopened,'u2','production','b',360),true);
+  assert.equal(reserveInterstitial(reopened,'u1','test','b',300),true);
+  assert.equal(reserve('c'),true);
   assert.equal(reserve('d',450),true);
   assert.equal(reserve(null),false);
   assert.equal(reserveInterstitial({getItem(){throw Error('blocked');}},'u1','production','s',300),false);
