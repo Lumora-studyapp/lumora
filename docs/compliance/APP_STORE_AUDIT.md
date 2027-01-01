@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 1 January 2027 · Friends menu and native iOS text selection
+
+Source baseline `3e50b15`. The accepted-friend management menu uses **Unfriend** and retains reporting. Friends can still be blocked from their study profiles, and incoming-request and group safety controls retain reporting and blocking. Unfriend uses the existing authenticated friendship transaction to remove the connection and both viewer grants. No new data collection, SDK, storefront, audience, or release flag is involved.
+
+The native iOS app disables text selection and long-press callouts on display content, with exceptions for editable fields and the friend code. Signed iPhone verification is open. Check the profile in Study and Friends, text-field selection, friend-code copying, unfriending and reciprocal access, and profile reporting and blocking using two synthetic accounts.
+
+Apple’s live guidelines and submission requirements returned proxy HTTP 403 on 1 January 2027. The existing audit remains the baseline and the current-policy check remains open. The project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)
+
 ### 1 January 2027 · TestFlight empty subscription catalog
 
 The affected signed build and sandbox storefront were not identified. Source baseline `3345447` configures both Apple product IDs for the signed `com.lumorastudy.app` TestFlight workflow, using Apple sandbox purchases and the team monetization endpoint. The shared paywall now removes its duplicate store settings link and keeps Manage subscription and Restore purchases. An empty StoreKit lookup leaves checkout unavailable and reports that the store returned no plans.
