@@ -10,6 +10,18 @@ export const SOUND_STYLES = [{id:'confirm',label:'Ready'},{id:'water',label:'Wat
 export const STUDY_AMBIENCE = [{id:'off',label:'Off'},{id:'rain',label:'Rain'},{id:'white-noise',label:'White noise'},{id:'brown-noise',label:'Brown noise'}];
 const CLIPS={confirm:'/sounds/confirm.wav',water:'/sounds/water-drop.wav',sparkle:'/sounds/sparkle.wav',achievement:'/sounds/achievement.wav'};
 const DEFAULT_STYLES={studyStarted:'confirm',studyCompleted:'sparkle',breakStarted:'water',milestone:'achievement',breakEnded:'soft',taskCompleted:'soft'};
+const pitchShift = style => style === 'warm' ? .75 : style === 'glass' ? 1.25 : 1;
+const peakGain = style => style === 'glass' ? .10 : .13;
+
+export function soundPreviewSource(id, style) {
+  const event = SOUND_EVENTS.find(item => item.id === id);
+  if (!event || !SOUND_STYLES.some(option => option.id === style)) return null;
+  const clip = CLIPS[style];
+  return clip ? {file:clip.split('/').at(-1)} : {
+    notes:event.notes.map(note => note * pitchShift(style)),
+    spacing:event.spacing, duration:event.duration, gain:peakGain(style),
+  };
+}
 export function normalizeSoundPreferences(value={}) {
   const raw=value&&typeof value==='object'?value:{};
   return {soundVersion:1,...(STUDY_AMBIENCE.some(option=>option.id===raw.ambience)?{ambience:raw.ambience}:{}),enabled:raw.enabled!==false,rulerSounds:raw.rulerSounds!==false,volume:typeof raw.volume==='number'&&Number.isFinite(raw.volume)?Math.min(1,Math.max(0,raw.volume)):.55,
@@ -37,7 +49,7 @@ export function createSoundEffects(getContext=()=>{
   const unlock=()=>{
     try {
       if(!context||context.state==='closed'){context=getContext();if(!context)return;master=context.createGain();master.gain.value=preferences.enabled?preferences.volume:0;master.connect(context.destination);}
-      if(context.state==='suspended')context.resume()?.catch(()=>{});
+      if(context.state==='suspended')return context.resume()?.catch(()=>{});
     }catch{/* Audio support is optional and cannot interrupt app actions. */}
   };
   const configure=value=>{
@@ -46,7 +58,7 @@ export function createSoundEffects(getContext=()=>{
     if(activeClip)activeClip.volume=preferences.enabled?preferences.volume:0;
     if(context&&master){master.gain.cancelScheduledValues(context.currentTime);master.gain.setTargetAtTime(preferences.enabled?preferences.volume:0,context.currentTime,.015);}
   };
-  const play=(id,{preview=false}={})=>{
+  const play=(id,{preview=false,onEnd,onError}={})=>{
     const event=SOUND_EVENTS.find(item=>item.id===id),setting=preferences.events[id];
     if(!event||!preferences.enabled||!preferences.volume||(!preview&&!setting.enabled))return false;
     if(preview)stop();
@@ -56,9 +68,9 @@ export function createSoundEffects(getContext=()=>{
       try{
         if(typeof globalThis.Audio!=='function')return false;
         const audio=new globalThis.Audio(clip);activeClip=audio;audio.volume=preferences.volume;
-        audio.onended=()=>{if(activeClip===audio){activeClip=null;if(pendingMilestone){pendingMilestone=false;play('milestone');}}};
-        audio.onerror=()=>{if(activeClip===audio){activeClip=null;pendingMilestone=false;}};
-        const result=audio.play();result?.catch(()=>{if(activeClip===audio){activeClip=null;pendingMilestone=false;}});
+        audio.onended=()=>{if(activeClip===audio){activeClip=null;onEnd?.();if(pendingMilestone){pendingMilestone=false;play('milestone');}}};
+        audio.onerror=()=>{if(activeClip===audio){activeClip=null;pendingMilestone=false;onError?.();}};
+        const result=audio.play();result?.catch(audio.onerror);
         return true;
       }catch{activeClip=null;return false;}
     }
@@ -73,16 +85,16 @@ export function createSoundEffects(getContext=()=>{
       return false;
     }
     lastPlayed.set(id,now);
-    const style=setting.style,shift=style==='warm'?.75:style==='glass'?1.25:1;
+    const style=setting.style,shift=pitchShift(style);
     try{
       event.notes.forEach((frequency,index)=>{
         const start=now+index*event.spacing,osc=context.createOscillator(),gain=context.createGain();
         osc.type='sine';osc.frequency.setValueAtTime(frequency*shift,start);
         if(event.notes.length===1)osc.frequency.exponentialRampToValueAtTime(frequency*shift*1.04,start+.08);
-        gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(style==='glass'?.10:.13,start+.025);
+        gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(peakGain(style),start+.025);
         gain.gain.exponentialRampToValueAtTime(.0001,start+event.duration);gain.gain.linearRampToValueAtTime(0,start+event.duration+.03);
         osc.connect(gain);gain.connect(master);nodes.add(osc);
-        osc.onended=()=>{nodes.delete(osc);osc.disconnect();gain.disconnect();};
+        osc.onended=()=>{nodes.delete(osc);osc.disconnect();gain.disconnect();if(index===event.notes.length-1)onEnd?.();};
         osc.start(start);osc.stop(start+event.duration+.04);
       });
       activeUntil=now+(event.notes.length-1)*event.spacing+event.duration+.04;

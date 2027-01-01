@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 1 January 2027 · Live Activity controls and sound previews
+
+Source baseline `71cda10`. The theme-matched Progress Ring keeps a high-contrast labeled Pause or Resume control, with Open Lumora when the timer cannot accept commands. Three local encouragement messages rotate through elapsed focus time. App Intents are still checked against the active session, token and expiration. The iOS sound sheet plays its existing bundled recordings and synthesized cues through a local native audio player. Other platforms continue to use the app audio engine and wait for Web Audio to resume before previewing a synthesized cue. The preview uses the selected tone and the existing effect volume. No customer audio, new account data, SDK dependency, or release switch was introduced.
+
+Signed iPhone evidence remains open. Test running and paused timers across equipped themes, awaiting the next round and expired activity fallback, VoiceOver and Reduce Transparency, and message rotation after Lock Screen refresh. Verify Water drop, Glass and notification tone previews on a fresh launch, completion and second-tap stop, mute and audio routes, and session cue playback afterward. Apple’s live review, submission, ActivityKit and AVAudioPlayer guidance returned proxy HTTP 403 on 1 January 2027. The existing audit remains the baseline and the current-policy check stays open. The project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [ActivityKit](https://developer.apple.com/documentation/activitykit) · [AVAudioPlayer](https://developer.apple.com/documentation/avfaudio/avaudioplayer)
+
 ### 1 January 2027 · Planner reminders and themed Live Activity
 
 Source baseline `a3cf8d9`. The native reminder settings support independent task and assessment offsets of seven, three and one day, plus a task due-day option. Previously enabled categories receive the new defaults until the user changes them. Disabled categories remain off. Offsets are stored on the device per account. Planner shows date labels, while notifications omit task and assessment names. The iOS timer bridge passes the equipped theme’s accent color to the local ActivityKit extension for display. The theme color travels with the existing local timer state and follows its cleanup path. No new cloud fields, SDK dependencies, release switches or storefront changes were made.

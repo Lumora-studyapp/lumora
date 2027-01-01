@@ -1,3 +1,4 @@
+import AVFoundation
 import Capacitor
 import SwiftUI
 import UIKit
@@ -62,6 +63,7 @@ final class LumoraMenu: CAPPlugin, CAPBridgedPlugin, UIPopoverPresentationContro
 
     private func removeSoundSettings() {
         guard let host = soundSettings else { return }
+        (host as? UIHostingController<NativeSoundSettings>)?.rootView.state.stopPreview()
         host.willMove(toParent: nil)
         host.view.removeFromSuperview()
         host.removeFromParent()
@@ -682,6 +684,69 @@ private struct SoundGlassPicker: View {
 }
 
 private struct SoundSettingsModel: Decodable {
+    struct Preview: Decodable {
+        let file: String?
+        let notes: [Double]?
+        let spacing, duration, gain: Double?
+
+        func makePlayer() throws -> AVAudioPlayer? {
+            if let file {
+                let allowed = ["confirm.wav", "water-drop.wav", "sparkle.wav", "achievement.wav"]
+                guard allowed.contains(file), let url = Bundle.main.url(forResource: file, withExtension: nil) else { return nil }
+                return try AVAudioPlayer(contentsOf: url)
+            }
+            guard let notes, !notes.isEmpty, notes.count <= 4,
+                  notes.allSatisfy({ (100...3000).contains($0) }),
+                  let spacing, (0...1).contains(spacing), let duration, (0.1...1).contains(duration),
+                  let gain, (0.01...0.2).contains(gain) else { return nil }
+            let sampleRate = 24_000
+            let count = Int((spacing * Double(notes.count - 1) + duration + 0.04) * Double(sampleRate))
+            var data = Data()
+            func append<T: FixedWidthInteger>(_ value: T) {
+                var littleEndian = value.littleEndian
+                withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+            }
+            data.append(contentsOf: "RIFF".utf8)
+            append(UInt32(36 + count * 2))
+            data.append(contentsOf: "WAVEfmt ".utf8)
+            append(UInt32(16))
+            append(UInt16(1)) // PCM
+            append(UInt16(1)) // Mono
+            append(UInt32(sampleRate))
+            append(UInt32(sampleRate * 2))
+            append(UInt16(2))
+            append(UInt16(16))
+            data.append(contentsOf: "data".utf8)
+            append(UInt32(count * 2))
+
+            for index in 0..<count {
+                let time = Double(index) / Double(sampleRate)
+                var sample = 0.0
+                for (noteIndex, frequency) in notes.enumerated() {
+                    let age = time - Double(noteIndex) * spacing
+                    guard age >= 0, age <= duration + 0.03 else { continue }
+                    let envelope: Double
+                    if age < 0.025 {
+                        envelope = gain * age / 0.025
+                    } else if age <= duration {
+                        envelope = gain * pow(0.0001 / gain, (age - 0.025) / (duration - 0.025))
+                    } else {
+                        envelope = 0.0001 * (duration + 0.03 - age) / 0.03
+                    }
+                    // The single-note web cue bends gently upward during its attack.
+                    let bendTime = min(age, 0.08)
+                    let bendRate = log(1.04) / 0.08
+                    let cycles = notes.count == 1
+                        ? frequency * (expm1(bendRate * bendTime) / bendRate + 1.04 * (age - bendTime))
+                        : frequency * age
+                    sample += sin(2 * .pi * cycles) * envelope
+                }
+                append(Int16(max(-1, min(1, sample)) * Double(Int16.max)))
+            }
+            return try AVAudioPlayer(data: data)
+        }
+    }
+
     struct Option: Decodable, Identifiable {
         let id, label: String
     }
@@ -691,6 +756,7 @@ private struct SoundSettingsModel: Decodable {
         let options: [Option]
         let checked: Bool?
         let disabled, previewDisabled: Bool
+        let preview: Preview?
     }
 
     let enabled, rulerSounds, premium, saving, motionDisabled: Bool
@@ -701,9 +767,63 @@ private struct SoundSettingsModel: Decodable {
     let events, alerts: [Row]
 }
 
-private final class SoundSettingsState: ObservableObject {
-    @Published var model: SoundSettingsModel
-    init(_ model: SoundSettingsModel) { self.model = model }
+private final class SoundSettingsState: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    @Published var model: SoundSettingsModel {
+        didSet {
+            if let id = playingRow {
+                let before = (oldValue.events + oldValue.alerts).first { $0.id == id }
+                let after = (model.events + model.alerts).first { $0.id == id }
+                if after?.previewDisabled != false || before?.selection != after?.selection {
+                    stopPreview()
+                } else if after?.checked != nil {
+                    player?.volume = Float(model.volume / 100)
+                }
+            }
+            if let id = previewError,
+               (oldValue.events + oldValue.alerts).first(where: { $0.id == id })?.selection !=
+               (model.events + model.alerts).first(where: { $0.id == id })?.selection {
+                previewError = nil
+            }
+        }
+    }
+    @Published private(set) var playingRow: String?
+    @Published private(set) var previewError: String?
+    private var player: AVAudioPlayer?
+
+    init(_ model: SoundSettingsModel) { self.model = model; super.init() }
+
+    func stopPreview() {
+        player?.stop()
+        player = nil
+        playingRow = nil
+    }
+
+    func togglePreview(_ row: SoundSettingsModel.Row) {
+        let wasPlaying = playingRow == row.id
+        stopPreview()
+        previewError = nil
+        guard !wasPlaying, !row.previewDisabled else { return }
+        do {
+            guard let next = try row.preview?.makePlayer() else { previewError = row.id; return }
+            next.volume = row.checked == nil ? 1 : Float(model.volume / 100)
+            next.delegate = self
+            player = next
+            if next.play() { playingRow = row.id }
+            else { stopPreview(); previewError = row.id }
+        } catch { previewError = row.id }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async {
+            guard self.player === player else { return }
+            if !flag { self.previewError = self.playingRow }
+            self.stopPreview()
+        }
+    }
+
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
+    }
 }
 
 private struct NativeSoundSettings: View {
@@ -900,17 +1020,20 @@ private struct NativeSoundSettings: View {
                 HStack(spacing: 8) {
                     toneMenu(row.label, id: row.id + "-tone", value: row.selection,
                              options: row.options, disabled: row.disabled)
-                    Button { send(row.id + "-preview", nil) } label: {
-                        Image(systemName: "play.fill")
+                    Button { state.togglePreview(row) } label: {
+                        Image(systemName: state.playingRow == row.id ? "stop.fill" : "play.fill")
                             .font(.subheadline)
                             .frame(width: 44, height: 44)
                             .foregroundStyle(action)
                             .background(surface, in: RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(LumoraMenuPressStyle(motionDisabled: model.motionDisabled))
-                    .accessibilityLabel("Preview \(row.label.lowercased())")
+                    .accessibilityLabel(state.playingRow == row.id ? "Stop preview" : "Preview \(row.label.lowercased())")
                     .disabled(row.previewDisabled)
                     .opacity(row.previewDisabled ? 0.52 : 1)
+                }
+                if state.previewError == row.id {
+                    Text("Couldn’t play this preview.").font(.caption).foregroundStyle(action)
                 }
             }
             .padding(.horizontal, 12)

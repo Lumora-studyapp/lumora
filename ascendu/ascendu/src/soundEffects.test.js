@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,studyAmbience,studyAmbienceSource} from './soundEffects.js';
+import {createSoundEffects,normalizeSoundPreferences,SOUND_EVENTS,soundPreviewSource,studyAmbience,studyAmbienceSource} from './soundEffects.js';
 
 function harness(){
   let started=0,stopped=0,created=0;
@@ -31,6 +31,27 @@ test('unsupported or blocked audio never interrupts an app action',()=>{
 });
 test('one effects context is reused and previews replace the previous cue',()=>{
   const h=harness();h.engine.play('studyStarted');h.engine.play('taskCompleted',{preview:true});assert.equal(h.created,1);assert.ok(h.stopped>=2);
+});
+
+test('native preview sources use the existing recordings and synthesized event pitches',()=>{
+  assert.deepEqual(soundPreviewSource('breakStarted','water'), {file:'water-drop.wav'});
+  assert.deepEqual(soundPreviewSource('breakEnded','glass'), {
+    notes:[440,554.37,659.25].map(frequency=>frequency*1.25), spacing:.22, duration:.65, gain:.10,
+  });
+  assert.equal(soundPreviewSource('breakEnded','unknown'),null);
+});
+
+test('preview callers can wait for a suspended audio context before playing',async()=>{
+  const h=harness();
+  h.context.state='suspended';
+  let resume;
+  h.context.resume=()=>new Promise(resolve=>{resume=()=>{h.context.state='running';resolve();};});
+  const ready=h.engine.unlock();
+  assert.equal(h.started,0);
+  resume();
+  await ready;
+  assert.equal(h.engine.play('breakEnded',{preview:true}),true);
+  assert.equal(h.started,3);
 });
 
 test('default recordings play for the requested events and respect volume and mute',()=>{
