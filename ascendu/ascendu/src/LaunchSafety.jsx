@@ -189,7 +189,10 @@ export function CommunityAccess({ children, visible }) {
   }
 
   if (readError) return <div className="launch-controls"><p role="alert">{readError}</p><button type="button" onClick={reload}>Retry</button></div>;
-  if (!account) return <p role="status">Loading community settings…</p>;
+  if (!account) return <div className="lm-community-progress" role="status">
+    <strong>Getting your study groups ready</strong>
+    <progress aria-label="Preparing community access"/>
+  </div>;
   if (account.communitySuspended) return <p role="status">Community access is suspended. <a href="mailto:lumora.studyapp@gmail.com">Contact support</a></p>;
   if (account.termsVersion === 1) return children(account, reload);
   return <div className="launch-controls">
