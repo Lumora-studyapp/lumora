@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 1 January 2027 · TestFlight empty subscription catalog
+
+The affected signed build and sandbox storefront were not identified. Source baseline `3345447` configures both Apple product IDs for the signed `com.lumorastudy.app` TestFlight workflow, using Apple sandbox purchases and the team monetization endpoint. The shared paywall now removes its duplicate store settings link and keeps Manage subscription and Restore purchases. An empty StoreKit lookup leaves checkout unavailable and reports that the store returned no plans.
+
+App Store Connect Business shows the Paid Apps Agreement as **Pending User Info** and Tax Forms as **Missing Tax Info**. The account holder must complete the outstanding information and wait for Apple to show the agreement as active. The tested account’s storefront, Codemagic catalog log, signed-device price display, purchase, restore, cancellation, and expiration remain open. The existing App Store review draft has not been submitted. [App Store Connect Business](https://appstoreconnect.apple.com/business)
+
+Apple’s live guidance was inaccessible through the environment proxy on 1 January 2027. The existing policy baseline applies and the current-policy check remains open. The referenced project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Apple sandbox testing](https://developer.apple.com/documentation/storekit/testing-in-app-purchases-with-sandbox)
+
 ### 1 January 2027 · App Store Connect subscription draft
 
 Source reference `2c5c287` in [PR #72](https://github.com/Lumora-studyapp/lumora/pull/72). In App Store Connect, the Lumora Premium group contains `lumora_premium_monthly` (one month) and `lumora_premium_yearly` (one year). Both have active price schedules and all countries or regions selected at the product level. Storefront eligibility for the app itself remains open. Both products showed **Prepare for Submission**. RevenueCat's `default` offering maps those Apple IDs to its monthly and annual packages, respectively. [App Store Connect subscription group](https://appstoreconnect.apple.com/apps/6846705735/distribution/subscription-groups/22725198) · [RevenueCat default offering](https://app.revenuecat.com/projects/d0eb532d/product-catalog/offerings/ofrng9e31f6683e)
