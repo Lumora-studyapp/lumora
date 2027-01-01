@@ -243,7 +243,11 @@ export function CoinRewardsPanel({billing, coins, onClose}) {
         </div>
         <div className="lumora-coin-rewards">
           {billing.adsAvailable ? <RewardOffer billing={billing}/> :
-            <p className="lumora-premium-note">{billing.premium ? 'Your Premium account is ad-free.' : billing.loading ? 'Checking reward availability…' : 'Rewarded videos are currently unavailable for this account.'}</p>}
+            <div role="status">
+              <p className="lumora-premium-note">{billing.adUnavailable}</p>
+              {billing.config?.ads && !billing.loading && (!billing.server || billing.server.adsEnabled && !billing.server.premium) &&
+                <button type="button" className="lumora-premium-link" onClick={billing.refreshAdAvailability}>Retry availability check</button>}
+            </div>}
           {billing.adsPrivacyAvailable&&<div className="lm-coin-ad-options">
             <button type="button" className="lm-ad-report-link" disabled={billing.working} onClick={billing.privacyOptions}>
               <span>Advertising privacy choices</span><span aria-hidden="true">›</span>
