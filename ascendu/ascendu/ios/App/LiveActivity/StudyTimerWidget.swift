@@ -11,54 +11,47 @@ struct StudyTimerWidgetBundle: WidgetBundle {
 struct StudyTimerWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: StudyTimerAttributes.self) { context in
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(context.state.subject).font(.headline).lineLimit(1)
-                    Spacer()
-                    clock(context)
-                }
-                HStack {
-                    status(context)
-                    Spacer()
-                    controls(context)
-                }
-                progress(context.state)
-            }
-            .padding(16)
-            .foregroundStyle(.white)
-            .activityBackgroundTint(Color(red: 0.17, green: 0.11, blue: 0.25))
-            .widgetURL(openURL(context.state))
+            ringLayout(context, ringSize: 78)
+                .padding(16)
+                .foregroundStyle(.white)
+                .activityBackgroundTint(palette(context.state).surface)
+                .widgetURL(openURL(context.state))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Text(context.state.subject).font(.headline).lineLimit(1)
-                }
-                DynamicIslandExpandedRegion(.trailing) { clock(context) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 7) {
-                        HStack {
-                            status(context)
-                            Spacer()
-                            controls(context)
-                        }
-                        progress(context.state)
-                    }
+                    ringLayout(context, ringSize: 64)
+                        .padding(.horizontal, 6)
                 }
             } compactLeading: {
                 Image(systemName: context.state.paused ? "pause.circle.fill" : context.state.phase == "Break" ? "cup.and.saucer.fill" : "timer")
-                    .foregroundStyle(tint)
+                    .foregroundStyle(palette(context.state).accent)
                     .accessibilityLabel(context.state.title)
             } compactTrailing: {
                 clock(context).frame(maxWidth: 55)
             } minimal: {
-                Image(systemName: context.state.paused ? "pause.fill" : "timer").foregroundStyle(tint)
+                Image(systemName: context.state.paused ? "pause.fill" : "timer")
+                    .foregroundStyle(palette(context.state).accent)
+                    .accessibilityLabel(context.state.title)
             }
             .widgetURL(openURL(context.state))
-            .keylineTint(tint)
+            .keylineTint(palette(context.state).accent)
         }
     }
 
-    private let tint = Color(red: 0.80, green: 0.68, blue: 1)
+    private func palette(_ state: StudyTimerAttributes.ContentState) -> (accent: Color, surface: Color) {
+        guard let hex = state.themeAccent, hex.count == 7, hex.first == "#",
+              let rgb = UInt32(hex.dropFirst(), radix: 16) else {
+            return (Color(red: 0.80, green: 0.68, blue: 1), Color(red: 0.17, green: 0.11, blue: 0.25))
+        }
+        let r = Double((rgb >> 16) & 255) / 255
+        let g = Double((rgb >> 8) & 255) / 255
+        let b = Double(rgb & 255) / 255
+        // Keep the system's black Island and the tinted card readable even for very dark themes.
+        return (
+            Color(red: 0.64 + r * 0.36, green: 0.64 + g * 0.36, blue: 0.64 + b * 0.36),
+            Color(red: 0.07 + r * 0.20, green: 0.07 + g * 0.20, blue: 0.07 + b * 0.20)
+        )
+    }
 
     private func openURL(_ state: StudyTimerAttributes.ContentState) -> URL? {
         var url = URLComponents()
@@ -93,18 +86,53 @@ struct StudyTimerWidget: Widget {
         .minimumScaleFactor(0.65)
     }
 
+    private func ringLayout(_ context: ActivityViewContext<StudyTimerAttributes>, ringSize: CGFloat) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                progressRing(context.state)
+                clock(context)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 7)
+            }
+            .frame(width: ringSize, height: ringSize)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(context.state.subject).font(.headline).lineLimit(1)
+                status(context).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            controls(context).fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
     @ViewBuilder
-    private func progress(_ state: StudyTimerAttributes.ContentState) -> some View {
-        if state.totalMs > 0 {
-            if !state.paused, let start = state.timerStart, let end = state.timerEnd, end > start {
-                ProgressView(timerInterval: start...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(tint)
-                    .accessibilityLabel("Timer progress")
-            } else {
-                ProgressView(value: min(1, state.elapsedMs / state.totalMs)).tint(tint)
-                    .accessibilityLabel("Timer progress")
+    private func progressRing(_ state: StudyTimerAttributes.ContentState) -> some View {
+        let accent = palette(state).accent
+        if state.totalMs <= 0 {
+            Circle().strokeBorder(accent.opacity(0.28), lineWidth: 4)
+                .accessibilityHidden(true)
+        } else if !state.paused, let start = state.timerStart, let end = state.timerEnd, end > start {
+            TimelineView(.periodic(from: start, by: 15)) { tick in
+                ring(tick.date.timeIntervalSince(start) / end.timeIntervalSince(start), accent: accent)
+            }
+        } else {
+            ring(state.elapsedMs / state.totalMs, accent: accent)
+        }
+    }
+
+    private func ring(_ fraction: Double, accent: Color) -> some View {
+        let progress = min(1, max(0, fraction))
+        return ZStack {
+            Circle().strokeBorder(accent.opacity(0.28), lineWidth: 4)
+            if progress > 0 {
+                Circle().inset(by: 2).trim(from: 0, to: CGFloat(progress))
+                    .stroke(accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Timer progress")
+        .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
     }
 
     private func status(_ context: ActivityViewContext<StudyTimerAttributes>) -> some View {
@@ -128,13 +156,17 @@ struct StudyTimerWidget: Widget {
         let state = context.state
         if #available(iOS 17.0, *), let token = state.token, !state.awaitingNext,
            !context.isStale || (state.mode == "countdown" && Date().timeIntervalSince1970 * 1_000 < state.expiresAt) {
-            Button(intent: StudyTimerIntent(sessionId: state.sessionId, token: token, resume: state.paused)) {
+            let button = Button(intent: StudyTimerIntent(sessionId: state.sessionId, token: token, resume: state.paused)) {
                 Label(state.paused ? "Resume" : "Pause", systemImage: state.paused ? "play.fill" : "pause.fill")
                     .font(.caption.weight(.semibold))
             }
-            .tint(tint)
+            if #available(iOS 26.0, *) {
+                button.buttonStyle(.glass).tint(palette(state).accent)
+            } else {
+                button.buttonStyle(.bordered).tint(palette(state).accent)
+            }
         } else if let url = openURL(state) {
-            Link("Open Lumora", destination: url).font(.caption.weight(.semibold)).foregroundStyle(tint)
+            Link("Open Lumora", destination: url).font(.caption.weight(.semibold)).foregroundStyle(palette(state).accent)
         }
     }
 }

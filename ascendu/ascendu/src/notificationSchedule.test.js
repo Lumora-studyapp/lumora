@@ -63,14 +63,14 @@ test('Planner calculates exam and task deadlines, ignores completed items and ca
   const original = process.env.TZ;
   process.env.TZ = 'Australia/Melbourne';
   try {
-    const prefs = notificationPreferences({exams:true, plans:true});
+    const prefs = notificationPreferences({exams:true, plans:true, examsReminderDays:[1], plansReminderDays:[0]});
     const now = new Date(2026,9,2,10).getTime();
     const timed = {id:'exam',date:'2026-10-04',time:'9:30'};
     const dateOnly = {id:'test',date:'2026-10-04'};
     const tasks = [{id:'task',dueDate:'2026-10-04'}, {id:'done',dueDate:'2026-10-03',completed:true}];
     const alerts = reminderNotifications(prefs, {exams:[timed,dateOnly],tasks}, now);
-    assert.equal(alerts[0].at, new Date(2026,9,3,8,30).getTime()); // DST moves the clock ahead on Oct 4.
-    assert.equal(alerts[1].at, new Date(2026,9,3,9).getTime());
+    assert.equal(alerts[0].at, new Date(2026,9,3,9).getTime());
+    assert.equal(alerts[1].at, new Date(2026,9,3,9,30).getTime()); // Keep local wall time across DST.
     assert.equal(alerts[2].at, new Date(2026,9,4,9).getTime());
     const manyTasks = Array.from({length:50}, (_, id) => ({id,dueDate:'2026-10-04'}));
     assert.equal(reminderNotifications(prefs, {tasks:manyTasks}, now).length, 40);
@@ -78,6 +78,21 @@ test('Planner calculates exam and task deadlines, ignores completed items and ca
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   }
+});
+
+test('Planner reminder offsets default to 7, 3 and 1 and can be changed independently', () => {
+  const now = new Date(2026, 8, 20).getTime();
+  const exams = [{id:'exam', date:'2026-10-04'}];
+  const tasks = [{id:'task', dueDate:'2026-10-04'}];
+  const prefs = notificationPreferences({exams:true, plans:true});
+  const alerts = reminderNotifications(prefs, {exams, tasks}, now);
+  assert.deepEqual(alerts.filter(alert => alert.kind === 'exams').map(alert => new Date(alert.at).getDate()), [27,1,3]);
+  assert.deepEqual(alerts.filter(alert => alert.kind === 'plans').map(alert => new Date(alert.at).getDate()), [27,1,3,4]);
+  const custom = notificationPreferences({...prefs, examsReminderDays:[], plansReminderDays:[3,3,10]});
+  assert.deepEqual(reminderNotifications(custom, {exams, tasks}, now).map(alert => alert.key), ['task:task:3']);
+  assert.equal(reminderNotifications({...custom, plans:false}, {exams, tasks}, now).length, 0);
+  const edited = reminderNotifications(custom, {tasks:[{...tasks[0], dueDate:'2026-10-06'}]}, now);
+  assert.equal(new Date(edited[0].at).getDate(), 3);
 });
 
 function mockDevice() {

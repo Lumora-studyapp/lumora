@@ -20,6 +20,7 @@ struct StudyTimerAttributes: ActivityAttributes {
         var controlsUntil: Double
         let applied: Int
         var token: String? = nil
+        var themeAccent: String? = nil
 
         var title: String {
             if awaitingNext { return "Next round ready" }

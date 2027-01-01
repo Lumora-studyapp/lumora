@@ -6,12 +6,15 @@ export const NOTIFICATION_KINDS = [
   ['timer', 'Study sessions'],
   ['daily', 'Daily study reminder'],
   ['streak', 'Streak reminder'],
-  ['exams', 'Upcoming exams'],
+  ['exams', 'Upcoming assessments'],
   ['plans', 'Planner due dates'],
 ];
 const BASE_ID = 52800;
 export const ownsNotification = id => Number.isInteger(id) && id >= BASE_ID && id < BASE_ID + 60;
-const dayMs = 86_400_000;
+export const PLANNER_REMINDER_DAYS = {
+  exams: [7, 3, 1],
+  plans: [7, 3, 1, 0],
+};
 const validTime = (value, fallback) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
 export function notificationPreferences(value = {}) {
   const input = value || {};
@@ -22,7 +25,14 @@ export function notificationPreferences(value = {}) {
     studyDays: Array.isArray(input.studyDays) ? [...new Set(input.studyDays.filter(d=>Number.isInteger(d)&&d>=0&&d<7))] : [],
     dailyTime: validTime(input.dailyTime, '19:00'),
     streakTime: validTime(input.streakTime, '21:00'),
+    examsReminderDays: plannerReminderDays(input.examsReminderDays, 'exams'),
+    plansReminderDays: plannerReminderDays(input.plansReminderDays, 'plans'),
   };
+}
+
+function plannerReminderDays(value, kind) {
+  const options = PLANNER_REMINDER_DAYS[kind];
+  return Array.isArray(value) ? options.filter(day => value.includes(day)) : [...options];
 }
 
 function alert(id, key, kind, title, body, when) {
@@ -108,19 +118,25 @@ export function reminderNotifications(preferences, {studyDates = [], exams = [],
     for (const item of exams) {
       if (item.completed) continue;
       const time = validTime(typeof item.time === 'string' ? item.time.padStart(5, '0') : '', '');
-      const date = localDateAt(item.date, time || '09:00');
-      if (!date) continue;
-      const at = time ? date.getTime() - dayMs : date.setDate(date.getDate() - 1);
-      if (at > now) planner.push({at, key: 'exam:' + (item.id || item.date + ':' + time), kind: 'exams',
-        title: 'Upcoming assessment', body: 'Open Planner to see what’s coming up.'});
+      if (!localDateAt(item.date, time || '09:00')) continue;
+      for (const days of preferences.examsReminderDays) {
+        const at = localDateAt(shiftStudyDateKey(item.date, -days), time || '09:00')?.getTime();
+        if (at > now) planner.push({at, key: `exam:${item.id || item.date + ':' + time}:${days}`, kind: 'exams',
+          title: days === 1 ? 'Assessment due tomorrow' : `Assessment due in ${days} days`,
+          body: 'Open Planner to see what’s coming up.'});
+      }
     }
   }
   if (preferences.plans) {
     for (const item of tasks) {
       if (item.completed) continue;
-      const at = localDateAt(item.dueDate, '09:00')?.getTime();
-      if (at > now) planner.push({at, key: 'task:' + item.id, kind: 'plans',
-        title: 'Study plan due today', body: 'Open Planner to review your due tasks.'});
+      if (!localDateAt(item.dueDate, '09:00')) continue;
+      for (const days of preferences.plansReminderDays) {
+        const at = localDateAt(shiftStudyDateKey(item.dueDate, -days), '09:00')?.getTime();
+        if (at > now) planner.push({at, key: `task:${item.id}:${days}`, kind: 'plans',
+          title: days === 0 ? 'Task due today' : days === 1 ? 'Task due tomorrow' : `Task due in ${days} days`,
+          body: 'Open Planner to review your due tasks.'});
+      }
     }
   }
   planner.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));

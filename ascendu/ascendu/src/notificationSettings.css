@@ -10,3 +10,35 @@
 }
 .lumora-notification-access,
 .lumora-notification-panel > p { font-size: 13px; line-height: 1.45; }
+.lumora-notification-offsets {
+  min-inline-size: 0;
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+}
+.lumora-notification-offsets legend {
+  margin-bottom: 5px;
+  color: var(--sg-theme-text, #302237);
+  font-size: 13px;
+}
+.lumora-notification-offsets > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lumora-notification-offsets label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 9px;
+  border: 1px solid var(--sg-theme-border, #e6dbe9);
+  border-radius: 12px;
+  background: var(--sg-theme-neutral, #fff);
+  font-size: 13px;
+  cursor: pointer;
+}
+.lumora-notification-offsets input {
+  margin: 0;
+  accent-color: var(--sg-theme-accent-strong, #63317d);
+}
