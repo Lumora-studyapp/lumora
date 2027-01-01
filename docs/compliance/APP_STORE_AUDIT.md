@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 1 January 2027 · App Store Connect subscription draft
+
+Source reference `2c5c287` in [PR #72](https://github.com/Lumora-studyapp/lumora/pull/72). In App Store Connect, the Lumora Premium group contains `lumora_premium_monthly` (one month) and `lumora_premium_yearly` (one year). Both have active price schedules and all countries or regions selected at the product level. Storefront eligibility for the app itself remains open. Both products showed **Prepare for Submission**. RevenueCat's `default` offering maps those Apple IDs to its monthly and annual packages, respectively. [App Store Connect subscription group](https://appstoreconnect.apple.com/apps/6846705735/distribution/subscription-groups/22725198) · [RevenueCat default offering](https://app.revenuecat.com/projects/d0eb532d/product-catalog/offerings/ofrng9e31f6683e)
+
+The group was added to the iOS App Review draft. Apple requires the first auto-renewable subscription to be added with an app version and blocked adding the products on their detail pages. The iOS 1.0 record has no build selected. Builds 25 and 24 appeared in the picker, but their source commits and release flags could not be established from that view. Select the verified production candidate, attach the two products from the version page, and use the release checklist before submitting. Apple approval, localized in-app pricing, trials, purchase and restore, expiration, and real-device ads remain open. The current-policy check also remains open because the Apple Developer guidance returned a proxy HTTP 403. [iOS version record](https://appstoreconnect.apple.com/apps/6846705735/distribution/ios/version/inflight) · [Apple submission guidance](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase)
+
 ### 1 January 2027 · Ads and subscription activation
 
 Source baseline `d9207a6`. Codemagic native builds now send authenticated monetization requests to the Lumora team Vercel backend at `lumora-one.vercel.app`. The previous default host, `lumora-omega-brown.vercel.app`, belongs to a different Vercel project with no project-level AdMob or RevenueCat settings. The team project had the matching iOS rewarded unit and billing configuration, with both production switches off. The Vercel production switches are now on. Deployment `dpl_2NMbqM8WURkaXmY46bcoNGnr6tuE` is Ready at the team endpoint. The live endpoint returned the expected POST-only response, and `/app-ads.txt` returned the configured publisher record.
