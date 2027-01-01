@@ -1,5 +1,5 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { publicOrigin } from './publicOrigin.js';
+import { nativeAccountOrigin } from './publicOrigin.js';
 
 export async function accountRequest(user, action, data = {}, endpoint = 'account') {
   if (!user) throw new Error('Sign in to continue.');
@@ -10,8 +10,8 @@ export async function accountRequest(user, action, data = {}, endpoint = 'accoun
   let result;
   let status;
   if (Capacitor.isNativePlatform()) {
-    // Bundled pages run on capacitor://localhost. Only send ID tokens to our account API.
-    const origin = publicOrigin(true);
+    // Bundled pages run on capacitor://localhost. Use the configured Lumora API for this endpoint.
+    const origin = nativeAccountOrigin(endpoint);
     if (!origin) throw new Error('This app build has an invalid Lumora service address.');
     const response = await CapacitorHttp.post({
       url: origin + '/api/' + endpoint,

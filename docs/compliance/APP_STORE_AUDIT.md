@@ -8,6 +8,16 @@
 
 ## Sources and scope
 
+### 1 January 2027 · Ads and subscription activation
+
+Source baseline `d9207a6`. Codemagic native builds now send authenticated monetization requests to the Lumora team Vercel backend at `lumora-one.vercel.app`. The previous default host, `lumora-omega-brown.vercel.app`, belongs to a different Vercel project with no project-level AdMob or RevenueCat settings. The team project had the matching iOS rewarded unit and billing configuration, with both production switches off. The Vercel production switches are now on. Deployment `dpl_2NMbqM8WURkaXmY46bcoNGnr6tuE` is Ready at the team endpoint. The live endpoint returned the expected POST-only response, and `/app-ads.txt` returned the configured publisher record.
+
+The signed iPhone beta targets TestFlight testers with Apple sandbox purchases and Google demo ads. The App Store candidate targets the existing general-audience release with production AdMob and in-app purchases. Both target `com.lumorastudy.app`. Native debug previews use Test Store and demo ads. The Firebase ID token, age-band lookup, linked account entitlement, and reward claim requests use the team backend for monetization. Age, Premium, consent, reward verification, retention, and deletion controls follow the existing inventory. The 243-test suite, Codemagic syntax, release configuration and both iOS web bundles passed local checks with synthetic Firebase configuration.
+
+Signed build number, archive, storefronts, present App Store Connect product states, actual prices, transactions and AdMob delivery remain open. The latest available catalog evidence is the 31 December RevenueCat screenshot reporting Missing Metadata for both Apple products. Record Apple’s current product states and verify eligibility, trial pricing, purchase, restore, cancellation, expiration, consent, dismissal and server-verified rewards on the signed build. Reconcile the Xcode privacy report, privacy disclosures and App Review demo steps with that build before submission.
+
+Apple’s live review guidelines, submission requirements, subscription guidance and user privacy guidance returned proxy HTTP 403 on 1 January 2027. The existing audit remains the policy baseline. The referenced project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Subscriptions](https://developer.apple.com/app-store/subscriptions/) · [User privacy](https://developer.apple.com/app-store/user-privacy-and-data-use/)
+
 ### 31 December 2026 · Onboarding, community loading and advertising diagnostics
 
 Source baseline `9968412` on main. Onboarding uses a single coordinated page entrance. The community access check shows indeterminate progress and keeps its existing authorization gate. Group rankings reuse recent results for the selected group and period and prefetch the nearby periods in memory. No new SDK, data collection, audience, storefront or release flag was introduced.

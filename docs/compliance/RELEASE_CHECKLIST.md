@@ -30,6 +30,8 @@ Use a copy for each submission. Record the reviewed commit, App Store Connect bu
 
 ## 4. Purchases and ads
 
+- [ ] Install a signed archive with `VITE_LUMORA_MONETIZATION_URL=https://lumora-one.vercel.app`. Verify an eligible synthetic account receives entitlement status from the team Vercel deployment and that its rewarded claims reach the AdMob callback on the same backend. Record the archive and deployment used.
+
 - [ ] In App Store Connect confirm Paid Apps Agreement, tax and banking, bundle linkage, product availability, localization, review screenshots, shared subscription-group configuration, introductory offers, prices and territories. Attach relevant IAPs to the submission.
 - [ ] On the signed app, test monthly/annual offers using the final configuration with Apple’s test purchases. Verify correct subscription title, period, full billed price, trial conversion, cancellation and legal links. Test eligible, ineligible, expired and active accounts, purchase cancellation, restore, renewal, refund/revocation and account switching. [Apple subscription guidance](https://developer.apple.com/app-store/subscriptions/)
 - [ ] Confirm consent and eligibility for ads on a real iPhone. Exercise UMP regions, ATT states, age unknown or under 13, ages 13–17 and 18+, Free and Premium, dismiss/failure, user reporting for inappropriate ads, allowed placements and restored study flow. Test rewarded coins with a registered test device and verify server-side exactly-once credit. Inspect actual data sent and update tracking disclosures if needed. [Apple user privacy](https://developer.apple.com/app-store/user-privacy-and-data-use/)
