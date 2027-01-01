@@ -9013,7 +9013,8 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
 function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
   const [groups,setGroups]=useState([]);
   const [activeId,setActiveId]=useState("");
-  const [board,setBoard]=useState(null);
+  const [boards,setBoards]=useState(()=>new Map());
+  const pendingBoards=useRef(new Map());
   const [view,setView]=useState("weekly");
   const [weekOffset,setWeekOffset]=useState(1);
   const [name,setName]=useState("");
@@ -9034,8 +9035,10 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   const active=groups.find(group=>group.id===activeId);
   const week=weekKeyForOffset(view==="past"?weekOffset:0);
   const groupId=active?.id;
-  const boardKey=JSON.stringify([groupId,active?.members,view,week.key,currentWeekKey,boardRetry]);
-  const result=board?.key===boardKey?board.result:null;
+  const boardScope=JSON.stringify([currentUser,groupId,active?.members,currentWeekKey,boardRetry]);
+  const periodKey=(period,key)=>JSON.stringify([boardScope,period,period==="allTime"?"":key]);
+  const boardKey=periodKey(view,week.key);
+  const result=boards.get(boardKey)?.result??null;
   const atFreeLimit=!premiumActive&&premiumKnown&&groups.some(group=>group.owner===currentUser);
 
   const refresh=useCallback(async preferred=>{
@@ -9055,9 +9058,28 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   useEffect(()=>{
     if(!visible||!groupId)return;
     let live=true;
-    setBoard(null);
-    fbLoadGroupBoard({id:groupId},view,week.key).then(response=>{
-      if(live)setBoard({key:boardKey,result:response});
+    function load(period,key,prefetch=false){
+      const cacheKey=periodKey(period,key);
+      const cached=boards.get(cacheKey);
+      if(cached?.result.ok&&Date.now()-cached.loadedAt<60_000)return Promise.resolve();
+      let request=pendingBoards.current.get(cacheKey);
+      if(!request){
+        request=fbLoadGroupBoard({id:groupId},period,key).finally(()=>pendingBoards.current.delete(cacheKey));
+        pendingBoards.current.set(cacheKey,request);
+      }
+      return request.then(response=>{
+        if(!live||(!response.ok&&(prefetch||cached?.result.ok)))return;
+        setBoards(previous=>new Map([...previous].filter(([key])=>key!==cacheKey).slice(-11)
+          .concat([[cacheKey,{result:response,loadedAt:Date.now()}]])));
+      });
+    }
+    void load(view,week.key).then(()=>{
+      if(!live)return;
+      const current=weekKeyForOffset(0).key;
+      const previous=weekKeyForOffset(1).key;
+      for(const [period,key] of [["weekly",current],["allTime",current],["past",previous]]){
+        if(periodKey(period,key)!==boardKey)void load(period,key,true);
+      }
     });
     return()=>{live=false;};
   },[groupId,boardKey,view,week.key,visible]);
@@ -9536,7 +9558,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const studyBusyRef=useRef(false);
   studyBusyRef.current=running||paused||loading;
   const verifiedMonetizationIdentity=()=>authReady&&user&&verifiedStudy.current?.uid===auth.currentUser?.uid&&verifiedStudy.current?.username===user?auth.currentUser:null;
-  const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,subscriptionsOpen:showPremium||onboardingStep===20,onboarding:!!onboardingStep,
+  const monetization=useMonetization({identity:verifiedMonetizationIdentity(),getIdentity:verifiedMonetizationIdentity,subscriptionsOpen:showPremium||onboardingStep===20,rewardsOpen:showCoinRewards,onboarding:!!onboardingStep,
     canPresent:()=>!studyBusyRef.current&&!finishingSessionRef.current,
     canPresentInterstitial:()=>!onboardingStep&&tab==="timer"&&!showPremium&&!showCoinRewards&&!showMenu&&!showSessions,
     onRewardBalance:(balance,uid)=>{if(verifiedMonetizationIdentity()?.uid===uid){setCoins(balance);lsSet(LS_COINS,balance);}}});
