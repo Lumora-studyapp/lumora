@@ -529,10 +529,10 @@ export function Journey({ defaults, replay, uid, initial, still, onExit, onSignI
     commit: (next) => set((old) => ({ ...old, step: next, back: next < old.step })),
     animateExit: (next) => {
       if (motion.current.still || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const direction = next < motion.current.step ? 10 : -10;
+      const direction = next < motion.current.step ? 8 : -8;
       return page.current?.animate?.(
         [{}, { opacity: 0, transform: `translateX(${direction}px)` }],
-        { delay: next > motion.current.step ? 210 : 0, duration: 190, easing: 'ease-in', fill: 'forwards' },
+        { delay: next > motion.current.step ? 115 : 0, duration: 220, easing: 'cubic-bezier(.4, 0, .65, 1)', fill: 'forwards' },
       );
     },
   }));
