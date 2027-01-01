@@ -9,6 +9,8 @@ struct StudyTimerWidgetBundle: WidgetBundle {
 }
 
 struct StudyTimerWidget: Widget {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: StudyTimerAttributes.self) { context in
             ringLayout(context, ringSize: 78)
@@ -99,10 +101,31 @@ struct StudyTimerWidget: Widget {
             VStack(alignment: .leading, spacing: 4) {
                 Text(context.state.subject).font(.headline).lineLimit(1)
                 status(context).lineLimit(2)
+                encouragement(context)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             controls(context).fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    @ViewBuilder
+    private func encouragement(_ context: ActivityViewContext<StudyTimerAttributes>) -> some View {
+        let state = context.state
+        if state.phase == "Focus", !context.isStale, !state.awaitingNext {
+            if !state.paused, let start = state.timerStart {
+                TimelineView(.periodic(from: start, by: 300)) { tick in
+                    encouragementText(elapsed: tick.date.timeIntervalSince(start))
+                }
+            } else {
+                encouragementText(elapsed: state.elapsedMs / 1_000)
+            }
+        }
+    }
+
+    private func encouragementText(elapsed: TimeInterval) -> some View {
+        let messages = ["Keep it up!", "One step at a time.", "You’re making progress."]
+        let index = Int(max(0, elapsed) / 300) % messages.count
+        return Text(messages[index]).font(.caption2).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
     }
 
     @ViewBuilder
@@ -148,25 +171,37 @@ struct StudyTimerWidget: Widget {
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.white.opacity(0.84))
+    }
+
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.caption.weight(.bold))
+            .lineLimit(1)
+            .foregroundStyle(Color(red: 0.09, green: 0.08, blue: 0.13))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(.white, in: Capsule())
+            .contentShape(Capsule())
     }
 
     @ViewBuilder
     private func controls(_ context: ActivityViewContext<StudyTimerAttributes>) -> some View {
         let state = context.state
+        let now = Date().timeIntervalSince1970 * 1_000
         if #available(iOS 17.0, *), let token = state.token, !state.awaitingNext,
-           !context.isStale || (state.mode == "countdown" && Date().timeIntervalSince1970 * 1_000 < state.expiresAt) {
+           now < state.expiresAt, state.paused || now < state.controlsUntil,
+           !context.isStale || state.mode == "countdown" {
             let button = Button(intent: StudyTimerIntent(sessionId: state.sessionId, token: token, resume: state.paused)) {
-                Label(state.paused ? "Resume" : "Pause", systemImage: state.paused ? "play.fill" : "pause.fill")
-                    .font(.caption.weight(.semibold))
+                actionLabel(state.paused ? "Resume" : "Pause", symbol: state.paused ? "play.fill" : "pause.fill")
             }
-            if #available(iOS 26.0, *) {
-                button.buttonStyle(.glass).tint(palette(state).accent)
+            if #available(iOS 26.0, *), !reduceTransparency {
+                button.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
             } else {
-                button.buttonStyle(.bordered).tint(palette(state).accent)
+                button.buttonStyle(.plain)
             }
         } else if let url = openURL(state) {
-            Link("Open Lumora", destination: url).font(.caption.weight(.semibold)).foregroundStyle(palette(state).accent)
+            Link(destination: url) { actionLabel("Open Lumora", symbol: "arrow.up.right") }
         }
     }
 }
