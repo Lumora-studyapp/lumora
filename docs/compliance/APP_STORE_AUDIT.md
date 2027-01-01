@@ -8,6 +8,14 @@
 
 ## Sources and scope
 
+### 31 December 2026 · Onboarding, community loading and advertising diagnostics
+
+Source baseline `9968412` on main. Onboarding uses a single coordinated page entrance. The community access check shows indeterminate progress and keeps its existing authorization gate. Group rankings reuse recent results for the selected group and period and prefetch the nearby periods in memory. No new SDK, data collection, audience, storefront or release flag was introduced.
+
+Vercel production configuration lists `LUMORA_ENABLE_PRODUCTION_ADS=false` and `LUMORA_ALLOW_TEST_MONETIZATION=true`. The latter enables the signed beta’s Google demo ad path for eligible accounts. The signed iPhone presentation, AdMob consent and production reward callback remain open for verification. Interstitial requests retain the session and account checks and stop when the learner resumes interacting. Production ad activation remains subject to the signed-device release checks.
+
+Apple's current review and submission pages and Google’s iOS advertising privacy page were inaccessible through the environment proxy on 31 December 2026. The existing audit remains the baseline. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Google iOS privacy](https://developers.google.com/admob/ios/privacy)
+
 ### 31 December 2026 · Weekly Rewards and onboarding design preview
 
 Local design preview based on `d97fc07` on main. The iOS leaderboard displays the first-place reward and participation progress in the collapsed card. The preview uses Lumora’s existing reward categories, amounts and eligibility logic. Onboarding applies one entrance animation to the heading, controls and content while the progress bar stays in place. The existing release audience, storefronts and flags apply. No signed build was produced for design review.

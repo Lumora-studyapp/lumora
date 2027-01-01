@@ -126,12 +126,13 @@ button.lm-signin {
   align-items: center;
   width: 100%;
   min-height: 0;
-  animation: lm-journey-arrive 400ms cubic-bezier(.22, .7, .28, 1) backwards;
+  animation: lm-journey-arrive 360ms cubic-bezier(.2, .65, .3, 1) backwards;
 }
-.lm-journey-page[data-back='true'] { --lm-journey-offset: -10px; }
-.lm-journey-page > .lm-step { animation: none; }
+.lm-journey-page[data-back='true'] { --lm-journey-offset: -8px; }
+.lm-journey-page > .lm-step,
+.lm-journey-page .lm-options button { animation: none; }
 @keyframes lm-journey-arrive {
-  from { opacity: 0; transform: translateX(var(--lm-journey-offset, 10px)); }
+  from { opacity: 0; transform: translateX(var(--lm-journey-offset, 8px)); }
   to { opacity: 1; transform: translateX(0); }
 }
 .lm-step > * {
