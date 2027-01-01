@@ -26,7 +26,7 @@ function updatePendingRewards(uid, claims) {
 const eligibleForAds = (status, customerInfo) => Boolean(status?.adsEnabled && adAgeOptions(status.ageBand) &&
   status.premium?.active === false && !customerHasPremium(customerInfo));
 
-export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, onboarding, subscriptionsOpen}) {
+export function useMonetization({identity, getIdentity, canPresent, canPresentInterstitial, onRewardBalance, onboarding, subscriptionsOpen, rewardsOpen}) {
   const uid = identity?.uid || null;
   const [state,setState] = useState(() => empty(uid));
   const refs = useRef({});
@@ -34,7 +34,7 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   const stateRef = useRef(state);
   stateRef.current = state;
   const working = useRef(false);
-  const statusRevision = useRef(0);
+  const pendingStatus = useRef(null);
   const pendingConversion = useRef(null);
   const active = owner => Boolean(owner && refs.current.identity?.uid === owner && refs.current.getIdentity()?.uid === owner);
   const safeSet = (owner, patch) => {
@@ -45,9 +45,14 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
 
   async function verifyStatus(owner, config) {
     if (!active(owner)) return null;
-    const revision = ++statusRevision.current;
-    const result = await request(refs.current.identity, config, 'status').catch(() => null);
-    if (!active(owner) || revision !== statusRevision.current) return null;
+    let pending = pendingStatus.current;
+    if (pending?.owner !== owner || pending.config !== config) {
+      pending = {owner, config, promise: request(refs.current.identity, config, 'status').catch(() => null)};
+      pendingStatus.current = pending;
+    }
+    const result = await pending.promise;
+    if (pendingStatus.current === pending) pendingStatus.current = null;
+    if (!active(owner) || stateRef.current.config && stateRef.current.config !== config) return null;
     if (result?.premium?.active && pendingConversion.current === owner) {
       pendingConversion.current = null;
       track('converted');
@@ -166,6 +171,16 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
     void Promise.allSettled([verifyStatus(uid,config),refreshNative(uid,config,true)]);
   }, [subscriptionsOpen, uid]);
 
+  async function refreshAdAvailability() {
+    const {uid:owner, config} = stateRef.current;
+    if (!config?.ads || !active(owner)) return;
+    await verifyStatus(owner, config);
+  }
+
+  useEffect(() => {
+    if (rewardsOpen) void refreshAdAvailability();
+  }, [rewardsOpen, uid]);
+
   async function storeAction(action, displayedPlan) {
     const config = stateRef.current.uid === uid ? stateRef.current.config : null;
     if (!config?.apiKey || working.current || !active(uid) || !canShow(uid) || adsBusy()) return;
@@ -275,15 +290,21 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   async function sessionDismissed(sessionId, focusSeconds) {
     const {config, server, customerInfo} = stateRef.current;
     if (!active(uid) || !config?.ads || !eligibleForAds(server, customerInfo)) return;
-    if (!reserveInterstitial(localStorage, uid, config.backendMode, sessionId, focusSeconds)) return;
     if (!canShowInterstitial(uid) || working.current || adsBusy()) return;
-    const deadline=Date.now()+4000;
+    if (!reserveInterstitial(localStorage, uid, config.backendMode, sessionId, focusSeconds)) return;
+    const deadline=Date.now()+12_000;
+    const interaction = new AbortController();
+    let continued = false;
+    const cancel = () => { if (!adPresentationBlocking()) continued = true; };
+    window.addEventListener('pointerdown', cancel, {signal:interaction.signal, capture:true});
+    window.addEventListener('keydown', cancel, {signal:interaction.signal, capture:true});
     try {
-      await presentAd(config,'interstitial',() => Date.now()<deadline && canShowInterstitial(uid),undefined,async () => {
+      await presentAd(config,'interstitial',() => !continued && Date.now()<deadline && canShowInterstitial(uid),undefined,async () => {
         const latest = await verifyStatus(uid,config);
         return latest?.ageBand === server.ageBand && eligibleForAds(latest, stateRef.current.customerInfo);
       }, server.ageBand);
     } catch { /* A missed ad does not delay the completed session or carry over. */ }
+    finally { interaction.abort(); }
   }
 
   async function privacyOptions() {
@@ -296,7 +317,14 @@ export function useMonetization({identity, getIdentity, canPresent, canPresentIn
   }
 
   const view = state.uid === uid ? state : empty(uid);
-  return {...view, premium:view.server?.premium?.active === true, premiumKnown:Boolean(view.server?.premium),
+  const adUnavailable = view.loading ? 'Checking reward availability…'
+    : view.server?.premium?.active || customerHasPremium(view.customerInfo) ? 'Your Premium account is ad-free.'
+    : !view.config?.ads ? 'Reward videos are disabled in this app build.'
+    : !view.server ? 'Could not check reward availability. Try again.'
+    : !view.server.adsEnabled ? 'Reward videos are currently disabled on the service.'
+    : !adAgeOptions(view.server.ageBand) ? 'Reward videos require a verified eligible age.'
+    : 'Could not verify subscription status. Try again.';
+  return {...view, adUnavailable, refreshAdAvailability, premium:view.server?.premium?.active === true, premiumKnown:Boolean(view.server?.premium),
     nativeStore:Boolean(view.config?.apiKey), testing:view.config?.backendMode === 'test', bonusCoins:BONUS_COINS,
     purchasesAvailable:Boolean(view.config?.apiKey && (view.config.mode === 'test' || (view.config.mode === 'sandbox' && view.server?.purchasesEnabled && view.server.premium) ||
       (view.config.mode === 'production' && view.config.productionPurchases && view.server?.purchasesEnabled && view.server.premium))),
