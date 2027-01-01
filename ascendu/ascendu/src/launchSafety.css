@@ -234,3 +234,18 @@
 .launch-user-safety :is(button,select):focus-visible { outline: 2px solid var(--lm-safety-accent); outline-offset: 2px; }
 .lm-safety-message, .lm-safety-block p { margin: 0; font-size: .875rem; line-height: 1.45; }
 .lm-safety-message[role="alert"] { color: var(--lm-danger, #8c2549); }
+
+.lm-community-progress {
+  display: grid;
+  gap: .65rem;
+  padding: 1rem;
+  border: 1px solid var(--lm-border);
+  border-radius: var(--lm-radius);
+  background: var(--lm-panel);
+  color: var(--lm-text);
+}
+.lm-community-progress progress {
+  width: 100%;
+  height: .55rem;
+  accent-color: var(--lm-accent-text);
+}
