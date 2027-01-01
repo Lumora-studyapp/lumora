@@ -81,7 +81,7 @@ export function ipaEntries(entries) {
   return {app, extension};
 }
 
-function checkIPA(file, names) {
+function checkIPA(file, names, expectedBuild) {
   const entries = execFileSync("/usr/bin/zipinfo", ["-1", file], {encoding:"utf8"}).trimEnd().split("\n");
   const paths = ipaEntries(entries);
   const temp = mkdtempSync(join(tmpdir(), "lumora-signing-"));
@@ -95,6 +95,12 @@ function checkIPA(file, names) {
     };
     const app = pathsIn(paths.app, "app");
     const extension = pathsIn(paths.extension, "extension");
+    if (expectedBuild) {
+      for (const [label, target] of [["App", app], ["Live Activity", extension]]) {
+        const actual = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleVersion", target.info], {encoding:"utf8"}).trim();
+        assert.equal(actual, expectedBuild, `${label} CFBundleVersion in the exported IPA`);
+      }
+    }
     checkSigningPair(decodeProfile(app.profile), decodeProfile(extension.profile), names);
     execFileSync(process.execPath, ["scripts/check-native-ids.mjs", app.info, extension.info, "--require-google"], {stdio:"inherit"});
   } finally {
@@ -103,7 +109,7 @@ function checkIPA(file, names) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [mode, file, exportOptions] = process.argv.slice(2);
+  const [mode, file, exportOptions, expectedBuild] = process.argv.slice(2);
   if (mode === "prepare" && file) {
     const appName = process.env.LUMORA_IOS_PROVISIONING_PROFILE;
     const extensionName = process.env.LUMORA_LIVE_ACTIVITY_PROVISIONING_PROFILE;
@@ -121,7 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.log(teamID);
   } else if (mode === "verify-ipa" && file && exportOptions) {
     const {provisioningProfiles} = plist.parse(readFileSync(exportOptions, "utf8"));
-    checkIPA(resolve(file), {app:provisioningProfiles[ids.ios], extension:provisioningProfiles[ids.iosLiveActivity]});
+    checkIPA(resolve(file), {app:provisioningProfiles[ids.ios], extension:provisioningProfiles[ids.iosLiveActivity]}, expectedBuild);
     console.log("Verified the signed app and Live Activity profiles in the IPA.");
   } else {
     throw new Error("Use check-ios-signing.mjs prepare <export options plist> or verify-ipa <IPA> <export options plist>.");

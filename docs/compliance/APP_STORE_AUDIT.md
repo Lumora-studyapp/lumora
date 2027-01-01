@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 1 January 2027 · TestFlight upload build number
+
+Codemagic’s signed beta run for `54bd316` completed archiving and signing. The supplied publishing log shows that Apple rejected the IPA because its bundle version was not higher than the previously uploaded build 52. The beta and App Store candidate now assign their shared Codemagic project counter plus 52 to both iOS targets. If another uploader moves beyond this numbering range, raise `LUMORA_IOS_BUILD_OFFSET` for both workflows. Keep Apple uploads in build-number order when running multiple jobs. The archive script checks both exported bundle versions before publishing.
+
+The signed build number and Apple acceptance of the new IPA remain open. This change affects release numbering only. Apple’s live review, submission, and build-upload guidance returned proxy HTTP 403 on 1 January 2027. The existing audit remains the policy baseline and the current-policy check stays open. The project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [Upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)
+
 ### 1 January 2027 · Live Activity controls and sound previews
 
 Source baseline `71cda10`. The theme-matched Progress Ring keeps a high-contrast labeled Pause or Resume control, with Open Lumora when the timer cannot accept commands. Three local encouragement messages rotate through elapsed focus time. App Intents are still checked against the active session, token and expiration. The iOS sound sheet plays its existing bundled recordings and synthesized cues through a local native audio player. Other platforms continue to use the app audio engine and wait for Web Audio to resume before previewing a synthesized cue. The preview uses the selected tone and the existing effect volume. No customer audio, new account data, SDK dependency, or release switch was introduced.
