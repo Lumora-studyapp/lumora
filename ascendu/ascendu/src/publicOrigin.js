@@ -8,3 +8,8 @@ export function publicOrigin(native, configured = import.meta.env?.VITE_LUMORA_P
   } catch { /* Reject invalid configured origins. */ }
   return '';
 }
+
+export function nativeAccountOrigin(endpoint, monetization = import.meta.env?.VITE_LUMORA_MONETIZATION_URL) {
+  if (endpoint === 'monetization' && monetization?.trim()) return publicOrigin(true, monetization);
+  return publicOrigin(true);
+}

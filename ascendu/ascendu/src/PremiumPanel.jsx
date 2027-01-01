@@ -52,14 +52,6 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
   const trial = activePlan?.offers?.[0]?.free ? activePlan.offers[0] : null;
   const web = billing.config?.platform === 'web';
   const ios = billing.config?.platform === 'ios';
-  let storeSettings = ios ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions?package=com.lumora.app';
-  if (billing.customerInfo?.managementURL) {
-    try {
-      const supplied = new URL(billing.customerInfo.managementURL);
-      if (supplied.protocol === 'https:' && ['apps.apple.com','buy.itunes.apple.com','play.google.com'].includes(supplied.hostname)) storeSettings = supplied.href;
-    } catch { /* Use the platform subscription settings link. */ }
-  }
-
   const expiry = billing.server?.premium?.expiresAt;
   const loadingPlans = billing.loading && !plans.length && (!billing.config || billing.nativeStore);
   const verifying = !billing.premium && customerHasPremium(billing.customerInfo);
@@ -206,7 +198,6 @@ export default function PremiumPanel({billing,onClose,canGoBack=false,onboarding
         {(billing.nativeStore||(!onboarding&&billing.adsPrivacyAvailable))&&<div className="lumora-premium-links">
           {billing.nativeStore&&<button type="button" disabled={busy} onClick={()=>run('restore',billing.restore)}>Restore purchases</button>}
           {billing.nativeStore&&!billing.premium&&!onboarding&&<button type="button" disabled={busy} onClick={()=>run('manage',billing.manage)}>Manage subscription</button>}
-          {billing.nativeStore&&billing.config.mode!=='test'&&<a className="lumora-premium-text" target="_blank" rel="noreferrer" href={storeSettings}>Store subscription settings</a>}
           {!onboarding&&billing.adsPrivacyAvailable&&<AdPrivacyButton billing={billing} disabled={busy}/>}
         </div>}
         <nav className="lumora-premium-legal" aria-label="Subscription policies"><PrivacyPolicyLink/><a href={ios?'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/':'https://play.google.com/intl/en_US/about/play-terms/'} target="_blank" rel="noreferrer">Terms of use</a></nav>

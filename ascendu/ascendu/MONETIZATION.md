@@ -47,6 +47,8 @@ After StoreKit reports a canceled purchase, iOS may show the optional follow-up 
 
 ## AdMob information required
 
+Codemagic builds use `VITE_LUMORA_MONETIZATION_URL=https://lumora-one.vercel.app` for native monetization requests. This is the Lumora team Vercel project that holds the RevenueCat server configuration and receives AdMob verification callbacks. Set the production ads and payments flags in that project and redeploy after changing them. The signed TestFlight workflow uses the same API with sandbox billing and Google demo ad units. A native build must be rebuilt to pick up an API origin change.
+
 | Identifier | Meaning |
 | --- | --- |
 | iOS AdMob app ID | `ca-app-pub-6557740185513583~1936750119` for `com.lumorastudy.app` |

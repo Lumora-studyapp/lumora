@@ -78,7 +78,7 @@ export function purchaseWasCancelled(error, codes) {
 
 export function storePlanError(error, codes, platform) {
   if (error?.code === 'LUMORA_IOS_PRODUCTS_MISSING') {
-    return 'Apple hasn’t made Lumora’s subscription plans available in this store yet.';
+    return 'Apple’s store didn’t return Lumora’s subscription plans. Please try again later.';
   }
   if (error?.code === 'LUMORA_IOS_PRODUCT_DETAILS') {
     return 'Apple returned subscription plans without a supported renewal period or price.';
