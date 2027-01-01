@@ -1,4 +1,5 @@
 import { useAnalytics } from './AnalyticsConsent.jsx'
+import { Capacitor } from '@capacitor/core'
 import { report } from './analytics.js'
 import './emoji-font.css'
 import './mobile-layout.css'
@@ -94,6 +95,8 @@ class StartupBoundary extends React.Component {
   componentDidMount() { if (!this.state.failed) window.lumoraStartupReady(); }
   render() { return this.state.failed ? null : this.props.children; }
 }
+
+if (Capacitor.getPlatform() === 'ios') document.documentElement.classList.add('lumora-native-ios')
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

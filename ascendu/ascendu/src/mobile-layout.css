@@ -686,3 +686,14 @@ button.lumora-dialog-close {
 
 .lumora-session-keep:active { background: #50377f; }
 .lumora-session-discard:active { background: #f6f3f7; }
+.lumora-native-ios body {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.lumora-native-ios :is(input, textarea, [contenteditable]:not([contenteditable="false"]), .lm-board-code code) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}

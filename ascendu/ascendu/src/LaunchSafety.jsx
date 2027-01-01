@@ -203,7 +203,7 @@ export function CommunityAccess({ children, visible }) {
   </div>;
 }
 
-export function UserSafety({ username, groupId, source, onBlock }) {
+export function UserSafety({ username, groupId, source, onBlock, showBlock = true }) {
   const [mode, setMode] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -269,7 +269,7 @@ export function UserSafety({ username, groupId, source, onBlock }) {
       </div>
     </form> : <div className="lm-safety-actions">
       <button ref={reportButton} type="button" onClick={() => begin("report")} aria-label={`Report ${username}`}>Report</button>
-      <button ref={blockButton} type="button" onClick={() => begin("block")} aria-label={`Block ${username}`}>Block</button>
+      {showBlock && <button ref={blockButton} type="button" onClick={() => begin("block")} aria-label={`Block ${username}`}>Block</button>}
     </div>}
     {status && <p className="lm-safety-message" role={status.error ? "alert" : "status"}>{status.message}</p>}
   </div>;

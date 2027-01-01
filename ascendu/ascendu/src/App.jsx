@@ -9002,8 +9002,9 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
       </div>}
       {dialog.type==="friend"&&<button type="button" className="lm-board-action is-danger" disabled={busy} onClick={async()=>{
         if(await run(()=>fbRemoveFriend(currentUser,dialog.friend),"Friend removed."))setDialog(null);
-      }}>Remove friend</button>}
+      }}>Unfriend</button>}
       {dialog.type!=="add"&&<UserSafety username={dialog.request?.username||dialog.friend.username}
+        showBlock={dialog.type!=="friend"}
         onBlock={()=>{setStatus("User blocked.");setDialog(null);}}/>}
       {status&&<p role="status">{status}</p>}
     </BoardDialog>}
