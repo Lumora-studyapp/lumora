@@ -44,6 +44,7 @@ import NotificationSettings from "./NotificationSettings.jsx";
 import {NativeApp,nativeNotificationsAvailable} from "./nativeNotifications.js";
 import {useStudyNotifications} from "./useStudyNotifications.js";
 import {emailCredentialError} from "./emailCredentialError.js";
+import {Capacitor} from "@capacitor/core";
 import {applyStudyTimerCommands,makeStudyTimerState,onStudyTimerAction,onStudyTimerOpen,
   readStudyTimerCommands,scopeStudyTimer,syncStudyTimer} from "./studyTimerActivity.js";
 import FeedbackPanel,{AdminFeedbackSection} from "./FeedbackPanel.jsx";
@@ -7916,6 +7917,7 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
           const isSelected=task.id===selectedTaskId&&!task.completed;
           const completing=collapsing.has(task.id);
           const overdue=!task.completed&&!!task.dueDate&&task.dueDate<todayTaskKey;
+          const dueDays=task.dueDate&&!task.completed ? assessmentDayNumber(task.dueDate)-assessmentDayNumber(todayTaskKey) : null;
           const isEditing=editing===task.id;
           return <div key={task.id} data-task-id={task.id} className="lm-task-removal" data-collapsed={completing}
             inert={completing?"":undefined} aria-hidden={completing||undefined}>
@@ -7956,7 +7958,10 @@ function ChecklistCard({tasks,loading,error,subjects,selectedTaskId,onSelect,onC
                 <div className="sg-task-title" data-complete={completing||task.completed}>{task.title}</div>
                 {(subject||task.dueDate||task.recurrence)&&<div style={taskStyles.meta}>
                   {subject&&<span style={{...taskStyles.subjectLabel,color:subject.color,background:`${subject.color}14`}}>{subject.label}</span>}
-                  {task.dueDate&&<span style={taskStyles.dueLabel}>▣ Due {formatAssessmentDate(task.dueDate,true)}</span>}
+                  {task.dueDate&&<time dateTime={task.dueDate} title={formatAssessmentDate(task.dueDate)} style={taskStyles.dueLabel}>
+                    {dueDays===null||!Number.isFinite(dueDays) ? `Due ${formatAssessmentDate(task.dueDate,true)}`
+                      : dueDays<0 ? "Overdue" : dueDays===0 ? "Due today" : dueDays===1 ? "Tomorrow" : `In ${dueDays} days`}
+                  </time>}
                   {task.recurrence&&<span style={taskStyles.recurringLabel}>↻ {taskRecurrenceLabel(task.recurrence)}</span>}
                 </div>}
               </>}
@@ -8095,7 +8100,7 @@ function AssessmentRow({ item, dayCount, onEdit }) {
       </div>
       <div style={eb.rowWhen}>
         <span style={eb.rowDate}>{formatAssessmentDate(item.date)}{item.time?` · ${item.time}`:""}</span>
-        <span style={{...eb.rowDays,color:item.days>=0?urgency:"#929C95"}}>{assessmentDaysLabel(item.days)}</span>
+        <span style={{...eb.rowDays,color:item.days>=0?urgency:"#929C95"}}>{item.days>1?`In ${item.days} days`:assessmentDaysLabel(item.days)}</span>
       </div>
       <button type="button" style={eb.rowEdit} onClick={()=>onEdit(item.sourceIndex)}
         aria-label={`Edit ${item.name}`} title="Edit assessment">✎</button>
@@ -11549,16 +11554,18 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     onOpen:kind=>setTab(kind==="exams"||kind==="plans" ? "planner" : "timer"),
   });
   const liveTimerEnabled=notifications.preferences.liveTimer;
+  const liveTimerAccent=getBackgroundAppearance(activeBackground,theme).uiAccent;
   const publishTimer=useCallback(async ()=>{
     if(!notificationReady||nativeRecoveryPending.current||nativeEndPending.current||otherTabActive||shortEndRequested)return;
     if(!nativeNotificationsAvailable)return;
     const state=makeStudyTimerState(running ? activeSnapshot({paused:!startTimeRef.current}) : null,subjectObj?.label);
     if(running&&!state){await pullNativeClock(true);return;}
+    if(state&&Capacitor.getPlatform()==="ios")state.themeAccent=liveTimerAccent;
     const commands=await syncStudyTimer(notificationUid,state,liveTimerEnabled);
     if(auth.currentUser?.uid===notificationUid&&state?.sessionId===sessionIdRef.current){
       await applyCurrentTimerCommands(commands);
     }
-  },[notificationReady,notificationUid,running,activeSnapshot,subjectObj?.label,liveTimerEnabled,
+  },[notificationReady,notificationUid,running,activeSnapshot,subjectObj?.label,liveTimerEnabled,liveTimerAccent,
     otherTabActive,shortEndRequested,applyCurrentTimerCommands,pullNativeClock,pomodoro.phase,pomodoro.round,pomodoro.awaitingNext,nativeClockRevision]);
 
   useEffect(()=>{

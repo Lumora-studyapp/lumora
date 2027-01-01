@@ -8,6 +8,12 @@
 
 ## Sources and scope
 
+### 1 January 2027 · Planner reminders and themed Live Activity
+
+Source baseline `a3cf8d9`. The native reminder settings support independent task and assessment offsets of seven, three and one day, plus a task due-day option. Previously enabled categories receive the new defaults until the user changes them. Disabled categories remain off. Offsets are stored on the device per account. Planner shows date labels, while notifications omit task and assessment names. The iOS timer bridge passes the equipped theme’s accent color to the local ActivityKit extension for display. The theme color travels with the existing local timer state and follows its cleanup path. No new cloud fields, SDK dependencies, release switches or storefront changes were made.
+
+The Lock Screen and expanded Dynamic Island use the Progress Ring layout. Timed sessions show determinate progress around the clock. The ring freezes when paused, and an open-ended stopwatch shows a neutral ring. Signed artifact, device behavior, privacy report and App Store Connect verification are open. Test ring refresh with the display dimmed, deadline changes and notification cleanup, theme changes during an active timer, and Pause and Resume on the Lock Screen and expanded Dynamic Island. Verify the iOS 26 glass button and the earlier iOS fallback with VoiceOver and Reduce Transparency. Apple’s live review, submission and ActivityKit guidance returned proxy HTTP 403 on 1 January 2027. The existing audit remains the policy baseline and the current-policy check remains open. The project-local checklists were absent. [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [ActivityKit](https://developer.apple.com/documentation/activitykit)
+
 ### 1 January 2027 · Friends menu and native iOS text selection
 
 Source baseline `3e50b15`. The accepted-friend management menu uses **Unfriend** and retains reporting. Friends can still be blocked from their study profiles, and incoming-request and group safety controls retain reporting and blocking. Unfriend uses the existing authenticated friendship transaction to remove the connection and both viewer grants. No new data collection, SDK, storefront, audience, or release flag is involved.

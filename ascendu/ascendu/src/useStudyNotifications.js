@@ -92,6 +92,7 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
     const value = notificationPreferences({...latest.current.preferences, ...patch});
     try {
       localStorage.setItem(key(uid), JSON.stringify(value));
+      latest.current.preferences = value;
       setPreferences({uid, value});
       return true;
     } catch {
