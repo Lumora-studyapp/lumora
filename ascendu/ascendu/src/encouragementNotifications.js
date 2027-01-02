@@ -1,5 +1,5 @@
 const alerts = {
-  praise: { id: 52860, title: "You received Praise", body: "You earned 150 coins. Open Lumora to see who cheered you on." },
+  praise: { id: 52860, title: "You received Praise", body: "Open your Study Inbox to see who cheered you on." },
   nudge: { id: 52861, title: "You received a study Nudge", body: "A friend is cheering you on. Ready to get back to studying?" },
 };
 const ids = Object.values(alerts).map(({ id }) => id);
