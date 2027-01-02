@@ -38,7 +38,7 @@ function useDialogKeyboard(dialogRef,onClose){
 }
 
 export default function StudyProfile({
-  username,owner,skinId,avatar,history,sharedStats,loadSharedStats,onClose,safetyActions,
+  username,owner,skinId,avatar,history,sharedStats,loadSharedStats,onClose,encouragementActions,safetyActions,
 }){
   const dialogRef=useRef(null);
   useDialogKeyboard(dialogRef,onClose);
@@ -84,6 +84,7 @@ export default function StudyProfile({
           <DialogCloseButton aria-label="Close profile" onClick={onClose}/>
         </header>
         <div className="sg-profile-content" data-owner={owner}>
+          {encouragementActions&&<div className="sg-profile-encouragement">{encouragementActions}</div>}
           {loading&&<>
             <p role="status">Loading study stats…</p>
             <div className="sg-profile-stats lm-profile-skeleton" aria-hidden="true">

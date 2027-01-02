@@ -1,7 +1,7 @@
 import { permissionResult, report } from './analytics.js';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  androidNotifications, LocalNotifications, NativeApp, nativeNotificationsAvailable, reconcileNotifications,
+  androidNotifications, LocalNotifications, NativeApp, nativeNotificationsAvailable, reconcileNotifications, encouragementNotifications,
 } from './nativeNotifications.js';
 import {notificationPreferences, reminderNotifications, timerNotifications} from './notificationSchedule.js';
 
@@ -19,12 +19,13 @@ async function nativePermission() {
   return {display, exact};
 }
 
-export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen, beforeRefresh}) {
+export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen, beforeRefresh, encouragementMessages}) {
   const [preferencesByUser, setPreferences] = useState(null);
   const [permission, setPermission] = useState({display:'unknown', exact:false});
   const [status, setStatus] = useState('');
   const permissionRequest = useRef(null);
   const tap = useRef(null);
+  const encouragementOwner = useRef(null);
   const latest = useRef(null);
   const refreshRevision = useRef(0);
 
@@ -59,6 +60,10 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
   const clearForAccount = useCallback((owner, removeAll = false) => {
     if (!nativeNotificationsAvailable) return;
     ++refreshRevision.current;
+    if (removeAll || (encouragementOwner.current && encouragementOwner.current !== owner)) {
+      void encouragementNotifications.clear().catch(() => {});
+    }
+    encouragementOwner.current = owner;
     void reconcileNotifications({owner, ...(removeAll ? {desired:[]} : {}), clearDelivered:removeAll})
       .catch(() => setStatus('Lumora couldn’t clear notifications. Try again.'));
   }, []);
@@ -73,11 +78,19 @@ export function useStudyNotifications({uid, ready, revision, getSchedule, onOpen
   }, [uid, ready, preferencesByUser, revision, refresh]);
 
   useEffect(() => {
+    if (!nativeNotificationsAvailable || !uid || !ready || permission.display !== "granted" || !encouragementMessages?.length) return;
+    let active = true;
+    void encouragementNotifications.deliver(uid, encouragementMessages,
+      () => active && latest.current.uid === uid && latest.current.ready && !document.hidden).catch(() => {});
+    return () => { active = false; };
+  }, [uid, ready, permission.display, encouragementMessages]);
+
+  useEffect(() => {
     if (!nativeNotificationsAvailable) return;
     const appHandle = NativeApp.addListener('appStateChange', ({isActive}) => { if (isActive) void refresh(); });
     const actionHandle = LocalNotifications.addListener('localNotificationActionPerformed', ({notification}) => {
       const extra = notification.extra;
-      if (!extra?.owner || !['timer','daily','streak','exams','plans'].includes(extra.kind)) return;
+      if (!extra?.owner || !['timer','daily','streak','exams','plans','encouragement'].includes(extra.kind)) return;
       const current = latest.current;
       if (!current.ready || !current.uid) tap.current = extra;
       else if (current.uid === extra.owner) {report('notification_opened');current.onOpen(extra.kind);}

@@ -1,3 +1,4 @@
+const { createStudyEncouragement } = require("./studyEncouragement.cjs");
 const { randomBytes } = require("node:crypto");
 const { readRevenueCatPremium } = require("./revenueCat.cjs");
 const { getStudyWeekKey } = require("./studyWeek");
@@ -82,6 +83,7 @@ function createCommunityBoard(db, HttpsError, identify, readPremium = readRevenu
   const withRankingPortraits = rows => rankingPortraits(db, rows);
 
   return {
+    ...createStudyEncouragement(db, HttpsError, identify, blocked),
     getLaunchFriends: async request => {
       const { uid, account } = await identify(request, true);
       const connections = db.collection("friend_connections");

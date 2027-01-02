@@ -15,6 +15,7 @@ const scans = [
   ["adminLog", "adminLog"], ["classes", "legacy"], ["rooms", "legacy"],
   ["blocked", "launchBlock", true], ["launch_reports", "launchReport"], ["private_feedback", "feedback"],
   ["monetizationRewardRequests", "rewardRequest"],
+  ["study_encouragement", "encouragement"],
 ];
 
 const normalize = value => String(value ?? "").trim().normalize("NFC").toLowerCase();
@@ -129,6 +130,13 @@ async function processDocument(db, ref, kind, account) {
     if (!snapshot.exists) return false;
     const data = snapshot.data();
     switch (kind) {
+      case "encouragement": {
+        if (ref.id === account.uid) { tx.delete(ref); break; }
+        const messages = array(data.messages);
+        const remaining = messages.filter(message => !account.matches(message.senderUid) && !account.isName(message.sender));
+        if (remaining.length !== messages.length) tx.update(ref, { messages: remaining });
+        break;
+      }
       case "connection":
         if ([data.requesterUid, data.recipientUid, data.requesterUsername, data.recipientUsername,
           ...array(data.userUids)].some(account.matches)) tx.delete(ref);

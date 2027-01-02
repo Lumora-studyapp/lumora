@@ -1,6 +1,7 @@
 import {Capacitor} from '@capacitor/core';
 import {App} from '@capacitor/app';
 import {LocalNotifications} from '@capacitor/local-notifications';
+import {createEncouragementNotifications} from './encouragementNotifications.js';
 import {ownsNotification} from './notificationSchedule.js';
 import {normalizeNotificationTones, NOTIFICATION_TONES} from './notificationTones.js';
 
@@ -85,3 +86,5 @@ const deviceStorage = {
   removeItem: key => globalThis.localStorage?.removeItem(key),
 };
 export const reconcileNotifications = createNotificationQueue(LocalNotifications, {android: androidNotifications, storage: deviceStorage});
+
+export const encouragementNotifications = createEncouragementNotifications(LocalNotifications, {android: androidNotifications, storage: deviceStorage});

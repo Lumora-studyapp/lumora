@@ -9,7 +9,8 @@ export class AccountError extends Error {
 
 const { createGlobalBoard, TERMS_VERSION } = globalBoard;
 const boardActions = new Set(['acceptCommunityTerms', 'getLaunchGlobalBoard', 'setLaunchGlobalRanking',
-  'getLaunchFriends', 'getLaunchFriendBoard', 'respondLaunchFriendRequest', 'sendLaunchFriendRequest', 'getLaunchGroups', 'getLaunchGroupBoard', 'updateLaunchGroup', 'launchUserSafety']);
+  'getLaunchFriends', 'getLaunchFriendBoard', 'respondLaunchFriendRequest', 'sendLaunchFriendRequest', 'getLaunchGroups', 'getLaunchGroupBoard', 'updateLaunchGroup', 'launchUserSafety',
+  'sendStudyEncouragement', 'getStudyEncouragement', 'updateStudyEncouragement']);
 
 class BoardError extends AccountError {
   constructor(code, message, details) {
