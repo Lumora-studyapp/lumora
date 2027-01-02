@@ -9259,7 +9259,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
         onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>}
     {section==="friends"&&<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
         friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey} liveFriends={liveFriends} onEncouragementNotice={onEncouragementNotice}/>}
-    {section==="inbox"&&<StudyEncouragementInbox {...encouragement} onEnableAlerts={onEnableAlerts}
+    {section==="inbox"&&<StudyEncouragementInbox {...encouragement} onEnableAlerts={onEnableAlerts} onNotice={onEncouragementNotice}
       onProfile={name=>onOpenProfile(name,null,{onBlock:()=>{
         onRetryNetwork();encouragement.refresh();
       }})}/>}
