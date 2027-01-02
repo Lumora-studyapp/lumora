@@ -17,6 +17,12 @@ The leaderboard now places Inbox beside Friends and routes encouragement notific
 
 Apple Developer review, submission and UserNotifications sources returned proxy HTTP 403 on 2 January 2027. The existing audit remains the baseline. The current-policy check remains open and the three project-local checklists were absent. [Review guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [UserNotifications](https://developer.apple.com/documentation/usernotifications)
 
+### 2 January 2027 · Praise visibility and Nudge confirmation
+
+Source based on `97c34b1`. Friends and study profiles always show Praise, and an unavailable tap explains live-study eligibility. The sender sees a top-of-app confirmation after a successful Nudge. Existing community eligibility, blocking, wallet and notification delivery paths apply. The web build and 248 app tests passed. A synthetic Chromium fixture verified the unavailable Praise action and successful Nudge confirmation callback. Signed TestFlight behavior and App Store Connect evidence remain open.
+
+The Apple guidance links above returned HTTP 403 on 2 January 2027. The prior audit remains the baseline and the live policy check is open. The project-local skills were absent.
+
 ## Sources and scope
 
 ### 1 January 2027 · TestFlight upload build number

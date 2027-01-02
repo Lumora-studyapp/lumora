@@ -8900,7 +8900,7 @@ function WeeklyGroupRewards({group,weeklyEntries,rewardDate,historical}){
   </details>;
 }
 
-function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible,currentWeekKey,liveFriends}){
+function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible,currentWeekKey,liveFriends,onEncouragementNotice}){
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
@@ -8968,7 +8968,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
             {liveFriends.has(friend.username)&&<small className="lm-encourage-live">Studying now</small>}
           </span>
         </button>
-        <StudyEncouragementActions username={friend.username} live={liveFriends.has(friend.username)}/>
+        <StudyEncouragementActions username={friend.username} live={liveFriends.has(friend.username)} onNotice={onEncouragementNotice}/>
         <button type="button" className="lm-board-action lm-board-icon-button" aria-label={`Manage ${friend.username}`}
           aria-haspopup="dialog" onClick={()=>openDialog({type:"friend",friend})}>⋯</button>
       </li>)}
@@ -9242,7 +9242,7 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   </section>;
 }
 
-function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible,liveFriends,encouragement,openInbox,onEnableAlerts}){
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible,liveFriends,encouragement,openInbox,onEnableAlerts,onEncouragementNotice}){
   const [section,setSection]=useState(openInbox?"inbox":"groups");
   useEffect(()=>{if(openInbox)setSection("inbox");},[openInbox]);
   useEffect(()=>{if(visible&&section!=="inbox")report("leaderboard_viewed",{section});},[visible,section]);
@@ -9259,7 +9259,7 @@ function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetw
     {section==="groups"&&<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
         onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>}
     {section==="friends"&&<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
-        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey} liveFriends={liveFriends}/>}
+        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey} liveFriends={liveFriends} onEncouragementNotice={onEncouragementNotice}/>}
     {section==="inbox"&&<StudyEncouragementInbox {...encouragement} onEnableAlerts={onEnableAlerts}
       onProfile={name=>onOpenProfile(name,null,{onBlock:()=>{
         onRetryNetwork();encouragement.refresh();
@@ -9563,6 +9563,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   const [loading,setLoading]=useState(false);
   const [toast,setToast]=useState(null);
   const showToastRef=useRef(null);
+  const toastTimer=useRef(null);
   const [showComplete,setShowComplete]=useState(null);
   const [shortEndRequested,setShortEndRequested]=useState(false);
   const [subjectDialog,setSubjectDialog]=useState(null);
@@ -10855,7 +10856,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
   const showToast=(msg,allowDuringFocus=false)=>{
     if((running||paused)&&!allowDuringFocus){queuedToastRef.current=msg;return;}
-    setToast(msg);setTimeout(()=>setToast(null),3000);
+    clearTimeout(toastTimer.current);
+    setToast(msg);toastTimer.current=setTimeout(()=>setToast(null),3000);
   };
   showToastRef.current=showToast;
   useEffect(()=>{
@@ -10866,7 +10868,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
   useEffect(()=>{
     if(!running&&!paused&&queuedToastRef.current){
       const next=queuedToastRef.current;queuedToastRef.current="";
-      setToast(next);const id=setTimeout(()=>setToast(null),3000);return()=>clearTimeout(id);
+      showToastRef.current?.(next);
     }
   },[running,paused]);
   // Identity is canonicalized to lowercase HERE — the one place a typed
@@ -12105,7 +12107,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
         encouragementActions={friendNetwork.friends.some(friend=>friend.username===profileSelection.username)&&
-          <StudyEncouragementActions username={profileSelection.username} live={liveFriends.has(profileSelection.username)}/>}
+          <StudyEncouragementActions username={profileSelection.username} live={liveFriends.has(profileSelection.username)} onNotice={showToast}/>}
         safetyActions={profileSelection.safety&&canonUsername(profileSelection.username)!==canonUsername(user)&&
           <UserSafety username={profileSelection.username} source={profileSelection.safety.source}
             groupId={profileSelection.safety.groupId}
@@ -12358,7 +12360,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
               <StudyingNow presence={presence} currentUser={user} onOpenProfile={openFriendProfile}/>
               <MemoLeaderboardHub key={user} visible={tab==="leaderboard"} currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}
-                liveFriends={liveFriends} encouragement={encouragement} openInbox={openEncouragementInbox}
+                liveFriends={liveFriends} encouragement={encouragement} openInbox={openEncouragementInbox} onEncouragementNotice={showToast}
                 onEnableAlerts={nativeNotificationsAvailable&&notifications.permission.display.startsWith("prompt")?notifications.enablePermission:undefined}
                 premiumActive={monetization.premium} premiumKnown={monetization.premiumKnown}
                 onPremium={()=>{premiumOrigin.current=null;setShowPremium(true);}}/>
