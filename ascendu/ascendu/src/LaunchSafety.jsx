@@ -19,7 +19,8 @@ const walletCallables = new Set(["updateLaunchWallet","claimLaunchGroupReward"])
 export const communityTermsPath = () => isNativeApp() ? "/?community-rules" : "/community-rules";
 
 const accountBoardCalls = new Set(["acceptCommunityTerms",
-  "getLaunchFriends", "getLaunchFriendBoard", "respondLaunchFriendRequest", "sendLaunchFriendRequest", "getLaunchGroups", "getLaunchGroupBoard", "updateLaunchGroup", "launchUserSafety"]);
+  "getLaunchFriends", "getLaunchFriendBoard", "respondLaunchFriendRequest", "sendLaunchFriendRequest", "getLaunchGroups", "getLaunchGroupBoard", "updateLaunchGroup", "launchUserSafety",
+  "sendStudyEncouragement", "getStudyEncouragement", "updateStudyEncouragement"]);
 
 export async function launchCall(name, data = {}) {
   try {

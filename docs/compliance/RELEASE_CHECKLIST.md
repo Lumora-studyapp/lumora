@@ -52,3 +52,8 @@ Use a copy for each submission. Record the reviewed commit, App Store Connect bu
 - [ ] Test email-only forgot-password and linked Google/Apple alternatives on the signed iOS/Android build. No signed build was available in this Cloud workspace.
 - [ ] Review legacy username-only accounts and support process before release. Never attach an arbitrary email without proving account ownership.
 - [ ] Review retention and approve a separate cleanup of legacy `accountRecovery` records. They remain server-only and existing account deletion still removes them.
+
+## Leaderboard encouragement
+
+- [ ] In the disposable target environment, deploy the matching Firestore rules and account handlers. Confirm opted-in live presence, recipient-only inbox and wallet, accepted friendship, both block directions, community consent, concurrent and duplicate Praise, stale presence, Nudge limits and delivery with a legacy disabled setting. Exercise two signed-in accounts through the signed build and verify both study-profile actions, dismissal, wallet synchronization, device alert permissions, sign-out cleanup and notification tap routing. Verify inbox delivery after reopening the app.
+- [ ] Confirm existing report, block and moderation workflows from the inbox and leaderboard, including account deletion across providers, counterpart message removal and retry after deletion lock. Record signed build, Firebase project, storefronts and App Store Connect privacy answers separately. Reconcile the published policy and Xcode aggregate privacy report before submission.

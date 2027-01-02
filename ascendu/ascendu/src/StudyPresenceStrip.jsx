@@ -13,9 +13,8 @@ function scrollStudents(event) {
   rail.scrollTo({left:next,behavior:'instant'});
 }
 
-// Read-only activity stays visible on touchscreens. Nothing expands over the
-// character or requires a hover/tap to reveal the subject and session time.
-export default function StudyPresenceStrip({presence,currentUser,compact=false,scrollRef}) {
+// Subjects and session time stay visible without interaction.
+export default function StudyPresenceStrip({presence,currentUser,compact=false,scrollRef,onOpenProfile}) {
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
     const refresh=()=>setNow(Date.now());
@@ -42,8 +41,7 @@ export default function StudyPresenceStrip({presence,currentUser,compact=false,s
         const state=isBreak?'On a break':paused?'Paused':studying?'Studying':'Online';
         const subject=studying||paused?person.subjLabel||'':'';
         const label=[person.username+': '+state,subject,seconds===null?'':duration+' of focus this session'].filter(Boolean).join(' · ');
-        return <li key={person.username} className="sg-presence-strip__person" aria-label={label}>
-          <span className="sg-presence-strip__copy">
+        const details=<span className="sg-presence-strip__copy">
           <span className="sg-presence-strip__identity">
             <span className={`sg-presence-strip__state sg-presence-strip__state--${isBreak?'break':paused?'paused':studying?'studying':'online'}`} aria-hidden="true">{isBreak?'☕':paused?'Ⅱ':''}</span>
             <span className="sg-presence-strip__name" title={person.username}>{person.username}</span>
@@ -55,7 +53,11 @@ export default function StudyPresenceStrip({presence,currentUser,compact=false,s
               <span className="sg-presence-strip__time">{duration}</span>
             </>}
           </span>
-          </span>
+        </span>;
+        return <li key={person.username} className="sg-presence-strip__person" aria-label={onOpenProfile?undefined:label}>
+          {onOpenProfile?<button type="button" className="sg-presence-strip__profile"
+            aria-label={`View ${person.username}’s study profile. ${label}`}
+            aria-haspopup="dialog" onClick={()=>onOpenProfile(person.username)}>{details}</button>:details}
         </li>;
       })}
     </ul>

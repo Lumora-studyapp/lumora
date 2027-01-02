@@ -6,6 +6,17 @@
 
 **Evidence legend** **Source verified** means an implementation or configuration was inspected in Git. **Test verified** means a named check passed. **Open** means additional work or evidence is required. **Review risk** means there is concrete evidence of a likely review concern. **Judgment call** means outcome depends on the submitted experience or reviewer assessment. No finding was classified as a deterministic upload failure without a submitted archive or an upload result.
 
+
+### 2 January 2027 · Leaderboard Praise and Nudges
+
+Source based on `8dd947d` in `codex/leaderboard-encouragement`. The shared iOS, Android and web leaderboard delivers fixed-copy encouragement to accepted friends who meet the community eligibility and terms gate. A transaction verifies recent opted-in study presence, credits the recipient 150 coins, and leaves the sender’s wallet untouched. One Praise per session, one incoming action of each kind per rolling 24 hours and five sends per rolling 24 hours limit farming and spam. The inbox exposes report and block through View sender, and the friend’s study profile exposes both actions, with Praise restricted to live study. The separate Nudge opt-out is gone. With OS permission, iOS and Android display generic local alerts for recent messages when Lumora syncs. Taps open Study Inbox for the matching account. Web uses the inbox and in-app banner. No new SDK, push provider or release flags apply. The existing audience is eligible community users aged 13 and older. Existing storefront availability applies.
+
+Source verification passed the app build, 248 app tests and all 12 targeted leaderboard backend tests, including private inbox access, reward amount, duplicate actions, stale presence, both block directions, legacy Nudge preferences, native alert deduplication and denied system permission. An earlier Chromium leaderboard fixture with synthetic data passed at 320, 375 and 402 CSS pixels. The broader backend test run still fails the account reset test, which also fails on the main baseline. Before rollout, deploy the presence rules and authenticated backend together, then verify two synthetic users in the target environment. Signed iPhone, Xcode privacy report, production moderation response and App Store Connect evidence remain open. Reconcile the privacy answers and published privacy policy with the actual build and confirm storefronts before submission.
+
+The leaderboard now places Inbox beside Friends and routes encouragement notification taps to that tab. It uses the same account-scoped inbox data and safety actions. The web build passed and a mobile-width Chromium fixture verified tab switching with sample data. Signed device behavior remains open.
+
+Apple Developer review, submission and UserNotifications sources returned proxy HTTP 403 on 2 January 2027. The existing audit remains the baseline. The current-policy check remains open and the three project-local checklists were absent. [Review guidelines](https://developer.apple.com/app-store/review/guidelines/) · [Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/) · [UserNotifications](https://developer.apple.com/documentation/usernotifications)
+
 ## Sources and scope
 
 ### 1 January 2027 · TestFlight upload build number

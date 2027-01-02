@@ -57,6 +57,7 @@ import {useOnboardingMotion} from "./useOnboardingMotion.js";
 import FocusStageBadge, {useFocusStageAdvancement} from "./FocusStageBadge.jsx";
 import SubjectColourPicker from "./SubjectColourPicker.jsx";
 import {sessionPresenceSnapshot} from "./presenceSession.js";
+import { StudyEncouragementActions, StudyEncouragementBanner, StudyEncouragementInbox, useStudyEncouragement } from "./StudyEncouragement.jsx";
 import StudyPresenceStrip from "./StudyPresenceStrip.jsx";
 import {cleanSessions,currentStudyStreak,studyDayTotals,personalBests,summarize} from "./statsModel.js";
 import {sessionContributionRows,historyContributionRows,addSessionContributionDelta,sessionWithAdjustedDuration} from "./studyLeaderboard.js";
@@ -2194,12 +2195,13 @@ async function fbClaimPreviousWeekReward(){
   return launchCall("claimLaunchGroupReward");
 }
 
-async function fbHeartbeat(username, status="online") {
+async function fbHeartbeat(username, status="online", studyStartedAt=null) {
   try {
     const activeStatus=status==="studying"||status==="paused";
     await setDoc(doc(db, "presence", username), {
       username,status:activeStatus?status:"online",
-      ts:Date.now()
+      ts:Date.now(),
+      ...(status==="studying"&&Number.isSafeInteger(studyStartedAt)?{studyStartedAt}:{})
     });
   } catch(e) {}
 }
@@ -8018,9 +8020,9 @@ const taskStyles={
 };
 
 // ── Accepted-friend and group presence strip ──────────────────────────────────
-function StudyingNow({presence,currentUser,compact=false}) {
+function StudyingNow({presence,currentUser,compact=false,onOpenProfile}) {
   const [scrollRef]=useHScroll(presence.map(person=>`${person.username}:${person.ts}`).join('|'));
-  return <StudyPresenceStrip presence={presence} currentUser={currentUser} compact={compact} scrollRef={scrollRef}/>;
+  return <StudyPresenceStrip presence={presence} currentUser={currentUser} compact={compact} scrollRef={scrollRef} onOpenProfile={onOpenProfile}/>;
 }
 
 // ── Weekly Targets Modal (hours per subject) ──────────────────────────────────
@@ -8898,7 +8900,7 @@ function WeeklyGroupRewards({group,weeklyEntries,rewardDate,historical}){
   </details>;
 }
 
-function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible,currentWeekKey}){
+function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfile,visible,currentWeekKey,liveFriends}){
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
@@ -8957,12 +8959,16 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
         })}/>}
     {!dialog&&status&&<p className="lm-board-message" role="status">{status}</p>}
     {network.friends.length>0?<ul className="lm-board-list lm-board-items" role="list" aria-label="Friends">
-      {network.friends.map(friend=><li key={friend.id} className="lm-board-person">
+      {network.friends.map(friend=><li key={friend.id} className="lm-board-person lm-encourage-friend">
         <button type="button" className="lm-board-person-profile" onClick={()=>onOpenProfile(friend.username,null,{onBlock:()=>{onRetryNetwork();setAttempt(value=>value+1);}})}
           aria-label={"View "+friend.username+"'s study profile"}>
           <span className="lm-board-friend-avatar" aria-hidden="true">{friend.username.charAt(0).toUpperCase()}</span>
-          <strong>{friend.username}</strong>
+          <span className="lm-board-identity">
+            <strong>{friend.username}</strong>
+            {liveFriends.has(friend.username)&&<small className="lm-encourage-live">Studying now</small>}
+          </span>
         </button>
+        <StudyEncouragementActions username={friend.username} live={liveFriends.has(friend.username)}/>
         <button type="button" className="lm-board-action lm-board-icon-button" aria-label={`Manage ${friend.username}`}
           aria-haspopup="dialog" onClick={()=>openDialog({type:"friend",friend})}>⋯</button>
       </li>)}
@@ -9236,21 +9242,28 @@ function GroupLeaderboardPanel({currentUser,subjects,currentWeekKey,onOpenProfil
   </section>;
 }
 
-function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible}){
-  const [section,setSection]=useState("groups");
-  useEffect(()=>{if(visible)report("leaderboard_viewed",{section});},[visible,section]);
+function LeaderboardHub({currentUser,subjects,currentWeekKey,network,onRetryNetwork,onOpenProfile,premiumActive,premiumKnown,onPremium,visible,liveFriends,encouragement,openInbox,onEnableAlerts}){
+  const [section,setSection]=useState(openInbox?"inbox":"groups");
+  useEffect(()=>{if(openInbox)setSection("inbox");},[openInbox]);
+  useEffect(()=>{if(visible&&section!=="inbox")report("leaderboard_viewed",{section});},[visible,section]);
+  const inboxCount=encouragement.inbox?.messages?.length||0;
   return <><CommunityAccess visible={visible}>{account=><>
     <h1 className="lm-board-title">Leaderboard</h1>
     <SlidingGroup className="lm-segmented lm-board-tabs" role="group" aria-label="Board view">
-      {[["groups","Groups"],["friends","Friends"]].map(([id,title])=>
+      {[["groups","Groups"],["friends","Friends"],["inbox","Inbox"]].map(([id,title])=>
         <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>
           {title}{id==="friends"&&network.incoming.length>0&&` (${network.incoming.length})`}
+          {id==="inbox"&&inboxCount>0&&` (${inboxCount})`}
         </button>)}
     </SlidingGroup>
-    {section==="groups"?<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
-        onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>
-      :<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
-        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey}/>}
+    {section==="groups"&&<GroupLeaderboardPanel currentUser={currentUser} subjects={subjects} currentWeekKey={currentWeekKey}
+        onOpenProfile={onOpenProfile} visible={visible} premiumActive={premiumActive} premiumKnown={premiumKnown} onPremium={onPremium}/>}
+    {section==="friends"&&<FriendsPanel currentUser={currentUser} network={network} onRetryNetwork={onRetryNetwork}
+        friendCode={account.friendCode} onOpenProfile={onOpenProfile} visible={visible} currentWeekKey={currentWeekKey} liveFriends={liveFriends}/>}
+    {section==="inbox"&&<StudyEncouragementInbox {...encouragement} onEnableAlerts={onEnableAlerts}
+      onProfile={name=>onOpenProfile(name,null,{onBlock:()=>{
+        onRetryNetwork();encouragement.refresh();
+      }})}/>}
   </>}</CommunityAccess><ModerationQueue/></>;
 }
 
@@ -9996,7 +10009,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const publish=()=>{
       const status=running&&paused?"paused":running&&!paused&&earningFocus?"studying":"online";
       publishedPresence.current=user;
-      void fbHeartbeat(user,status);
+      void fbHeartbeat(user,status,sessionStartRef.current);
     };
     publish();
     const hb=setInterval(publish,60*1000);
@@ -10012,6 +10025,27 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     return ()=>window.removeEventListener("pagehide", onUnload);
   },[user,clearPublishedPresence]);
 
+  const liveFriends=useMemo(()=>new Set(presence.filter(friend=>friend.status==="studying").map(friend=>friend.username)),[presence]);
+  const [openEncouragementInbox,setOpenEncouragementInbox]=useState(0);
+  const openStudyInbox=()=>{
+    setOpenEncouragementInbox(value=>value+1);
+    setTab("leaderboard");
+  };
+  const openFriendProfile=username=>openStudyProfile(username,null,{
+    onBlock:()=>setFriendNetworkAttempt(value=>value+1),
+  });
+  const encouragement=useStudyEncouragement(user&&prefsReady&&(tab==="leaderboard"||friendNetwork.friends.length>0)
+    ?auth.currentUser?.uid:null);
+  useEffect(()=>{
+    const uid=auth.currentUser?.uid;
+    if(!user||!prefsReady||!uid)return;
+    return onSnapshot(doc(db,"prefs",user),{includeMetadataChanges:true},snapshot=>{
+      const prefs=snapshot.data();
+      if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites||auth.currentUser?.uid!==uid||
+          (prefs?.ownerUid&&prefs.ownerUid!==uid)||typeof prefs?.coins!=="number")return;
+      setCoins(prefs.coins);lsSet(LS_COINS,prefs.coins);
+    },()=>{/* Keep the hydrated balance until the next successful sync. */});
+  },[user,prefsReady]);
   const presenceSubscriptions=useRef(null);
   useEffect(()=>{
     if(!user||!prefsReady){setPresence([]);return;}
@@ -11551,7 +11585,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       studyDates:[...lsGet(`lumora.notifications.studyDates:${notificationUid}`,[]),
         ...studyDayTotals(queueRows.filter(({entry,error})=>!error&&Number(entry.startTs)>0).map(({entry})=>({...entry,ts:entry.startTs}))).keys()],
     }),
-    onOpen:kind=>setTab(kind==="exams"||kind==="plans" ? "planner" : "timer"),
+    encouragementMessages:encouragement.inbox?.messages,
+    onOpen:kind=>{
+      if(kind==="encouragement")openStudyInbox();
+      else setTab(kind==="exams"||kind==="plans" ? "planner" : "timer");
+    },
   });
   const liveTimerEnabled=notifications.preferences.liveTimer;
   const liveTimerAccent=getBackgroundAppearance(activeBackground,theme).uiAccent;
@@ -12012,6 +12050,8 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
       <WorkspaceReveal disabled={onboardingMotionDisabled}/>
       <StudyBackgroundAudio source={studyAmbienceSource(soundPreferences,monetization.premium,weeklyPlan?.rain)} playing={running&&!paused&&(timerStyle!=="pomodoro"||pomodoro.phase!=="break")}/>
       <BackgroundLayer backgroundId={renderedBackgroundId} theme={theme} focusMode={running||paused} animationMode={animationMode} workspace/>
+      {tab!=="leaderboard"&&!running&&!paused&&encouragement.inbox?.messages?.[0]&&
+        <StudyEncouragementBanner message={encouragement.inbox.messages[0]} onOpen={openStudyInbox}/>}
       {toast&&<div key={toast} className="lumora-toast" role="status" style={S.toast}>{toast}</div>}
       {showPremium&&!running&&!paused&&<PremiumPanel billing={monetization} onboarding={premiumOrigin.current==="onboarding"}
         canGoBack={Boolean(premiumOrigin.current&&premiumOrigin.current!=="onboarding")} onClose={()=>{
@@ -12064,10 +12104,12 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         owner={canonUsername(profileSelection.username)===canonUsername(user)}
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
+        encouragementActions={friendNetwork.friends.some(friend=>friend.username===profileSelection.username)&&
+          <StudyEncouragementActions username={profileSelection.username} live={liveFriends.has(profileSelection.username)}/>}
         safetyActions={profileSelection.safety&&canonUsername(profileSelection.username)!==canonUsername(user)&&
           <UserSafety username={profileSelection.username} source={profileSelection.safety.source}
             groupId={profileSelection.safety.groupId}
-            onBlock={()=>{setProfileSelection(null);profileSelection.safety.onBlock?.();}}/>}
+            onBlock={()=>{setProfileSelection(null);profileSelection.safety.onBlock?.();encouragement.refresh();}}/>}
         onClose={()=>setProfileSelection(null)}
       />}
       {showSessions&&<MySessionsPanel user={user} history={history} queueRows={queueRows} subjects={subjects} onEdit={handleSessionEdited}
@@ -12206,8 +12248,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
           {tab==="timer"&&<>
             <div className="sg-view-anim lumora-focus-view">
               <div className="lumora-focus-controls">
-                {/* Studying now — passive accountability */}
-                <StudyingNow presence={presence} currentUser={user}/>
+                <StudyingNow presence={presence} currentUser={user} onOpenProfile={openFriendProfile}/>
 
                 <FocusSelectors mode={timerStyle==="pomodoro"?"pomodoro":mode}
                   subjects={uniqueStudySubjects(subjects,subject)} subject={subject}
@@ -12314,9 +12355,11 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
 
           {(tab==="leaderboard"||boardOpenedUser===user)&&(
             <div hidden={tab!=="leaderboard"} style={{...S.boardView,...(tab!=="leaderboard"?{display:"none"}:{})}} key="view-board" className="lm-board-view">
-              <StudyingNow presence={presence} currentUser={user}/>
+              <StudyingNow presence={presence} currentUser={user} onOpenProfile={openFriendProfile}/>
               <MemoLeaderboardHub key={user} visible={tab==="leaderboard"} currentUser={user} subjects={subjects} currentWeekKey={studyWeekKey} network={friendNetwork}
                 onOpenProfile={openStudyProfile} onRetryNetwork={()=>setFriendNetworkAttempt(attempt=>attempt+1)}
+                liveFriends={liveFriends} encouragement={encouragement} openInbox={openEncouragementInbox}
+                onEnableAlerts={nativeNotificationsAvailable&&notifications.permission.display.startsWith("prompt")?notifications.enablePermission:undefined}
                 premiumActive={monetization.premium} premiumKnown={monetization.premiumKnown}
                 onPremium={()=>{premiumOrigin.current=null;setShowPremium(true);}}/>
             </div>

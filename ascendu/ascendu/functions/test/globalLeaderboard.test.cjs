@@ -196,3 +196,81 @@ test("legacy global reports cannot bypass group or friend membership", async () 
   await assert.rejects(report("private"),error=>error.status===403);
   await assert.rejects(report("deleting"),error=>error.status===403);
 });
+
+function encouragementFixture() {
+  const service = fixture();
+  const now = Date.now();
+  service.documents.set("friend_connections/optin__viewer", {
+    requesterUid: "viewer", requesterUsername: "viewer",
+    recipientUid: "optin", recipientUsername: "optin", status: "accepted",
+  });
+  service.documents.set("prefs/viewer", { ownerUid: "viewer", coins: 40 });
+  service.documents.set("prefs/optin", { ownerUid: "optin", coins: 10, privacy: { presenceOptIn: true } });
+  service.documents.set("presence/optin", { username: "optin", status: "studying", ts: now, studyStartedAt: now - 10_000 });
+  return service;
+}
+
+test("Praise awards the recipient exactly 150 coins and rejects another award on the same session", async () => {
+  const service = encouragementFixture();
+  const { resolveAccount } = await import("../../server/account.js");
+  const praise = { action: "sendStudyEncouragement", username: "optin", kind: "praise", amount: 999 };
+  assert.deepEqual(await resolveAccount(service.db, { uid: "viewer" }, praise), { ok: true, coinsAwarded: 150 });
+  await assert.rejects(service.sendStudyEncouragement.run(request(praise)), { code: "failed-precondition" });
+  const inbox = await service.getStudyEncouragement.run({ auth: { uid: "optin" } });
+  assert.equal(inbox.messages[0].sender, "viewer");
+  assert.equal(inbox.messages[0].kind, "praise");
+  assert.equal(inbox.messages[0].senderUid, undefined);
+  assert.deepEqual((await service.getStudyEncouragement.run(request({ username: "optin" }))).messages, []);
+  assert.equal(service.documents.get("prefs/optin").coins, 160);
+  assert.equal(service.documents.get("prefs/viewer").coins, 40);
+});
+
+test("Praise requires fresh opted-in focus and both actions require an active eligible friendship", async () => {
+  const praise = request({ username: "optin", kind: "praise" });
+  const nudge = request({ username: "optin", kind: "nudge" });
+  for (const age of [121_000, -30_000]) {
+    const service = encouragementFixture();
+    service.documents.get("presence/optin").ts = Date.now() - age;
+    await assert.rejects(service.sendStudyEncouragement.run(praise), { code: "failed-precondition" });
+    assert.equal(service.documents.get("prefs/optin").coins, 10);
+  }
+  for (const changes of [
+    docs => { docs.get("friend_connections/optin__viewer").status = "pending"; },
+    docs => docs.set("launch_blocks/optin/blocked/viewer", {}),
+    docs => docs.set("launch_blocks/viewer/blocked/optin", {}),
+    docs => docs.set("accountDeletionLocks/optin", {}),
+    docs => { docs.get("launch_accounts/optin").termsVersion = 0; },
+  ]) {
+    const service = encouragementFixture();
+    changes(service.documents);
+    for (const action of [praise, nudge]) {
+      await assert.rejects(service.sendStudyEncouragement.run(action), { code: "permission-denied" });
+    }
+  }
+  const service = encouragementFixture();
+  service.documents.get("prefs/optin").privacy.presenceOptIn = false;
+  await assert.rejects(service.sendStudyEncouragement.run(praise), { code: "failed-precondition" });
+});
+
+test("Nudges notify privately, support dismissal, and ignore the old opt-out without changing wallets", async () => {
+  const service = encouragementFixture();
+  const owner = data => ({ auth: { uid: "optin" }, data });
+  const nudge = request({ username: "optin", kind: "nudge" });
+  service.documents.set("study_encouragement/optin", { nudgesEnabled: false });
+  await assert.rejects(service.updateStudyEncouragement.run(owner({ nudgesEnabled: false })), { code: "invalid-argument" });
+  assert.deepEqual(await service.sendStudyEncouragement.run(nudge), { ok: true, coinsAwarded: 0 });
+  const { messages } = await service.getStudyEncouragement.run(owner({}));
+  assert.equal(messages[0].kind, "nudge");
+  await service.updateStudyEncouragement.run(owner({ dismissId: messages[0].id }));
+  assert.deepEqual((await service.getStudyEncouragement.run(owner({}))).messages, []);
+  await assert.rejects(service.sendStudyEncouragement.run(nudge), /already received a Nudge/);
+  assert.equal(service.documents.get("prefs/optin").coins, 10);
+  assert.equal(service.documents.get("prefs/viewer").coins, 40);
+});
+
+test("blocking a sender hides their existing message", async () => {
+  const service = encouragementFixture();
+  await service.sendStudyEncouragement.run(request({ username: "optin", kind: "nudge" }));
+  service.documents.set("launch_blocks/optin/blocked/viewer", {});
+  assert.deepEqual((await service.getStudyEncouragement.run({ auth: { uid: "optin" } })).messages, []);
+});

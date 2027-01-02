@@ -231,7 +231,12 @@ service cloud.firestore {
       allow create, update: if ownsUsername(username)
         && community(request.auth.uid)
         && get(/databases/$(database)/documents/prefs/$(username)).data.get("privacy", {}).get("presenceOptIn", false)
-        && request.resource.data.keys().hasOnly(['username', 'status', 'ts'])
+        && request.resource.data.keys().hasOnly(['username', 'status', 'ts', 'studyStartedAt'])
+        && (!('studyStartedAt' in request.resource.data)
+          || (request.resource.data.status == 'studying'
+            && request.resource.data.studyStartedAt is int
+            && request.resource.data.studyStartedAt > 0
+            && request.resource.data.studyStartedAt <= request.resource.data.ts))
         && request.resource.data.username == username
         && request.resource.data.ts is int
         && request.resource.data.status in ['online', 'studying', 'paused'];
