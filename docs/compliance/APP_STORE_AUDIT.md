@@ -23,6 +23,16 @@ Source based on `97c34b1`. Friends and study profiles always show Praise, and an
 
 The Apple guidance links above returned HTTP 403 on 2 January 2027. The prior audit remains the baseline and the live policy check is open. The project-local skills were absent.
 
+### 2 January 2027 · Friends action icons
+
+Source based on `14bc9cd`. Friends rows use icon-only Praise and Nudge controls with accessible names and 44-point targets. Study profiles retain the visible labels. The web build and mobile Chromium fixture passed with synthetic data. Signed-device and live Apple policy verification remain open under the baseline above.
+
+### 2 January 2027 · Offline Praise and Inbox claims
+
+Source based on `14bc9cd`. Accepted friends who meet existing community eligibility can send Praise while the recipient is offline. Each sender and recipient pair has a rolling 24-hour cooldown and at most one unclaimed gift. Separate senders can each have a pending gift. The authenticated recipient claims 10 coins in Inbox through an atomic wallet and gift-state update. Historical credits remain credited. The shared web, iOS and Android flow uses existing SDKs, storefront scope and release flags.
+
+Apple review, submission and UserNotifications guidance returned HTTP 403 through the proxy on 2 January 2027. The existing policy baseline applies and the live check remains open. The project-local checklists were absent. Deploy the account API and callable together and verify against the signed iPhone build and App Store Connect before submission.
+
 ## Sources and scope
 
 ### 1 January 2027 · TestFlight upload build number

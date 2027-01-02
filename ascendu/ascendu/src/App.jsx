@@ -2195,13 +2195,12 @@ async function fbClaimPreviousWeekReward(){
   return launchCall("claimLaunchGroupReward");
 }
 
-async function fbHeartbeat(username, status="online", studyStartedAt=null) {
+async function fbHeartbeat(username, status="online") {
   try {
     const activeStatus=status==="studying"||status==="paused";
     await setDoc(doc(db, "presence", username), {
       username,status:activeStatus?status:"online",
-      ts:Date.now(),
-      ...(status==="studying"&&Number.isSafeInteger(studyStartedAt)?{studyStartedAt}:{})
+      ts:Date.now()
     });
   } catch(e) {}
 }
@@ -8968,7 +8967,7 @@ function FriendsPanel({currentUser,network,onRetryNetwork,friendCode,onOpenProfi
             {liveFriends.has(friend.username)&&<small className="lm-encourage-live">Studying now</small>}
           </span>
         </button>
-        <StudyEncouragementActions username={friend.username} live={liveFriends.has(friend.username)} onNotice={onEncouragementNotice}/>
+        <StudyEncouragementActions iconOnly username={friend.username} onNotice={onEncouragementNotice}/>
         <button type="button" className="lm-board-action lm-board-icon-button" aria-label={`Manage ${friend.username}`}
           aria-haspopup="dialog" onClick={()=>openDialog({type:"friend",friend})}>⋯</button>
       </li>)}
@@ -10010,7 +10009,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
     const publish=()=>{
       const status=running&&paused?"paused":running&&!paused&&earningFocus?"studying":"online";
       publishedPresence.current=user;
-      void fbHeartbeat(user,status,sessionStartRef.current);
+      void fbHeartbeat(user,status);
     };
     publish();
     const hb=setInterval(publish,60*1000);
@@ -12107,7 +12106,7 @@ export default function App({ weekRolloverToken = getStudyWeekKey() }) {
         skinId={activeSkin} avatar={characterAvatar} history={history}
         sharedStats={profileSelection.sharedStats} loadSharedStats={loadSharedStudyStats}
         encouragementActions={friendNetwork.friends.some(friend=>friend.username===profileSelection.username)&&
-          <StudyEncouragementActions username={profileSelection.username} live={liveFriends.has(profileSelection.username)} onNotice={showToast}/>}
+          <StudyEncouragementActions username={profileSelection.username} onNotice={showToast}/>}
         safetyActions={profileSelection.safety&&canonUsername(profileSelection.username)!==canonUsername(user)&&
           <UserSafety username={profileSelection.username} source={profileSelection.safety.source}
             groupId={profileSelection.safety.groupId}

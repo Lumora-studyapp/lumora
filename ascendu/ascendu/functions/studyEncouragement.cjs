@@ -1,13 +1,19 @@
 const { randomUUID } = require("node:crypto");
 const { TERMS_VERSION, validRankingUsername } = require("./globalBoard.cjs");
 
-const PRAISE_COINS = 150;
+const PRAISE_COINS = 10;
 const DAY = 24 * 60 * 60 * 1000;
-const PRESENCE_TTL = 120_000;
 const MAX_SENDS = 5;
 const MAX_MESSAGES = 20;
 
-const currentMessages = (state, now) => (state?.messages || []).filter(message => now - message.sentAt < 7 * DAY);
+const pendingGift = message => message.kind === "praise" && message.claimable === true && !message.claimed;
+const currentMessages = (state, now) => (state?.messages || []).filter(message => pendingGift(message) ||
+  (message.dismissed ? message.kind === "praise" && now - message.sentAt < DAY : now - message.sentAt < 7 * DAY));
+const keepMessages = (messages, now) => {
+  let history = 0;
+  return messages.filter(message => pendingGift(message) ||
+    (message.kind === "praise" && now - message.sentAt < DAY) || history++ < MAX_MESSAGES);
+};
 
 function createStudyEncouragement(db, HttpsError, identify, blocked) {
   const collection = db.collection("study_encouragement");
@@ -47,41 +53,31 @@ function createStudyEncouragement(db, HttpsError, identify, blocked) {
       const recipientRef = collection.doc(targetUid);
       const [sender, recipient] = (await tx.getAll(senderRef, recipientRef)).map(snapshot => snapshot.data() || {});
       const recentSends = (sender.recentSends || []).filter(time => now - time < DAY);
-      if (recentSends.length >= MAX_SENDS) {
-        throw new HttpsError("failed-precondition", "You’ve reached your encouragement limit for today.");
-      }
-      const lastReceived = recipient.lastReceived?.[kind] || 0;
-      if (now - lastReceived < DAY) {
-        throw new HttpsError("failed-precondition", kind === "praise"
-          ? "This friend has already received Praise in the last 24 hours."
-          : "This friend has already received a Nudge in the last 24 hours.");
-      }
-
+      const messages = currentMessages(recipient, now);
       if (kind === "praise") {
-        const prefsRef = db.collection("prefs").doc(target);
-        const [prefs, presence] = (await tx.getAll(prefsRef, db.collection("presence").doc(target))).map(snapshot => snapshot.data());
-        const started = presence?.studyStartedAt;
-        if (!prefs?.privacy?.presenceOptIn || (prefs.ownerUid && prefs.ownerUid !== targetUid) ||
-            presence?.username !== target || presence.status !== "studying" || !Number.isSafeInteger(presence.ts) ||
-            presence.ts <= now - PRESENCE_TTL || presence.ts > now + 15_000 ||
-            !Number.isSafeInteger(started) || started <= 0 || started > presence.ts) {
-          throw new HttpsError("failed-precondition", "Praise is available during a live focus session.");
+        if (messages.some(message => message.senderUid === uid && pendingGift(message))) {
+          throw new HttpsError("failed-precondition", "Your friend still has an unclaimed gift from you.");
         }
-        if (started <= (recipient.lastPraisedSession || 0)) {
-          throw new HttpsError("failed-precondition", "This focus session has already received Praise.");
+        if (messages.some(message => message.senderUid === uid && message.kind === "praise" && now - message.sentAt < DAY)) {
+          throw new HttpsError("failed-precondition", "You can send this friend Praise once every 24 hours.");
         }
-        tx.set(prefsRef, { ownerUid: targetUid, coins: (Number(prefs.coins) || 0) + PRAISE_COINS }, { merge: true });
-        recipient.lastPraisedSession = started;
+      } else {
+        if (recentSends.length >= MAX_SENDS) {
+          throw new HttpsError("failed-precondition", "You’ve reached your Nudge limit for today.");
+        }
+        if (now - (recipient.lastReceived?.nudge || 0) < DAY) {
+          throw new HttpsError("failed-precondition", "This friend has already received a Nudge in the last 24 hours.");
+        }
       }
 
-      const message = { id: randomUUID(), sender: username, senderUid: uid, kind, sentAt: now };
+      const message = { id: randomUUID(), sender: username, senderUid: uid, kind, sentAt: now,
+        ...(kind === "praise" ? { claimable: true } : {}) };
       tx.set(recipientRef, {
-        ...(kind === "praise" ? { lastPraisedSession: recipient.lastPraisedSession } : {}),
-        lastReceived: { ...recipient.lastReceived, [kind]: now },
-        messages: [message, ...currentMessages(recipient, now)].slice(0, MAX_MESSAGES),
+        ...(kind === "nudge" ? { lastReceived: { nudge: now } } : {}),
+        messages: keepMessages([message, ...messages], now),
       }, { merge: true });
-      tx.set(senderRef, { recentSends: [...recentSends, now] }, { merge: true });
-      return { ok: true, coinsAwarded: kind === "praise" ? PRAISE_COINS : 0 };
+      if (kind === "nudge") tx.set(senderRef, { recentSends: [...recentSends, now] }, { merge: true });
+      return { ok: true, coinsAwarded: 0 };
     }),
 
     getStudyEncouragement: request => db.runTransaction(async tx => {
@@ -89,7 +85,7 @@ function createStudyEncouragement(db, HttpsError, identify, blocked) {
       const ref = collection.doc(uid);
       const state = (await tx.get(ref)).data();
       const messages = currentMessages(state, Date.now());
-      const visible = await Promise.all(messages.map(message =>
+      const visible = await Promise.all(messages.map(message => !message.dismissed &&
         canReach(tx, uid, username, message.senderUid, message.sender)));
       if (messages.length !== (state?.messages || []).length) tx.update(ref, { messages });
       return { ok: true,
@@ -97,14 +93,42 @@ function createStudyEncouragement(db, HttpsError, identify, blocked) {
     }),
 
     updateStudyEncouragement: request => db.runTransaction(async tx => {
-      const { uid } = await identify(request, true, tx);
-      const { dismissId } = request.data || {};
-      if (typeof dismissId !== "string" || !/^[a-f0-9-]{36}$/.test(dismissId)) {
-        throw new HttpsError("invalid-argument", "Choose a message to dismiss.");
+      const { uid, username } = await identify(request, true, tx);
+      const { dismissId, claimId } = request.data || {};
+      const id = claimId ?? dismissId;
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id) || (claimId != null && dismissId != null)) {
+        throw new HttpsError("invalid-argument", "Choose an inbox message.");
       }
       const ref = collection.doc(uid);
       const state = (await tx.get(ref)).data();
-      if (state) tx.update(ref, { messages: currentMessages(state, Date.now()).filter(message => message.id !== dismissId) });
+      const now = Date.now();
+      const messages = currentMessages(state, now);
+      const message = messages.find(item => item.id === id);
+      if (claimId != null) {
+        if (!message?.claimable || message.kind !== "praise") {
+          throw new HttpsError("not-found", "This gift is unavailable.");
+        }
+        if (message.claimed) return { ok: true, coinsAwarded: 0 };
+        if (!(await canReach(tx, uid, username, message.senderUid, message.sender))) {
+          throw new HttpsError("permission-denied", "This gift is unavailable.");
+        }
+        const prefsRef = db.collection("prefs").doc(username);
+        const prefs = (await tx.get(prefsRef)).data();
+        if (prefs?.ownerUid && prefs.ownerUid !== uid) {
+          throw new HttpsError("permission-denied", "This wallet is unavailable.");
+        }
+        tx.set(prefsRef, { ownerUid: uid, coins: (Number(prefs?.coins) || 0) + PRAISE_COINS }, { merge: true });
+        tx.update(ref, { messages: messages.map(item => item === message ? { ...item, claimed: true } : item) });
+        return { ok: true, coinsAwarded: PRAISE_COINS };
+      }
+      if (message && pendingGift(message)) {
+        throw new HttpsError("failed-precondition", "Claim your gift before dismissing it.");
+      }
+      if (message) {
+        tx.update(ref, { messages: message.kind === "praise" && now - message.sentAt < DAY
+          ? messages.map(item => item === message ? { ...item, dismissed: true } : item)
+          : messages.filter(item => item !== message) });
+      }
       return { ok: true };
     }),
   };

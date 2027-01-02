@@ -199,41 +199,61 @@ test("legacy global reports cannot bypass group or friend membership", async () 
 
 function encouragementFixture() {
   const service = fixture();
-  const now = Date.now();
   service.documents.set("friend_connections/optin__viewer", {
     requesterUid: "viewer", requesterUsername: "viewer",
     recipientUid: "optin", recipientUsername: "optin", status: "accepted",
   });
   service.documents.set("prefs/viewer", { ownerUid: "viewer", coins: 40 });
   service.documents.set("prefs/optin", { ownerUid: "optin", coins: 10, privacy: { presenceOptIn: true } });
-  service.documents.set("presence/optin", { username: "optin", status: "studying", ts: now, studyStartedAt: now - 10_000 });
   return service;
 }
 
-test("Praise awards the recipient exactly 150 coins and rejects another award on the same session", async () => {
+test("an offline friend can claim 10 coins once per gift, from several senders", async () => {
   const service = encouragementFixture();
   const { resolveAccount } = await import("../../server/account.js");
   const praise = { action: "sendStudyEncouragement", username: "optin", kind: "praise", amount: 999 };
-  assert.deepEqual(await resolveAccount(service.db, { uid: "viewer" }, praise), { ok: true, coinsAwarded: 150 });
-  await assert.rejects(service.sendStudyEncouragement.run(request(praise)), { code: "failed-precondition" });
-  const inbox = await service.getStudyEncouragement.run({ auth: { uid: "optin" } });
-  assert.equal(inbox.messages[0].sender, "viewer");
-  assert.equal(inbox.messages[0].kind, "praise");
-  assert.equal(inbox.messages[0].senderUid, undefined);
+  const receiver = data => ({ auth: { uid: "optin" }, data });
+  await resolveAccount(service.db, { uid: "viewer" }, praise);
+  service.documents.set("friend_connections/optin__private", {
+    requesterUid: "private", requesterUsername: "private",
+    recipientUid: "optin", recipientUsername: "optin", status: "accepted",
+  });
+  await service.sendStudyEncouragement.run({ auth: { uid: "private" }, data: praise });
+  const { messages } = await service.getStudyEncouragement.run(receiver({}));
+  assert.equal(messages.length, 2);
+  assert.ok(messages.every(message => message.claimable && !message.senderUid));
   assert.deepEqual((await service.getStudyEncouragement.run(request({ username: "optin" }))).messages, []);
-  assert.equal(service.documents.get("prefs/optin").coins, 160);
+  assert.equal(service.documents.get("prefs/optin").coins, 10);
+  for (const message of messages) {
+    await assert.rejects(service.updateStudyEncouragement.run(request({ claimId: message.id })), { code: "not-found" });
+    await assert.rejects(service.updateStudyEncouragement.run(receiver({ dismissId: message.id })), /Claim your gift/);
+    assert.equal((await service.updateStudyEncouragement.run(receiver({ claimId: message.id }))).coinsAwarded, 10);
+    assert.equal((await service.updateStudyEncouragement.run(receiver({ claimId: message.id }))).coinsAwarded, 0);
+  }
+  assert.equal(service.documents.get("prefs/optin").coins, 30);
   assert.equal(service.documents.get("prefs/viewer").coins, 40);
 });
 
-test("Praise requires fresh opted-in focus and both actions require an active eligible friendship", async () => {
+test("same sender waits for both claim and 24 hours, even if the message is dismissed", async () => {
+  const service = encouragementFixture();
+  const praise = request({ username: "optin", kind: "praise" });
+  const receiver = data => ({ auth: { uid: "optin" }, data });
+  await service.sendStudyEncouragement.run(praise);
+  await assert.rejects(service.sendStudyEncouragement.run(praise), /unclaimed gift/);
+  const old = service.documents.get("study_encouragement/optin").messages[0];
+  old.sentAt -= 8 * 86400000;
+  await assert.rejects(service.sendStudyEncouragement.run(praise), /unclaimed gift/);
+  await service.updateStudyEncouragement.run(receiver({ claimId: old.id }));
+  await service.sendStudyEncouragement.run(praise);
+  const fresh = service.documents.get("study_encouragement/optin").messages[0];
+  await service.updateStudyEncouragement.run(receiver({ claimId: fresh.id }));
+  await service.updateStudyEncouragement.run(receiver({ dismissId: fresh.id }));
+  await assert.rejects(service.sendStudyEncouragement.run(praise), /once every 24 hours/);
+});
+
+test("both actions require an active eligible friendship", async () => {
   const praise = request({ username: "optin", kind: "praise" });
   const nudge = request({ username: "optin", kind: "nudge" });
-  for (const age of [121_000, -30_000]) {
-    const service = encouragementFixture();
-    service.documents.get("presence/optin").ts = Date.now() - age;
-    await assert.rejects(service.sendStudyEncouragement.run(praise), { code: "failed-precondition" });
-    assert.equal(service.documents.get("prefs/optin").coins, 10);
-  }
   for (const changes of [
     docs => { docs.get("friend_connections/optin__viewer").status = "pending"; },
     docs => docs.set("launch_blocks/optin/blocked/viewer", {}),
@@ -247,9 +267,6 @@ test("Praise requires fresh opted-in focus and both actions require an active el
       await assert.rejects(service.sendStudyEncouragement.run(action), { code: "permission-denied" });
     }
   }
-  const service = encouragementFixture();
-  service.documents.get("prefs/optin").privacy.presenceOptIn = false;
-  await assert.rejects(service.sendStudyEncouragement.run(praise), { code: "failed-precondition" });
 });
 
 test("Nudges notify privately, support dismissal, and ignore the old opt-out without changing wallets", async () => {

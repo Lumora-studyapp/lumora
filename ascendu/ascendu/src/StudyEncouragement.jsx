@@ -50,24 +50,18 @@ function EncouragementIcon({ kind }) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     {kind === "praise"
-      ? <path d="m12 3 2.4 5.4 5.9.6-4.4 4 1.2 5.8-5.1-3-5.1 3 1.2-5.8-4.4-4 5.9-.6L12 3Z"/>
+      ? <path d="M3 8h18v5H3zM5 13v8h14v-8M12 8v13M12 8H8.5A2.5 2.5 0 1 1 11 5.5L12 8Zm0 0h3.5A2.5 2.5 0 1 0 13 5.5L12 8Z"/>
       : <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>}
   </svg>;
 }
 
-export function StudyEncouragementActions({ username, live, onNotice, send = launchCall }) {
+export function StudyEncouragementActions({ username, iconOnly = false, onNotice, send = launchCall }) {
   const [pending, setPending] = useState("");
   const [message, setMessage] = useState("");
   const submitting = useRef(false);
 
   async function encourage(kind) {
     if (submitting.current) return;
-    if (kind === "praise" && !live) {
-      const notice = "You can send Praise when your friend is studying live.";
-      if (onNotice) onNotice(notice);
-      else setMessage(notice);
-      return;
-    }
     submitting.current = true;
     setMessage("");
     setPending(kind);
@@ -78,26 +72,24 @@ export function StudyEncouragementActions({ username, live, onNotice, send = lau
       setMessage(result.error);
       return;
     }
-    if (kind === "nudge") {
-      const notice = `Nudge sent to ${username}.`;
-      if (onNotice) onNotice(notice);
-      else setMessage(notice);
-      return;
-    }
-    setMessage(`Praise sent. ${username} received ${result.coinsAwarded} coins.`);
+    const notice = kind === "praise"
+      ? `Praise sent to ${username}. They can claim 10 coins in Inbox.`
+      : `Nudge sent to ${username}.`;
+    if (onNotice) onNotice(notice);
+    else setMessage(notice);
   }
 
   return <div className="lm-encourage-controls">
     <div className="lm-encourage-buttons">
       <button type="button" className="lm-encourage-button"
-        data-unavailable={!live || undefined} disabled={Boolean(pending)}
-        aria-label={live ? `Praise ${username}, give 150 coins at no cost` : `Praise ${username}, available during live study`}
+        disabled={Boolean(pending)} aria-busy={pending === "praise" || undefined}
+        aria-label={`Praise ${username}, send a 10-coin gift`}
         onClick={() => encourage("praise")}>
-        <EncouragementIcon kind="praise"/>{pending === "praise" ? "Sending…" : "Praise"}
+        <EncouragementIcon kind="praise"/>{!iconOnly && (pending === "praise" ? "Sending…" : "Praise")}
       </button>
       <button type="button" className="lm-encourage-button" aria-label={`Nudge ${username}`}
-        disabled={Boolean(pending)} onClick={() => encourage("nudge")}>
-        <EncouragementIcon kind="nudge"/>{pending === "nudge" ? "Sending…" : "Nudge"}
+        disabled={Boolean(pending)} aria-busy={pending === "nudge" || undefined} onClick={() => encourage("nudge")}>
+        <EncouragementIcon kind="nudge"/>{!iconOnly && (pending === "nudge" ? "Sending…" : "Nudge")}
       </button>
     </div>
     <div role="status" className="lm-encourage-result">{message}</div>
@@ -105,9 +97,9 @@ export function StudyEncouragementActions({ username, live, onNotice, send = lau
 }
 
 function messageText(message) {
-  return message.kind === "praise"
-    ? `@${message.sender} praised your focus. You earned 150 coins!`
-    : `@${message.sender} sent a study nudge. Ready to get back to studying?`;
+  if (message.kind !== "praise") return `@${message.sender} sent a study nudge. Ready to get back to studying?`;
+  if (!message.claimable) return `@${message.sender} praised your focus. You earned 150 coins!`;
+  return `@${message.sender} sent you Praise. ${message.claimed ? "10 coins claimed." : "Claim your 10-coin gift in Inbox."}`;
 }
 
 export function StudyEncouragementBanner({ message, onOpen }) {
@@ -121,6 +113,7 @@ export function StudyEncouragementBanner({ message, onOpen }) {
 export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onEnableAlerts }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [claimed, setClaimed] = useState([]);
 
   async function save(values) {
     setBusy(true);
@@ -128,6 +121,7 @@ export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onE
     const result = await update(values);
     setBusy(false);
     if (!result.ok) setError(result.error);
+    else if (values.claimId) setClaimed(ids => [...ids, values.claimId]);
   }
 
   return <section className="lm-encourage-inbox" aria-labelledby="study-inbox-title">
@@ -135,13 +129,22 @@ export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onE
     {inbox?.ok ? <div className="lm-encourage-inbox-body">
       {onEnableAlerts && <button type="button" className="lm-board-action" onClick={onEnableAlerts}>Enable device alerts</button>}
       {inbox.messages.length === 0 && <p>Praise and Nudges from friends will appear here.</p>}
-      {inbox.messages.length > 0 && <ul>{inbox.messages.map(message => <li key={message.id}>
-        <p>{messageText(message)}</p>
-        <div className="lm-board-actions">
-          <button type="button" className="lm-board-action" onClick={() => onProfile(message.sender)}>View sender</button>
-          <button type="button" className="lm-board-action" disabled={busy} onClick={() => save({ dismissId: message.id })}>Dismiss</button>
-        </div>
-      </li>)}</ul>}
+      {inbox.messages.length > 0 && <ul>{inbox.messages.map(message => {
+        const item = claimed.includes(message.id) ? { ...message, claimed: true } : message;
+        const canClaim = item.claimable && !item.claimed;
+        return <li key={item.id}>
+          <p>{messageText(item)}</p>
+          <div className="lm-board-actions">
+            <button type="button" className="lm-board-action" onClick={() => onProfile(item.sender)}>View sender</button>
+            {canClaim
+              ? <button type="button" className="lm-encourage-button" disabled={busy} onClick={() => save({ claimId: item.id })}>
+                  <EncouragementIcon kind="praise"/> Claim 10 coins
+                </button>
+              : <button type="button" className="lm-board-action" disabled={busy} onClick={() => save({ dismissId: item.id })}>Dismiss</button>}
+          </div>
+        </li>;
+      })}</ul>}
+      <p className="lm-board-sr-only" role="status">{claimed.length > 0 && `Claimed ${claimed.length * 10} coins in this visit.`}</p>
     </div> : inbox
       ? <button type="button" className="lm-board-action" onClick={refresh}>Retry loading inbox</button>
       : <p role="status">Loading inbox…</p>}

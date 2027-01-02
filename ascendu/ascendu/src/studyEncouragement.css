@@ -36,10 +36,6 @@
   font-weight: 600;
 }
 
-.lm-encourage-buttons .lm-encourage-button[data-unavailable] {
-  color: var(--lm-muted, #615d77);
-}
-
 .lm-encourage-buttons .lm-encourage-button:active {
   background: var(--lm-selected, #ebeffa);
 }
