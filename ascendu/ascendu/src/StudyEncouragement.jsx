@@ -55,30 +55,46 @@ function EncouragementIcon({ kind }) {
   </svg>;
 }
 
-export function StudyEncouragementActions({ username, live, send = launchCall }) {
+export function StudyEncouragementActions({ username, live, onNotice, send = launchCall }) {
   const [pending, setPending] = useState("");
   const [message, setMessage] = useState("");
   const submitting = useRef(false);
 
   async function encourage(kind) {
     if (submitting.current) return;
+    if (kind === "praise" && !live) {
+      const notice = "You can send Praise when your friend is studying live.";
+      if (onNotice) onNotice(notice);
+      else setMessage(notice);
+      return;
+    }
     submitting.current = true;
     setMessage("");
     setPending(kind);
     const result = await send("sendStudyEncouragement", { username, kind });
     submitting.current = false;
     setPending("");
-    setMessage(result.ok
-      ? kind === "praise" ? `Praise sent. ${username} received ${result.coinsAwarded} coins.` : `Nudge sent to ${username}.`
-      : result.error);
+    if (!result.ok) {
+      setMessage(result.error);
+      return;
+    }
+    if (kind === "nudge") {
+      const notice = `Nudge sent to ${username}.`;
+      if (onNotice) onNotice(notice);
+      else setMessage(notice);
+      return;
+    }
+    setMessage(`Praise sent. ${username} received ${result.coinsAwarded} coins.`);
   }
 
   return <div className="lm-encourage-controls">
     <div className="lm-encourage-buttons">
-      {live && <button type="button" className="lm-encourage-button"
-        aria-label={`Praise ${username}, give 150 coins at no cost`} disabled={Boolean(pending)} onClick={() => encourage("praise")}>
+      <button type="button" className="lm-encourage-button"
+        data-unavailable={!live || undefined} disabled={Boolean(pending)}
+        aria-label={live ? `Praise ${username}, give 150 coins at no cost` : `Praise ${username}, available during live study`}
+        onClick={() => encourage("praise")}>
         <EncouragementIcon kind="praise"/>{pending === "praise" ? "Sending…" : "Praise"}
-      </button>}
+      </button>
       <button type="button" className="lm-encourage-button" aria-label={`Nudge ${username}`}
         disabled={Boolean(pending)} onClick={() => encourage("nudge")}>
         <EncouragementIcon kind="nudge"/>{pending === "nudge" ? "Sending…" : "Nudge"}
