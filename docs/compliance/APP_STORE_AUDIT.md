@@ -33,6 +33,10 @@ Source based on `14bc9cd`. Accepted friends who meet existing community eligibil
 
 Apple review, submission and UserNotifications guidance returned HTTP 403 through the proxy on 2 January 2027. The existing policy baseline applies and the live check remains open. The project-local checklists were absent. Deploy the account API and callable together and verify against the signed iPhone build and App Store Connect before submission.
 
+### 2 January 2027 · Encouragement feedback banners
+
+Source based on `f0e1cba`. Praise and Nudge send feedback and Inbox action errors use the existing temporary top banner. Friend rows retain their layout during failures. The change uses the existing community and wallet APIs. Signed-device verification remains open. Apple guidance returned HTTP 403 through the proxy and the prior audit baseline applies. The project-local checklists were absent.
+
 ## Sources and scope
 
 ### 1 January 2027 · TestFlight upload build number

@@ -57,26 +57,23 @@ function EncouragementIcon({ kind }) {
 
 export function StudyEncouragementActions({ username, iconOnly = false, onNotice, send = launchCall }) {
   const [pending, setPending] = useState("");
-  const [message, setMessage] = useState("");
   const submitting = useRef(false);
 
   async function encourage(kind) {
     if (submitting.current) return;
     submitting.current = true;
-    setMessage("");
     setPending(kind);
     const result = await send("sendStudyEncouragement", { username, kind });
     submitting.current = false;
     setPending("");
     if (!result.ok) {
-      setMessage(result.error);
+      onNotice(result.error?.replace(/^This friend has already received/, "Your friend has already received") || "Couldn’t send. Try again.");
       return;
     }
     const notice = kind === "praise"
       ? `Praise sent to ${username}. They can claim 10 coins in Inbox.`
       : `Nudge sent to ${username}.`;
-    if (onNotice) onNotice(notice);
-    else setMessage(notice);
+    onNotice(notice);
   }
 
   return <div className="lm-encourage-controls">
@@ -92,7 +89,6 @@ export function StudyEncouragementActions({ username, iconOnly = false, onNotice
         <EncouragementIcon kind="nudge"/>{!iconOnly && (pending === "nudge" ? "Sending…" : "Nudge")}
       </button>
     </div>
-    <div role="status" className="lm-encourage-result">{message}</div>
   </div>;
 }
 
@@ -110,18 +106,20 @@ export function StudyEncouragementBanner({ message, onOpen }) {
   </aside>;
 }
 
-export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onEnableAlerts }) {
+export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onEnableAlerts, onNotice }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [claimed, setClaimed] = useState([]);
 
   async function save(values) {
     setBusy(true);
-    setError("");
     const result = await update(values);
     setBusy(false);
-    if (!result.ok) setError(result.error);
-    else if (values.claimId) setClaimed(ids => [...ids, values.claimId]);
+    if (!result.ok) {
+      onNotice(result.error || "Couldn’t update your inbox. Try again.");
+    } else if (values.claimId) {
+      setClaimed(ids => [...ids, values.claimId]);
+      onNotice(result.coinsAwarded ? `Claimed ${result.coinsAwarded} coins.` : "Gift already claimed.");
+    }
   }
 
   return <section className="lm-encourage-inbox" aria-labelledby="study-inbox-title">
@@ -144,10 +142,8 @@ export function StudyEncouragementInbox({ inbox, update, refresh, onProfile, onE
           </div>
         </li>;
       })}</ul>}
-      <p className="lm-board-sr-only" role="status">{claimed.length > 0 && `Claimed ${claimed.length * 10} coins in this visit.`}</p>
     </div> : inbox
       ? <button type="button" className="lm-board-action" onClick={refresh}>Retry loading inbox</button>
       : <p role="status">Loading inbox…</p>}
-    {error && <p role="alert">{error}</p>}
   </section>;
 }

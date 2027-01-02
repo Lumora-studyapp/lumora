@@ -46,8 +46,6 @@
   }
 }
 
-.lm-encourage-result { flex-basis: 100%; font-size: .8125rem; }
-.lm-encourage-result:empty { position: absolute; }
 .lm-encourage-friend .lm-encourage-controls { flex: 0 0 auto; }
 .lm-encourage-live {
   color: var(--lm-accent-text);
@@ -55,8 +53,6 @@
   font-weight: 700;
   white-space: nowrap;
 }
-.lm-encourage-friend:has(.lm-encourage-result:not(:empty)) { flex-wrap: wrap; }
-.lm-encourage-friend .lm-encourage-controls:has(.lm-encourage-result:not(:empty)) { order: 1; flex-basis: 100%; padding-bottom: 8px; }
 .lm-encourage-inbox {
   margin-bottom: 14px;
   padding: 0 12px;
